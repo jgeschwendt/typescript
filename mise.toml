@@ -1,8 +1,14 @@
 [env]
 _.file = ".env"
 
+# every run is one floodgate trace: `check` wraps `check:steps`, and each gate dandori runs is a
+# span (.mise/tasks/span, called from dandori.config.ts)
 [tasks.check]
 description = "dandori in verify mode: never writes the tree (docs/dandori.html)"
+run = "mise run span -- check -- mise run check:steps"
+
+[tasks."check:steps"]
+description = "dandori's verify run, the gates that are not stamped as spans"
 run = "bunx dandori"
 
 [tasks."check:fix"]

@@ -120,6 +120,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           <a class="pill" href="#soundness">soundness</a>
           <a class="pill" href="#order">order</a>
           <a class="pill" href="#once">once</a>
+          <a class="pill" href="#gate-spans">gate spans</a>
           <a class="pill" href="#assumptions">assumptions</a>
         </nav>
       </header>
@@ -408,6 +409,31 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           rewritten. That is not assumed: verify mode runs <code class="code">oxlint</code> and
           <code class="code">oxfmt --check</code> on the tree the fixers leave, and fails if either
           would change it. A fixer is stamped only when it left the tree as it found it.
+        </p>
+      </section>
+
+      <section class="docs-section" id="gate-spans">
+        <header><h2 class="h2">Gate spans</h2></header>
+        <p class="docs-note">
+          Every run of <code class="code">mise run check</code> is one OpenTelemetry trace through
+          <code class="code">floodgate span</code>: a <code class="code">check</code> span with each
+          gate that actually ran nested under it (<code class="code">bun.test</code>,
+          <code class="code">oxfmt</code>, <code class="code">oxlint</code>,
+          <code class="code">stele</code>, <code class="code">tsc</code>), so floodgate's page shows
+          which gate costs the time and memory. <code class="code">dandori.config.ts</code> wraps
+          each gate's command as
+          <code class="code">mise run span -- &lt;name&gt; -- sh -c '&lt;command&gt;'</code>
+          (<code class="code">.mise/tasks/span</code>), which execs
+          <code class="code">floodgate span</code> when <code class="code">floodgate</code> is on
+          PATH and else the command itself.
+        </p>
+        <p class="docs-note">
+          A stamped gate is a lookup, never run, so it has no span: on an unchanged tree the trace
+          holds
+          <code class="code">check</code> and the unstamped <code class="code">stele</code> gate
+          only, which is what the 1.3 s covers (dandori's start, the stamp lookups, then
+          <code class="code">stele check</code> and <code class="code">stele emit --check</code>).
+          The gates cost their cold time only after an edit.
         </p>
       </section>
 

@@ -13,7 +13,7 @@
 # Excluding a dir here drops only its exhaustiveness requirement; the anchor scan
 # still sees it, so lm:changeset-guard and lm:release-app-token keep resolving.
 [exhaustiveness]
-exclude = ["node_modules", "_build", "deps", "target", ".changeset", ".claude", ".github", "docs"]
+exclude = ["node_modules", "_build", "deps", "target", ".changeset", ".claude", ".github", ".mise", "docs"]
 
 # The root's always-loaded set is 2,042 cl100k tokens with the `check` command and the STELE
 # UNSTAMPED invariant (measured 2026-11-13 · stele check); main sat at ~1,984 of the 2,000 default.
