@@ -1,5 +1,5 @@
 // Findings of the 2026-09-28 final unanchored review; the id is its ledger entry.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { type Equal, beneath, chain, copy, paths, steps, sweep, trap } from './_helpers.js';
 import { depth as stackDepth } from '../src/core.js';
 import {
@@ -28,6 +28,9 @@ import {
   unknown,
   validate,
 } from '../src/index.js';
+
+// a budget test walks up to MAX_STEPS, 1–3 s alone and 5× that beside other gates
+setDefaultTimeout(30_000);
 
 /**
 A standard schema from elsewhere, as a hand-written adapter would make one.
@@ -557,7 +560,7 @@ describe('one budget bounds a whole call', () => {
       ).issues?.map(({ message }) => message),
     ).toEqual(['Too complex']);
     expect(budget.calls).toBeLessThanOrEqual(12_000_000);
-  }, 30_000);
+  });
   test('G2 past the budget no verdict stands, even one a callback inverts', () => {
     const Either = undiscriminated((value) => value);
     const NotEither = refine(unknown(), 'an Either', (value) => !is(value, Either));
@@ -1232,7 +1235,7 @@ describe('record keeps the guarantees object does', () => {
     expect(validate(over, list(Counts)).issues?.map(({ message }) => message)).toEqual([
       'Too complex',
     ]);
-  }, 30_000);
+  });
   test('a record failing in a union member is never free: every key enumerated counts, read or not, past the free leaf reads', () => {
     const keys = Array.from({ length: 10_000 }, (_value, at) => `k${at}`);
     const lateBad = Object.fromEntries(keys.map((key, at) => [key, at === 9999 ? 'x' : at]));
@@ -1259,7 +1262,7 @@ describe('record keeps the guarantees object does', () => {
       budget = steps(5000);
       expect(is(owned.slice(0, 100), Owned)).toBe(true);
     }
-  }, 30_000);
+  });
   test('a leaf value failing wastes nothing: 30 members failing late, tried in turn, stay within the budget', () => {
     // 49 ints, a string, 10 ints: each record(int()) member fails at its 50th key.
     const row = Object.fromEntries(
