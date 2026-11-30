@@ -16,15 +16,33 @@ const fixers: readonly Gate[] = [
   { command: 'bun --bun oxfmt', ms: oxfmtMs, name: 'oxfmt' },
 ];
 
+/**
+Each gate that runs is a floodgate span under `mise run check`'s trace (.mise/tasks/span): the
+shim execs `floodgate span`, else the command itself; a stamped gate never runs, so has no span.
+*/
+const span = (name: string, command: string): string =>
+  `mise run span -- ${name} -- sh -c '${command.replaceAll("'", String.raw`'\''`)}'`;
+
 const gates: readonly Gate[] = [
-  { command: 'bun test --isolate . ./.changeset', ms: bunTestMs, name: 'bun test' },
-  { command: 'bun --bun oxfmt --check', ms: oxfmtMs, name: 'oxfmt --check' },
-  { command: 'bun --bun oxlint', ms: oxlintMs, name: 'oxlint' },
-  // ※ stele-unstamped
-  { command: 'stele check && stele emit --check', ms: steleMs, name: 'stele', stamp: false },
   {
-    command:
+    command: span('bun.test', 'bun test --isolate . ./.changeset'),
+    ms: bunTestMs,
+    name: 'bun test',
+  },
+  { command: span('oxfmt', 'bun --bun oxfmt --check'), ms: oxfmtMs, name: 'oxfmt --check' },
+  { command: span('oxlint', 'bun --bun oxlint'), ms: oxlintMs, name: 'oxlint' },
+  // ※ stele-unstamped
+  {
+    command: span('stele', 'stele check && stele emit --check'),
+    ms: steleMs,
+    name: 'stele',
+    stamp: false,
+  },
+  {
+    command: span(
+      'tsc',
       'bunx tsc -p . && (cd packages/dandori && bunx tsrs -p .) && cd packages/verax && bunx tsc --noEmit',
+    ),
     ms: tscMs,
     name: 'tsc',
   },
