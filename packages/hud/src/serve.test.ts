@@ -21,7 +21,17 @@ await Bun.write(
 await Bun.write(`${pages}/page.css`, 'p {}');
 Bun.env['XDG_STATE_HOME'] = `${directory}/state`;
 // the state dir is watched too: the store written inside a watched dir must stay silent
-Bun.argv.splice(2, Infinity, pages, '--port', '0', '--watch', `${directory}/state`);
+Bun.argv.splice(
+  2,
+  Infinity,
+  pages,
+  '--port',
+  '0',
+  '--watch',
+  `${directory}/state`,
+  '--inspect-timeout',
+  '150',
+);
 const log = spyOn(console, 'log').mockReturnValue();
 const { server } = await import('./serve.js');
 const base = server.url.href;
@@ -91,6 +101,64 @@ test('serves the dir with the layer injected, nothing cached', async () => {
   ]);
 });
 
+const request = async (query: string): Promise<[number, unknown]> => {
+  const response = await get(`${base}__hud/inspect?${query}`);
+  return [response.status, await response.json()];
+};
+type Asked = { request: string; selector: string; x?: number; y?: number };
+const parseAsked: (text: string) => { inspect: Asked } = JSON.parse;
+
+test('/__hud/inspect asks one tab over the socket: the newest, or the one on `page`; 503, 404 and 504 say why', async () => {
+  expect(await request('selector=h1')).toEqual([503, { error: 'no tab' }]);
+  const old = await listen('ws');
+  const fresh = await listen('ws');
+  old.socket.send('{"name":"hello","page":"/a"}');
+  fresh.socket.send('{"name":"hello","page":"/b"}');
+  await Bun.sleep(20);
+  expect(await request('selector=h1&page=/c')).toEqual([503, { error: 'no tab' }]);
+  // the tab reads the request frame and answers with the JSON text `state`
+  const asked = async (
+    query: string,
+    tab: { frames: string[]; socket: WebSocket },
+    state?: string,
+  ): Promise<[number, unknown, unknown]> => {
+    const count = tab.frames.length;
+    const pending = request(query);
+    await until(() => tab.frames.length > count);
+    const { inspect } = parseAsked(tab.frames.at(-1)!);
+    if (state !== undefined) {
+      tab.socket.send(`{"name":"inspect","request":"${inspect.request}","state":${state}}`);
+    }
+    const [status, body] = await pending;
+    return [status, body, { ...inspect, request: typeof inspect.request }];
+  };
+  expect(await asked('selector=h1&x=10&y=20', fresh, '{"camera":1}')).toEqual([
+    200,
+    { state: { camera: 1 } },
+    { request: 'string', selector: 'h1', x: 10, y: 20 },
+  ]);
+  expect(await asked('selector=h1&page=/a', old, '{}')).toEqual([
+    200,
+    { state: {} },
+    { request: 'string', selector: 'h1' },
+  ]);
+  const [lost, silent] = [
+    await asked('selector=nope', fresh, 'null'),
+    await asked('selector=h1', fresh),
+  ];
+  expect([lost.slice(0, 2), silent.slice(0, 2)]).toEqual([
+    [404, { error: 'no such element' }],
+    [504, { error: 'no reply' }],
+  ]);
+  // an answer to nothing is ignored
+  fresh.socket.send('{"name":"inspect","request":"stale","state":{}}');
+  fresh.socket.close();
+  await Bun.sleep(30);
+  expect(await request('selector=h1&page=/b')).toEqual([503, { error: 'no tab' }]);
+  old.socket.close();
+  await Bun.sleep(30);
+});
+
 test('the store starts empty under XDG_STATE_HOME; watch replays exactly the unanswered', async () => {
   const { frames, socket } = await listen('ws');
   const emit = (name: string, detail: object): void => {
@@ -114,7 +182,7 @@ test('the store starts empty under XDG_STATE_HOME; watch replays exactly the una
 });
 
 test('browser events persist, broadcast and stream; agent replies land live', async () => {
-  const { frames } = await listen('watch');
+  const { frames, socket: watcher } = await listen('watch');
   const html = await text('');
   GlobalRegistrator.register({
     settings: { handleDisabledFileLoadingAsSuccess: true },
@@ -135,7 +203,8 @@ test('browser events persist, broadcast and stream; agent replies land live', as
   await import('./client.js');
   const shadow = document.querySelector('hud > div')!.shadowRoot!;
   const pins = (): number => shadow.querySelectorAll('button[data-status]').length;
-  await until(() => pins() === 3);
+  // the resolved backlog thread is hidden by default
+  await until(() => pins() === 2);
   const host = document.querySelector('hud')!;
   const send = async (name: string, detail: object, count = frames.length + 1): Promise<void> => {
     host.dispatchEvent(new CustomEvent(`hud:${name}`, { detail }));
@@ -155,7 +224,7 @@ test('browser events persist, broadcast and stream; agent replies land live', as
   await send('anchor', { id: button, selector: 'h1', x: 7, y: 8 }, frames.length);
   await send('delete', { id: intro });
   await send('delete', { id: 'gone' }, frames.length);
-  await until(() => pins() === 5);
+  await until(() => pins() === 4);
   expect(frames).toEqual([
     ...backlog,
     `comment ${image} / img "Five stations" · under "Data root" | on img`,
@@ -196,7 +265,31 @@ test('browser events persist, broadcast and stream; agent replies land live', as
   sockets[0]!.close();
   await until(() => sockets[3]?.readyState === WebSocket.OPEN);
   await send('resolve', { id: img });
-  await until(() => shadow.querySelectorAll('[data-status="resolved"]').length === 6);
+  // resolved threads leave the page: the first comment and the button's remain
+  await until(() => pins() === 2);
+  // the next tests need nobody watching
+  watcher.close();
+  await Bun.sleep(50);
+});
+
+test('the client answers an inspect request with what hud:context attaches, {} for none, 404 for no element', async () => {
+  const asked: unknown[] = [];
+  document.querySelector('h1')!.addEventListener('hud:context', ({ detail }) => {
+    asked.push(detail.point);
+    detail.attach({ probe: 1 });
+  });
+  // the client says its page on connect: the raw sockets of earlier tests say none
+  await Bun.sleep(50);
+  expect([
+    await request('selector=h1&page=/'),
+    await request('selector=img&x=10&y=20&page=/'),
+    await request('selector=nope&page=/'),
+  ]).toEqual([
+    [200, { state: { probe: 1 } }],
+    [200, { state: {} }],
+    [404, { error: 'no such element' }],
+  ]);
+  expect(asked).toEqual([{ x: 0, y: 0 }]);
 });
 
 test('a changed file reaches the browser as a reload frame; the client swaps css or reloads', async () => {
@@ -236,4 +329,197 @@ test('a changed file reaches the browser as a reload frame; the client swaps css
   dispatchEvent(new Event('load'));
   expect(sessionStorage.getItem('hud:scroll')).toBeNull();
   expect(scrollY).toBe(42);
+});
+
+test('threads move by the thread machine: receipts, refusals, edits, boxes and deletes', async () => {
+  const { frames, socket } = await listen('ws');
+  const latest = (id: string): Stored => parse(frames.at(-1)!).find((found) => found.id === id)!;
+  const move = async (name: string, detail: object): Promise<void> => {
+    const count = frames.length;
+    socket.send(JSON.stringify({ ...detail, name }));
+    await until(() => frames.length > count);
+  };
+  const agent = async (path: string, id: string, said = 'agent'): Promise<[number, unknown]> => {
+    const count = frames.length;
+    const result = await post(path, { id, text: said });
+    await until(() => result[0] !== 200 || frames.length > count);
+    return result;
+  };
+  const open = async (): Promise<string> => {
+    await move('open', { context: 'h1', page: '/m', selector: 'h1', text: 'hi', x: 1, y: 2 });
+    return parse(frames.at(-1)!).at(-1)!.id;
+  };
+  const states = (id: string): string[] => [latest(id).state, latest(id).status];
+
+  const id = await open();
+  expect(states(id)).toEqual(['open.waiting.queued', 'open']);
+  await agent('reply', id);
+  expect(states(id)).toEqual(['open.yours.unread', 'open']);
+  await move('read', { id });
+  expect(states(id)[0]).toBe('open.yours.read');
+  await move('reply', { id, text: 'more' });
+  expect(states(id)[0]).toBe('open.waiting.queued');
+  await agent('read', id);
+  await agent('status', id);
+  expect(states(id)[0]).toBe('open.status');
+  // the status is stored on the thread, blank falling back to "on it"
+  expect(latest(id).activity).toBe('agent');
+  await agent('status', id, 'planning');
+  expect(latest(id).activity).toBe('planning');
+  await agent('status', id, '');
+  expect(latest(id).activity).toBe('on it');
+  expect(await agent('read', id)).toEqual([409, { error: 'agent.read not taken in open.status' }]);
+  // a move the machine does not take changes nothing and answers the sender the threads as they were
+  await move('read', { id });
+  expect(frames.at(-1)).toBe(frames.at(-2));
+  await move('read', { id: 'nope' });
+  expect(frames.at(-1)).toBe(frames.at(-2));
+
+  await move('edit', { id, index: 0, text: 'hello' });
+  expect(states(id)[0]).toBe('open.waiting.queued');
+  expect(latest(id).messages[0]).toMatchObject({ text: 'hello' });
+  expect(latest(id).messages[0]?.edited).toBeDefined();
+  await move('edit', { id, index: 1, text: 'no' });
+  await move('edit', { id, index: 9, text: 'no' });
+  expect(latest(id).messages.map((message) => message.text)).toEqual(['hello', 'agent', 'more']);
+
+  await move('anchor', { context: 'p "a"', height: 30, id, selector: 'p', width: 20, x: 5, y: 6 });
+  expect(latest(id)).toMatchObject({ context: 'p "a"', height: 30, selector: 'p', width: 20 });
+  await move('anchor', { context: 'h1', id, selector: 'h1', x: 7, y: 8 });
+  expect(latest(id)).toMatchObject({ selector: 'h1', x: 7, y: 8 });
+  expect(latest(id)).not.toHaveProperty('height');
+
+  await move('resolve', { id });
+  expect(states(id)).toEqual(['resolved', 'resolved']);
+  expect(await agent('reply', id)).toEqual([409, { error: 'agent.reply not taken in resolved' }]);
+  await move('reply', { id, text: 'again' });
+  expect(states(id)).toEqual(['open.waiting.queued', 'open']);
+  await move('resolve', { id });
+  await move('reopen', { id });
+  expect(states(id)).toEqual(['open.yours.unread', 'open']);
+  await move('delete', { id });
+  expect(parse(frames.at(-1)!).some((found) => found.id === id)).toBe(false);
+
+  // the agent's resolve reads a queued comment first; a status does not
+  const asked = await open();
+  expect(await agent('status', asked)).toEqual([
+    409,
+    { error: 'agent.status not taken in open.waiting.queued' },
+  ]);
+  await agent('resolve', asked);
+  expect(states(asked)).toEqual(['resolved', 'resolved']);
+  socket.close();
+});
+
+test('a user line delivered to a watcher is read; with none watching it stays queued', async () => {
+  const { frames, socket } = await listen('ws');
+  const latest = (id: string): Stored => parse(frames.at(-1)!).find((found) => found.id === id)!;
+  const open = async (words: string): Promise<string> => {
+    const count = frames.length;
+    socket.send(
+      JSON.stringify({ name: 'open', page: '/w', selector: 'h1', text: words, x: 1, y: 2 }),
+    );
+    await until(() => frames.length > count);
+    return parse(frames.at(-1)!).at(-1)!.id;
+  };
+  const alone = await open('nobody listens');
+  expect(latest(alone).state).toBe('open.waiting.queued');
+  const watcher = await listen('watch');
+  // the open handler replays the backlog, and each thread it was sent is read
+  await until(() => latest(alone).state === 'open.waiting.read');
+  const watched = await open('somebody listens');
+  expect(latest(watched).state).toBe('open.waiting.read');
+  const count = frames.length;
+  socket.send(JSON.stringify({ id: watched, index: 0, name: 'edit', text: 'edited words' }));
+  await until(() => frames.length > count);
+  expect(watcher.frames.at(-1)).toEndWith('| edited words');
+  watcher.socket.close();
+  await Bun.sleep(50);
+  const last = await open('left');
+  expect(latest(last).state).toBe('open.waiting.queued');
+  socket.close();
+});
+
+test('a box comment stores its shot beside the store and serves it back; a delete removes it', async () => {
+  const { frames, socket } = await listen('ws');
+  const pixels = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const shot = `data:image/png;base64,${Buffer.from(pixels).toString('base64')}`;
+  const status = async (path: string): Promise<number> => {
+    const response = await get(`${base}${path}`);
+    return response.status;
+  };
+  const move = async (detail: object): Promise<void> => {
+    const count = frames.length;
+    socket.send(JSON.stringify(detail));
+    await until(() => frames.length > count);
+  };
+  const open = async (extra: object): Promise<Stored> => {
+    await move({ name: 'open', page: '/s', selector: 'h1', text: 'look', x: 1, y: 2, ...extra });
+    return parse(frames.at(-1)!).at(-1)!;
+  };
+  const boxed = await open({ height: 5, shot, width: 5 });
+  const fake = await open({ shot: 'data:text/html;base64,PGI+' });
+  const plain = await open({});
+  const url = `/__hud/shot/${boxed.id}.png`;
+  const file = Bun.file(`${store.name}.shots/${boxed.id}.png`);
+  expect([boxed.shot, fake.shot, plain.shot]).toEqual([url, undefined, undefined]);
+  expect(frames.at(-1)).not.toContain('base64');
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(pixels);
+  const served = await get(`${base}${url.slice(1)}`);
+  expect([served.status, served.headers.get('content-type')]).toEqual([200, 'image/png']);
+  expect(new Uint8Array(await served.arrayBuffer())).toEqual(pixels);
+  const refused = await Promise.all(
+    [
+      `__hud/shot/${fake.id}.png`,
+      `__hud/shot/${crypto.randomUUID()}.png`,
+      '__hud/shot/..%2F..%2Fpage.css.png',
+      '__hud/shot/%2e%2e%2fstate%2fhud%2fx.png',
+    ].map(async (path) => status(path)),
+  );
+  expect(refused).toEqual([404, 404, 404, 404]);
+  // a file no thread points at is not served
+  await Bun.write(`${store.name}.shots/${plain.id}.png`, 'x');
+  expect(await status(`__hud/shot/${plain.id}.png`)).toBe(404);
+  await move({ id: boxed.id, name: 'delete' });
+  expect([await file.exists(), await status(url.slice(1))]).toEqual([false, 404]);
+  await move({ id: plain.id, name: 'delete' });
+  await move({ id: fake.id, name: 'delete' });
+  socket.close();
+});
+
+const inspectOf = async (): Promise<unknown[]> => {
+  const listed = parse(await text('__hud/threads'));
+  return listed.filter((found) => found.page === '/i').map((found) => found.inspect);
+};
+
+test('a comment stores the state its page attached; a re-pin replaces it', async () => {
+  const { frames, socket } = await listen('ws');
+  const move = async (detail: object): Promise<Stored> => {
+    const count = frames.length;
+    socket.send(JSON.stringify(detail));
+    await until(() => frames.length > count);
+    return parse(frames.at(-1)!).at(-1)!;
+  };
+  const { id } = await move({
+    inspect: { camera: { zoom: 2 } },
+    name: 'open',
+    page: '/i',
+    selector: 'h1',
+    text: 'look',
+    x: 1,
+    y: 2,
+  });
+  const plain = await move({ name: 'open', page: '/i', selector: 'h1', text: 'bare', x: 1, y: 2 });
+  const stored = await saved();
+  expect(await inspectOf()).toEqual([{ camera: { zoom: 2 } }, undefined]);
+  expect(stored.find((found) => found.id === id)?.inspect).toEqual({ camera: { zoom: 2 } });
+  await move({ id, inspect: { picked: 'node' }, name: 'anchor', selector: 'p', x: 3, y: 4 });
+  expect(await inspectOf()).toEqual([{ picked: 'node' }, undefined]);
+  await move({ id, name: 'anchor', selector: 'h1', x: 3, y: 4 });
+  expect(await inspectOf()).toEqual([undefined, undefined]);
+  const after = await saved();
+  expect(after.find((found) => found.id === plain.id)).not.toHaveProperty('inspect');
+  await move({ id, name: 'delete' });
+  await move({ id: plain.id, name: 'delete' });
+  socket.close();
 });
