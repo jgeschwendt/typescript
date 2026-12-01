@@ -1,34 +1,107 @@
-import { pinOf, placeOf, resolve, selectorFor, visible } from './anchor.js';
-import { glyph } from './glyph.js';
+import { type Actor, type Snapshot, createActor } from 'xstate';
+import {
+  type Pin,
+  type Span,
+  boxOf,
+  holding,
+  nearest,
+  pinOf,
+  placeOf,
+  resolve,
+  selectorFor,
+  visible,
+} from './anchor.js';
+import { check, funnel, glyph, more, pencil, spinner, trash } from './glyph.js';
+import { draft as draftMachine, layer as layerMachine } from './machines.js';
+import { type Rect, paint } from './shot.js';
 import { css } from './style.js';
 
 type Message = {
   at: string;
   author: 'agent' | 'user';
+  edited?: string;
   text: string;
 };
 
 type Thread = {
+  // what the agent says it is at, shown while the thread is `open.status`
+  activity?: string;
+  // what a text-only reader needs to know the pinned element, `img "Five stations…" · under "Data root"`
+  context?: string;
+  height?: number;
   id: string;
+  // what the page attached to the comment through `hud:context`, for the agent to read
+  inspect?: Inspect | undefined;
   messages: Message[];
   page: string;
   selector: string;
+  // a box thread's screenshot: a URL on the server, a PNG data URL in the `open` frame that carries it
+  shot?: string;
+  // the thread machine's dotted state, `open.waiting.queued`
+  state: string;
   status: 'open' | 'resolved';
+  width?: number;
   x: number;
   y: number;
 };
 
+type Aimed = Pick<Thread, 'height' | 'selector' | 'width' | 'x' | 'y'>;
+
+// what a page attaches to a comment: a JSON-serializable object, a canvas figure's camera, view and picked object
+type Inspect = Record<string, unknown>;
+type Point = { x: number; y: number };
+
 /**
-Each `hud:<name>` event's `detail`, dispatched on the `<hud>` host, bubbling and composed.
+Each `hud:<name>` event's `detail`, dispatched on the `<hud>` host, bubbling, composed and cancelable: a host that
+could not send it calls `preventDefault`, and the words stay in their box.
 */
 type HudEvents = {
-  anchor: { id: string; selector: string; x: number; y: number };
+  anchor: {
+    height?: number;
+    id: string;
+    inspect?: Inspect | undefined;
+    selector: string;
+    width?: number;
+    x: number;
+    y: number;
+  };
+  /**
+  a page script's request, dispatched by it on the host (nothing sends it): aim a point comment at `target`, `x` and `y` percent of its box (default 50), and open the compose box there; an open thread of this page already on `target` is shown instead, as `hud:show` does
+  */
+  compose: { target: Element; x?: number; y?: number };
+  /**
+  dispatched on the picked element, not the host, as a comment is aimed (client coordinates, `rect` for a box): a listener calls `attach(state)` synchronously and the state rides the comment as `inspect`; several attaches shallow-merge
+  */
+  context: { attach: (state: Inspect) => void; point: Point; rect?: Rect };
   delete: { id: string };
-  open: { selector: string; text: string; x: number; y: number };
+  edit: { id: string; index: number; text: string };
+  open: {
+    height?: number;
+    inspect?: Inspect | undefined;
+    selector: string;
+    shot?: string;
+    text: string;
+    width?: number;
+    x: number;
+    y: number;
+  };
+  /**
+  a page script's request, dispatched by it on the host (nothing sends it): the viewport `rect` painted at `scale`
+  */
+  paint: { done: (url: string) => void; rect: Rect; scale?: number };
+  read: { id: string };
   reopen: { id: string };
   reply: { id: string; text: string };
   resolve: { id: string };
   select: { id: string };
+  /**
+  a page script's request, dispatched by it on the host (nothing sends it): select the thread `id` and open the panel on it, as a pin click does, answered by `hud:select`
+  */
+  show: { id: string };
+  /**
+  the panel's filter, on mount and whenever it changes
+  */
+  view: { resolved: 'hidden' | 'shown'; scope: 'all' | 'page' };
 };
 
 type HudEventMap = { [Name in keyof HudEvents as `hud:${Name}`]: CustomEvent<HudEvents[Name]> };
@@ -45,27 +118,62 @@ type Hud = {
   threads: Thread[];
 };
 
+/**
+Paints the viewport `rect` as a PNG data URL; the layer's default is the page painter, a test's a stub.
+*/
+type Shoot = (rect: Rect, scale?: number) => Promise<string>;
+
 type Options = {
   host?: Element | null;
   page?: string;
+  // milliseconds after mount before threads whose element is gone are re-anchored, so a page that draws late is not mistaken for a lost one
+  settle?: number;
+  shoot?: Shoot;
   threads?: Thread[];
 };
 
 type Layer = {
+  actor: Actor<typeof layerMachine>;
   box: HTMLElement;
-  close?: () => void;
-  cursor: string;
+  compose?: HTMLElement;
+  cursor?: string;
+  // where the press that may become a box began
+  down?: { left: number; target: Element; top: number };
+  editing?: { id: string; index: number };
+  fields: Map<string, HTMLTextAreaElement>;
   frame: number;
+  // the hollow pin of a comment being composed
+  ghost?: HTMLElement;
   host: Element;
-  isPicking: boolean;
+  // the threads already considered for re-anchoring this load
+  homed: Set<string>;
+  // what the page attached to the comment being composed
+  inspect?: Inspect | undefined;
   page: string;
   panel: HTMLElement;
+  // the paint of the box being composed, until it lands or the box closes
+  pending?: Promise<string>;
+  // the compose popover's picture of that box
+  picture?: HTMLImageElement;
   pins: HTMLElement;
-  placed: Map<HTMLElement, Pick<Thread, 'selector' | 'x' | 'y'>>;
-  replies: Map<string, HTMLTextAreaElement>;
-  selected?: string;
+  placed: Map<HTMLElement, Aimed>;
+  // set once the page has settled
+  ready: boolean;
+  refresh: () => void;
   shadow: ShadowRoot;
+  shoot: Shoot;
+  shot?: string | undefined;
   threads: Thread[];
+  // the last `hud:view` sent, so only a change sends another
+  view?: string;
+};
+
+type Mode = 'boxing' | 'composing' | 'dragging' | 'idle' | 'marking' | 'picking' | 'pressing';
+type Offset = { left: number; top: number };
+type FieldOptions = {
+  cancel?: () => void;
+  initial?: string;
+  submit: (text: string) => boolean;
 };
 
 // a press travels this many pixels before it is a drag
@@ -73,9 +181,20 @@ const dragSlop = 3;
 // the compose popover's footprint, kept inside the viewport
 const composeHeight = 100;
 const composeWidth = 268;
+// the shot's frame in the popover
+const shotHeight = 124;
+// a page gets this long to draw before a thread with no element is re-anchored
+const settleTime = 1500;
 // a pin at the far corner of its box, in percent
 const whole = 100;
 const editableTags = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
+const queued = 'open.waiting.queued';
+const shotKey = 'hud:shot:compose';
+const inspectKey = 'hud:inspect:compose';
+const recalled: (text: string) => Inspect | null = JSON.parse;
+// a status is at most this many words
+const STATUS_WORDS = 4;
+const parse: (text: string) => Snapshot<unknown> | null = JSON.parse;
 
 const create = <Tag extends keyof HTMLElementTagNameMap>(
   tag: Tag,
@@ -87,31 +206,158 @@ const create = <Tag extends keyof HTMLElementTagNameMap>(
   return element;
 };
 
+/**
+Dispatch `hud:<name>`; false when the host cancelled it, which is how it says the send failed.
+*/
 const emit = <Name extends keyof HudEvents>(
   layer: Layer,
   name: Name,
   detail: HudEvents[Name],
-): void => {
+): boolean =>
   layer.host.dispatchEvent(
-    new CustomEvent(`hud:${name}`, { bubbles: true, composed: true, detail }),
+    new CustomEvent(`hud:${name}`, { bubbles: true, cancelable: true, composed: true, detail }),
   );
+
+/**
+Ask the page what it knows of `target` at `point`: a `hud:context` on the element, whose listeners `attach` state, merged; nothing when none does.
+*/
+const gather = (target: Element, point: Point, rect?: Rect): Inspect | undefined => {
+  const state: Inspect = {};
+  target.dispatchEvent(
+    new CustomEvent<HudEvents['context']>('hud:context', {
+      bubbles: true,
+      composed: true,
+      detail: {
+        attach: (next: Inspect): void => {
+          Object.assign(state, next);
+        },
+        point,
+        ...(rect && { rect }),
+      },
+    }),
+  );
+  return Object.keys(state).length > 0 ? state : undefined;
 };
+
+/**
+The client point at `x`, `y` percent of `element`'s box.
+*/
+const pointAt = (element: Element, { x, y }: Point): Point => {
+  const { height, left, top, width } = element.getBoundingClientRect();
+  return { x: left + (width * x) / whole, y: top + (height * y) / whole };
+};
+
+/**
+The comment being aimed at `target` asks the page for its state, kept in the tab with the draft; a state too big for the tab's storage rides this load only.
+*/
+const aimAt = (
+  layer: Layer,
+  target: Element,
+  { point, rect }: Omit<HudEvents['context'], 'attach'>,
+): void => {
+  const state = gather(target, point, rect);
+  layer.inspect = state;
+  sessionStorage.removeItem(inspectKey);
+  if (state) {
+    try {
+      sessionStorage.setItem(inspectKey, JSON.stringify(state));
+    } catch {
+      // too big for the tab: the draft goes on without it after a reload
+    }
+  }
+};
+
+/**
+The state the tab kept with the draft, for a comment sent after a reload.
+*/
+const kept = (layer: Layer): Inspect | undefined =>
+  layer.inspect ?? recalled(sessionStorage.getItem(inspectKey) ?? 'null') ?? undefined;
 
 const moveTo = (element: HTMLElement, left: number, top: number): void => {
   Object.assign(element.style, { left: `${left}px`, top: `${top}px` });
 };
 
-const origin = (layer: Layer): { left: number; top: number } => placeOf(layer.pins, { x: 0, y: 0 });
+const origin = (layer: Layer): Offset => placeOf(layer.pins, { x: 0, y: 0 });
 
 const isEditable = (target: EventTarget | undefined): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || editableTags.has(target.tagName));
 
+// ─── the tab's machines: restored from sessionStorage, saved on every move ───────────────────────
+const recall = (key: string): Snapshot<unknown> | undefined =>
+  parse(sessionStorage.getItem(key) ?? 'null') ?? undefined;
+
+/**
+An actor made by `make`, from the snapshot kept under `key` when there is a usable one.
+*/
+const revive = <Made>(make: (snapshot?: Snapshot<unknown>) => Made, key: string): Made => {
+  try {
+    return make(recall(key));
+  } catch {
+    return make();
+  }
+};
+
+const inMode = (layer: Layer, ...modes: Mode[]): boolean =>
+  modes.some((pointer) => layer.actor.getSnapshot().matches({ pointer }));
+
+const selected = (layer: Layer): string | undefined => layer.actor.getSnapshot().context.selected;
+
+/**
+The draft of the box `key`: the machine's snapshot and the words, both in sessionStorage, so a reload keeps them.
+*/
+const step = (key: string, type: 'ack' | 'fail' | 'send' | 'type'): void => {
+  const actor = revive((snapshot) => createActor(draftMachine, { snapshot }), `hud:draft:${key}`);
+  actor.start();
+  actor.send({ type });
+  sessionStorage.setItem(`hud:draft:${key}`, JSON.stringify(actor.getPersistedSnapshot()));
+  actor.stop();
+};
+
+const wipe = (key: string): void => {
+  for (const kind of ['draft', 'inspect', 'shot', 'text']) {
+    sessionStorage.removeItem(`hud:${kind}:${key}`);
+  }
+};
+
+const acknowledge = (key: string, area: HTMLTextAreaElement, sent: boolean): void => {
+  step(key, sent ? 'ack' : 'fail');
+  area.dataset['failed'] = String(!sent);
+  if (!sent) {
+    return;
+  }
+
+  area.value = '';
+  wipe(key);
+};
+
+const deliver = (key: string, area: HTMLTextAreaElement, submit: FieldOptions['submit']): void => {
+  const text = area.value.trim();
+  if (text === '') {
+    return;
+  }
+  step(key, 'send');
+  acknowledge(key, area, submit(text));
+};
+
+/**
+A comment box kept in the tab: each keystroke is saved, never sent; Enter sends the words and `submit` says whether
+they went. A failed send keeps them.
+*/
 const field = (
+  key: string,
   placeholder: string,
-  submit: (text: string) => void,
-  cancel?: () => void,
+  { cancel, initial = '', submit }: FieldOptions,
 ): HTMLTextAreaElement => {
-  const area = create('textarea', { placeholder, rows: 2 });
+  const area = create('textarea', {
+    placeholder,
+    rows: 2,
+    value: sessionStorage.getItem(`hud:text:${key}`) ?? initial,
+  });
+  area.addEventListener('input', () => {
+    step(key, 'type');
+    sessionStorage.setItem(`hud:text:${key}`, area.value);
+    area.dataset['failed'] = 'false';
+  });
   area.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       cancel?.();
@@ -119,12 +365,9 @@ const field = (
     if (event.key !== 'Enter' || event.shiftKey) {
       return;
     }
+
     event.preventDefault();
-    const text = area.value.trim();
-    area.value = '';
-    if (text) {
-      submit(text);
-    }
+    deliver(key, area, submit);
   });
   return area;
 };
@@ -134,6 +377,15 @@ const pinButton = (label: string): HTMLButtonElement => {
   const button = create('button', {}, glyph(label));
   button.setAttribute('aria-label', label);
   return button;
+};
+
+/**
+The dashed box of a box thread, drawn from the pin, which sits at its far corner.
+*/
+const boxFrame = (): HTMLElement => {
+  const frame = create('span');
+  frame.dataset['frame'] = 'true';
+  return frame;
 };
 
 /**
@@ -153,18 +405,51 @@ const clipped = (node: Element | null | undefined, at: ReturnType<typeof placeOf
   );
 };
 
-const place = (layer: Layer): void => {
-  const { left, top } = origin(layer);
-  for (const [pin, thread] of layer.placed) {
-    const element = resolve(thread.selector);
-    const at = element && visible(element) ? placeOf(element, thread) : undefined;
-    pin.hidden = !at || clipped(element, at);
-    if (!at || pin.hidden) {
-      continue;
-    }
-    // whole pixels, so the glyph's box lands on the device grid
-    moveTo(pin, Math.round(at.left - left), Math.round(at.top - top));
+/**
+The pin of a point is the point, the pin of a box its far corner.
+*/
+const corner = ({ height = 0, width = 0, x, y }: Aimed): Pin => ({ x: x + width, y: y + height });
+
+const placePin = ([pin, anchor]: [HTMLElement, Aimed], { left, top }: Offset): void => {
+  const element = resolve(anchor.selector);
+  const at = element && visible(element) ? placeOf(element, corner(anchor)) : undefined;
+  pin.hidden = !at || clipped(element, at);
+  if (!element || !at || pin.hidden) {
+    return;
   }
+  // whole pixels, so the glyph's box lands on the device grid
+  moveTo(pin, Math.round(at.left - left), Math.round(at.top - top));
+  const start = placeOf(element, anchor);
+  Object.assign(pin.querySelector<HTMLElement>(':scope > [data-frame]')?.style ?? {}, {
+    height: `${at.top - start.top}px`,
+    width: `${at.left - start.left}px`,
+  });
+};
+
+const pixels = (length: string): number => Number(length.replace('px', ''));
+
+/**
+The compose popover sits at its hollow pin, kept inside the viewport.
+*/
+const follow = ({ compose, ghost, shot }: Layer): void => {
+  if (compose && ghost?.hidden === false) {
+    moveTo(
+      compose,
+      Math.min(pixels(ghost.style.left), innerWidth - composeWidth),
+      Math.min(
+        pixels(ghost.style.top),
+        innerHeight - composeHeight - (shot === undefined ? 0 : shotHeight),
+      ),
+    );
+  }
+};
+
+const place = (layer: Layer): void => {
+  const offset = origin(layer);
+  for (const entry of layer.placed) {
+    placePin(entry, offset);
+  }
+  follow(layer);
 };
 
 const drag = (layer: Layer, down: PointerEvent, [pin, thread]: [HTMLElement, Thread]): void => {
@@ -174,8 +459,11 @@ const drag = (layer: Layer, down: PointerEvent, [pin, thread]: [HTMLElement, Thr
   document.addEventListener(
     'pointermove',
     (event) => {
-      hasMoved ||=
-        Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > dragSlop;
+      const travel = Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY);
+      if (!hasMoved && travel > dragSlop) {
+        hasMoved = true;
+        layer.actor.send({ type: 'move' });
+      }
       pin.dataset['drag'] = String(hasMoved);
       const { left, top } = origin(layer);
       moveTo(pin, event.clientX + scrollX - left, event.clientY + scrollY - top);
@@ -187,10 +475,12 @@ const drag = (layer: Layer, down: PointerEvent, [pin, thread]: [HTMLElement, Thr
     (event) => {
       const target = hasMoved ? document.elementFromPoint(event.clientX, event.clientY) : undefined;
       controller.abort();
+      layer.actor.send({ type: 'release' });
       pin.dataset['drag'] = 'false';
       if (target && !layer.host.contains(target)) {
         emit(layer, 'anchor', {
           id: thread.id,
+          inspect: gather(target, { x: event.clientX, y: event.clientY }),
           selector: selectorFor(target),
           ...pinOf(target, event.clientX, event.clientY),
         });
@@ -201,6 +491,8 @@ const drag = (layer: Layer, down: PointerEvent, [pin, thread]: [HTMLElement, Thr
   );
 };
 
+const unread = (thread: Thread): boolean => thread.state === 'open.yours.unread';
+
 const marked = <Marked extends HTMLElement>(
   layer: Layer,
   element: Marked,
@@ -208,87 +500,504 @@ const marked = <Marked extends HTMLElement>(
 ): Marked => {
   Object.assign(element.dataset, {
     id: thread.id,
-    on: String(thread.id === layer.selected),
+    on: String(thread.id === selected(layer)),
     status: thread.status,
+    unread: String(unread(thread)),
   });
   return element;
 };
 
-const renderThread = (layer: Layer, thread: Thread, label: string): HTMLElement => {
-  const reply =
-    layer.replies.get(thread.id) ??
-    field('reply', (text) => {
-      emit(layer, 'reply', { id: thread.id, text });
-    });
-  layer.replies.set(thread.id, reply);
-  const messages = thread.messages.map((message) =>
-    create('p', { title: message.at }, create('b', { textContent: message.author }), message.text),
-  );
-  const act = (name: 'delete' | 'reopen' | 'resolve'): HTMLButtonElement =>
-    create('button', {
-      onclick: () => {
-        emit(layer, name, { id: thread.id });
+/**
+A message being edited: the same kind of box, holding its words, that sends `hud:edit`.
+*/
+const editor = (layer: Layer, thread: Thread, [message, index]: [Message, number]): HTMLElement => {
+  const key = `edit:${thread.id}:${index}`;
+  const finish = (): void => {
+    layer.editing = undefined;
+    layer.fields.delete(key);
+    layer.refresh();
+  };
+  const area =
+    layer.fields.get(key) ??
+    field(key, 'edit', {
+      cancel: () => {
+        wipe(key);
+        finish();
       },
-      textContent: name,
+      initial: message.text,
+      submit: (text) => {
+        const sent = emit(layer, 'edit', { id: thread.id, index, text });
+        if (sent) {
+          finish();
+        }
+        return sent;
+      },
     });
-  const actions = create(
+  layer.fields.set(key, area);
+  return create('p', {}, area);
+};
+
+/**
+Send the layer an event, then draw what it changed.
+*/
+const touch = (layer: Layer, event: Parameters<Layer['actor']['send']>[0]): void => {
+  layer.actor.send(event);
+  layer.refresh();
+};
+
+const day = 86_400_000;
+const hour = 3_600_000;
+const minute = 60_000;
+const timeUnits: [string, number][] = [
+  ['d', day],
+  ['h', hour],
+  ['m', minute],
+];
+
+/**
+How long ago `at` was, in its largest whole unit: `5d`, `3h`, `2m`, else `now`.
+*/
+const ago = (at: string): string => {
+  const elapsed = Date.now() - Date.parse(at);
+  const found = timeUnits.find(([, size]) => elapsed >= size);
+  return found ? `${Math.floor(elapsed / found[1])}${found[0]}` : 'now';
+};
+
+/**
+A button drawn as an icon, named for the tooltip and assistive tech.
+*/
+const iconButton = (
+  name: string,
+  image: SVGSVGElement,
+  onclick: (event: Event) => void,
+): HTMLButtonElement => {
+  const button = create('button', { onclick, title: name }, image);
+  button.setAttribute('aria-label', name);
+  return button;
+};
+
+const actionItem = (name: string, image: SVGSVGElement, onclick: () => void): HTMLButtonElement => {
+  const item = create('button', { onclick }, image, create('span', { textContent: name }));
+  item.setAttribute('role', 'menuitem');
+  return item;
+};
+
+/**
+The ··· of one message and, while the machine holds its menu open, the popover under it: Edit on the user's own words, and on the first message Delete thread.
+*/
+const actionsPopover = (
+  layer: Layer,
+  thread: Thread,
+  [message, index]: [Message, number],
+): HTMLElement => {
+  const remove = actionItem('Delete thread', trash(), () => {
+    emit(layer, 'delete', { id: thread.id });
+    touch(layer, { type: 'actions.close' });
+  });
+  remove.dataset['danger'] = 'true';
+  const popover = create(
+    'div',
+    {
+      onclick: (event) => {
+        event.stopPropagation();
+      },
+    },
+    ...(message.author === 'user'
+      ? [
+          actionItem('Edit', pencil(), () => {
+            layer.editing = { id: thread.id, index };
+            touch(layer, { type: 'actions.close' });
+          }),
+        ]
+      : []),
+    ...(index === 0 ? [remove] : []),
+  );
+  popover.setAttribute('role', 'menu');
+  return popover;
+};
+
+const actionsMenu = (layer: Layer, thread: Thread, entry: [Message, number]): HTMLElement => {
+  const snapshot = layer.actor.getSnapshot();
+  const [, index] = entry;
+  const open = snapshot.matches({ actions: 'open' }) && snapshot.context.menuFor === index;
+  const button = iconButton('more', more(), (event) => {
+    event.stopPropagation();
+    touch(layer, { index, type: 'actions.toggle' });
+  });
+  button.dataset['focus'] = `actions.${index}`;
+  button.setAttribute('aria-expanded', String(open));
+  button.setAttribute('aria-haspopup', 'menu');
+  const wrapper = create(
     'div',
     {},
-    ...(thread.status === 'open' ? [reply, act('resolve')] : [act('reopen'), act('delete')]),
+    button,
+    ...(open ? [actionsPopover(layer, thread, entry)] : []),
   );
+  wrapper.dataset['menu'] = 'actions';
+  return wrapper;
+};
+
+/**
+The first message's resolve toggle: Resolve on an open thread, Reopen on a resolved one.
+*/
+const resolveButton = (layer: Layer, { id, status }: Thread): HTMLButtonElement => {
+  const reopen = status === 'resolved';
+  return iconButton(reopen ? 'Reopen' : 'Resolve', check(), () => {
+    emit(layer, reopen ? 'reopen' : 'resolve', { id });
+  });
+};
+
+/**
+A message's header row: its author, how long ago, and on the thread being viewed its tools: the first message's resolve, ··· and ×, a reply's ··· when it is the user's own.
+*/
+const header = (layer: Layer, thread: Thread, entry: [Message, number]): HTMLElement => {
+  const [message, index] = entry;
+  const close = create('button', { textContent: '×', title: 'close' });
+  close.dataset['id'] = '';
+  const tools =
+    thread.id !== selected(layer) || (index > 0 && message.author !== 'user')
+      ? []
+      : [
+          ...(index === 0 ? [resolveButton(layer, thread)] : []),
+          actionsMenu(layer, thread, entry),
+          ...(index === 0 ? [close] : []),
+        ];
+  return create(
+    'div',
+    {},
+    create('b', { textContent: message.author }),
+    create('time', { textContent: ago(message.at), title: message.at }),
+    ...tools,
+  );
+};
+
+/**
+A message: its header row over its words, a user's with its receipt (`queued` until the agent reads it) or, while its menu's Edit has it open, its box.
+*/
+const renderMessage = (
+  layer: Layer,
+  thread: Thread,
+  [message, index]: [Message, number],
+): HTMLElement => {
+  const mine = message.author === 'user';
+  const latest = index === thread.messages.findLastIndex(({ author }) => author === 'user');
+  const receipt = thread.state === queued ? 'queued' : 'read';
+  const body =
+    layer.editing?.id === thread.id && layer.editing.index === index
+      ? editor(layer, thread, [message, index])
+      : create(
+          'p',
+          {},
+          message.text,
+          ...(message.edited === undefined
+            ? []
+            : [create('small', { textContent: 'edited', title: message.edited })]),
+          ...(mine && latest ? [create('small', { textContent: receipt })] : []),
+        );
+  return create('article', {}, header(layer, thread, [message, index]), body);
+};
+
+/**
+A box thread's screenshot, fitted to the panel; a click opens it full size in a new tab.
+*/
+const shotOf = ({ shot }: Thread): HTMLElement[] =>
+  shot === undefined
+    ? []
+    : [
+        create(
+          'a',
+          { href: shot, rel: 'noopener', target: '_blank' },
+          create('img', { alt: 'screenshot of the box', src: shot }),
+        ),
+      ];
+
+/**
+The agent's status: a spinner and at most four words of `text`, all of it in the tooltip.
+*/
+const statusLine = (text: string): HTMLParagraphElement =>
+  create(
+    'p',
+    { title: text },
+    spinner(),
+    `agent · ${text.trim().split(/\s+/u).slice(0, STATUS_WORDS).join(' ')}…`,
+  );
+
+const renderThread = (layer: Layer, thread: Thread, label: string): HTMLElement => {
+  const key = `reply:${thread.id}`;
+  const reply =
+    layer.fields.get(key) ??
+    field(key, 'reply', { submit: (text) => emit(layer, 'reply', { id: thread.id, text }) });
+  layer.fields.set(key, reply);
+  const messages = thread.messages.map((message, index) =>
+    renderMessage(layer, thread, [message, index]),
+  );
+  const status = thread.state === 'open.status' ? [statusLine(thread.activity ?? 'on it')] : [];
   return marked(
     layer,
-    create('section', {}, create('header', { textContent: label }), ...messages, actions),
+    create(
+      'section',
+      {},
+      create('header', { textContent: label }),
+      ...shotOf(thread),
+      ...messages,
+      ...status,
+      ...(thread.status === 'open' ? [create('div', {}, reply)] : []),
+    ),
     thread,
   );
 };
 
-const order = (layer: Layer): { label: (thread: Thread) => string; ordered: Thread[] } => {
-  const mine = layer.threads.filter((thread) => thread.page === layer.page);
-  const open = mine.filter((thread) => thread.status === 'open');
+/**
+The panel's filter as the machine holds it, in the words of `hud:view`.
+*/
+const viewOf = (layer: Layer): HudEvents['view'] => {
+  const snapshot = layer.actor.getSnapshot();
   return {
-    label: (thread) => (thread.status === 'open' ? String(open.indexOf(thread) + 1) : '✓'),
-    ordered: [...open, ...mine.filter((thread) => thread.status !== 'open')],
+    resolved: snapshot.matches({ resolved: 'shown' }) ? 'shown' : 'hidden',
+    scope: snapshot.matches({ scope: 'all' }) ? 'all' : 'page',
   };
+};
+
+const isOpen = ({ status }: Thread): boolean => status === 'open';
+
+/**
+The threads the filter lets through, this page's first, each page's open ones before its resolved; a thread's number counts its own page's open ones.
+*/
+const order = (layer: Layer): { label: (thread: Thread) => string; ordered: Thread[] } => {
+  const { resolved, scope } = viewOf(layer);
+  const away = ({ page }: Thread): number => Number(page !== layer.page);
+  return {
+    label: (thread) =>
+      isOpen(thread)
+        ? String(
+            layer.threads
+              .filter((other) => other.page === thread.page && isOpen(other))
+              .indexOf(thread) + 1,
+          )
+        : '✓',
+    ordered: layer.threads
+      .filter(
+        (thread) => (resolved === 'shown' || isOpen(thread)) && (scope === 'all' || !away(thread)),
+      )
+      .toSorted(
+        (left, right) =>
+          away(left) - away(right) ||
+          left.page.localeCompare(right.page) ||
+          Number(!isOpen(left)) - Number(!isOpen(right)),
+      ),
+  };
+};
+
+/**
+A selected thread the filter now hides closes its view and leaves the list; one not loaded yet stays selected.
+*/
+const dropHidden = (layer: Layer, ordered: Thread[]): void => {
+  const id = selected(layer);
+  if (
+    layer.threads.some((thread) => thread.id === id) &&
+    ordered.every((thread) => thread.id !== id)
+  ) {
+    layer.actor.send({ type: 'deselect' });
+  }
+};
+
+const menuItem = (layer: Layer, scope: 'all' | 'page', text: string): HTMLElement => {
+  const on = viewOf(layer).scope === scope;
+  const item = create(
+    'button',
+    {
+      onclick: () => {
+        touch(layer, { type: `scope.${scope}` });
+      },
+    },
+    create('span', { textContent: text }),
+    create('span', { textContent: on ? '✓' : '' }),
+  );
+  item.dataset['focus'] = `scope.${scope}`;
+  item.setAttribute('aria-checked', String(on));
+  item.setAttribute('role', 'menuitemradio');
+  return item;
+};
+
+const resolvedItem = (layer: Layer): HTMLElement => {
+  const tick = create('input', {
+    checked: viewOf(layer).resolved === 'shown',
+    onchange: () => {
+      touch(layer, { type: 'resolved.toggle' });
+    },
+    type: 'checkbox',
+  });
+  tick.dataset['focus'] = 'resolved.toggle';
+  return create('label', {}, tick, 'Show resolved');
+};
+
+const popover = (layer: Layer): HTMLElement => {
+  const menu = create(
+    'div',
+    { id: 'menu' },
+    menuItem(layer, 'page', 'This page'),
+    menuItem(layer, 'all', 'All pages'),
+    create('hr'),
+    resolvedItem(layer),
+  );
+  menu.setAttribute('role', 'menu');
+  return menu;
+};
+
+/**
+The filter icon, and under it, while the machine's menu is open, the scope to pick and the resolved checkbox.
+*/
+const filterMenu = (layer: Layer): HTMLElement => {
+  const open = layer.actor.getSnapshot().matches({ menu: 'open' });
+  const button = create(
+    'button',
+    {
+      onclick: () => {
+        touch(layer, { type: 'menu.toggle' });
+      },
+    },
+    funnel(),
+  );
+  button.dataset['focus'] = 'menu.toggle';
+  button.setAttribute('aria-expanded', String(open));
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-label', 'filter');
+  return create('div', { id: 'filter' }, button, ...(open ? [popover(layer)] : []));
 };
 
 const renderPanel = (layer: Layer, { label, ordered }: ReturnType<typeof order>): void => {
   const close = create('button', { textContent: '×', title: 'close' });
   close.dataset['id'] = '';
-  layer.panel.hidden = layer.selected === undefined;
+  const all = viewOf(layer).scope === 'all';
+  layer.panel.hidden = !layer.actor.getSnapshot().matches({ panel: 'open' });
   layer.panel.replaceChildren(
-    create('header', {}, 'threads', close),
-    ...ordered.map((thread) => renderThread(layer, thread, `${label(thread)} ${thread.status}`)),
+    create(
+      'header',
+      {},
+      create('span', { textContent: all ? 'All pages' : 'This page' }),
+      filterMenu(layer),
+      close,
+    ),
+    ...ordered.map((thread) =>
+      renderThread(
+        layer,
+        thread,
+        `${all ? `${thread.page} · ` : ''}${label(thread)} ${thread.status}${unread(thread) ? ' · unread' : ''}`,
+      ),
+    ),
   );
 };
 
+/**
+A pin that, while the layer is idle, can be dragged to another element; a posted box thread's pin draws no box.
+*/
+const makePin = (layer: Layer, thread: Thread, label: string): HTMLElement => {
+  const button = pinButton(label);
+  button.addEventListener('pointerdown', (event) => {
+    if (!inMode(layer, 'idle')) {
+      return;
+    }
+
+    layer.actor.send({ type: 'press' });
+    drag(layer, event, [button, thread]);
+  });
+  return marked(layer, button, thread);
+};
+
+/**
+Showing an unread answer reads it.
+*/
+const readShown = (layer: Layer): void => {
+  const shown = layer.threads.find(({ id }) => id === selected(layer));
+  if (shown !== undefined && unread(shown) && layer.panel.hidden === false) {
+    emit(layer, 'read', { id: shown.id });
+  }
+};
+
+/**
+Every thread's pin, and the hollow pin of a comment still being composed.
+*/
+const pinsOf = (layer: Layer, sorted: ReturnType<typeof order>): [HTMLElement, Aimed][] => {
+  const { aim } = layer.actor.getSnapshot().context;
+  const entries: [HTMLElement, Aimed][] = sorted.ordered
+    .filter(({ page }) => page === layer.page)
+    .map((thread) => [makePin(layer, thread, sorted.label(thread)), thread]);
+  const { ghost } = layer;
+  return aim !== undefined && ghost !== undefined ? [...entries, [ghost, aim]] : entries;
+};
+
+/**
+A thread of this page whose selector resolves to nothing is pinned, once, to the live element its `context` names, at the same place on it; `hud:anchor` tells the host.
+*/
+const rehome = (layer: Layer): void => {
+  const lost = layer.threads.filter(
+    (thread) =>
+      layer.ready &&
+      thread.page === layer.page &&
+      !layer.homed.has(thread.id) &&
+      !resolve(thread.selector),
+  );
+  for (const { context, height, id, width, x, y } of lost) {
+    layer.homed.add(id);
+    const target = context === undefined ? undefined : nearest(context);
+    if (target) {
+      emit(layer, 'anchor', {
+        ...(width !== undefined && { height, width }),
+        id,
+        inspect: gather(target, pointAt(target, { x, y })),
+        selector: selectorFor(target),
+        x,
+        y,
+      });
+    }
+  }
+};
+
+const settled = (layer: Layer): void => {
+  place(layer);
+  readShown(layer);
+};
+
 const render = (layer: Layer): void => {
+  rehome(layer);
   const { activeElement } = layer.shadow;
   const sorted = order(layer);
-  const pin = (thread: Thread): HTMLElement => {
-    const button = pinButton(sorted.label(thread));
-    button.addEventListener('pointerdown', (event) => {
-      drag(layer, event, [button, thread]);
-    });
-    return marked(layer, button, thread);
-  };
-  layer.placed = new Map(sorted.ordered.map((thread) => [pin(thread), thread]));
+  dropHidden(layer, sorted.ordered);
+  layer.placed = new Map(pinsOf(layer, sorted));
   layer.pins.replaceChildren(...layer.placed.keys());
   renderPanel(layer, sorted);
   if (activeElement instanceof HTMLElement) {
-    activeElement.focus();
+    // a control redrawn under focus is found again by its key
+    (
+      layer.shadow.querySelector<HTMLElement>(
+        `[data-focus="${CSS.escape(activeElement.dataset['focus'] ?? '')}"]`,
+      ) ?? activeElement
+    ).focus();
   }
-  place(layer);
+  settled(layer);
 };
 
 const select = (layer: Layer, id: string): void => {
-  layer.selected = id || undefined;
+  layer.actor.send(id ? { id, type: 'select' } : { type: 'close' });
   render(layer);
+  const target = layer.threads.find((thread) => thread.id === id);
+  if (target && target.page !== layer.page) {
+    // the tab's snapshot already holds the selection: the next page restores it
+    location.assign(target.page);
+    return;
+  }
   // the anchor, not the pin: pins sit in a fixed layer, and the anchor may sit in a scrolled frame
-  resolve(layer.threads.find((thread) => thread.id === id)?.selector ?? '')?.scrollIntoView({
-    behavior: 'smooth',
-    block: 'center',
-  });
+  resolve(target?.selector ?? '')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+
+/**
+Select `id` and say so; an empty id closes the panel and says nothing.
+*/
+const show = (layer: Layer, id: string): void => {
+  select(layer, id);
+  if (id) {
+    emit(layer, 'select', { id });
+  }
 };
 
 const onSelect = (layer: Layer, { target }: Event): void => {
@@ -297,36 +1006,71 @@ const onSelect = (layer: Layer, { target }: Event): void => {
   if (id === undefined) {
     return;
   }
-  select(layer, id);
-  if (id) {
-    emit(layer, 'select', { id });
-  }
-};
-
-const stopPicking = (layer: Layer): void => {
-  layer.isPicking = false;
-  layer.box.hidden = true;
-  document.documentElement.style.cursor = layer.cursor;
+  show(layer, id);
 };
 
 const pick = (layer: Layer): void => {
-  layer.close?.();
-  if (!layer.isPicking) {
-    layer.cursor = document.documentElement.style.cursor;
+  if (!inMode(layer, 'picking')) {
+    layer.actor.send({ type: 'pick' });
   }
-  layer.isPicking = true;
-  document.documentElement.style.cursor = 'crosshair';
 };
 
-const pickable = (layer: Layer, { target }: Event): Element | undefined =>
-  layer.isPicking && target instanceof Element && !layer.host.contains(target) ? target : undefined;
-
-const onKey = (layer: Layer, event: KeyboardEvent): void => {
-  if (event.key === 'Escape' && layer.isPicking) {
-    stopPicking(layer);
+/**
+A page script's `hud:compose`: the open thread of this page already on `target` is shown; with none, a point comment is aimed at it, `x` and `y` percent of its box (the middle by default), as a click while picking would. A target inside the layer or off the page is ignored.
+*/
+const composeAt = (
+  layer: Layer,
+  { target, x = whole / 2, y = whole / 2 }: HudEvents['compose'],
+): void => {
+  if (!target.isConnected || layer.host.contains(target) || !inMode(layer, 'idle', 'picking')) {
     return;
   }
+  const held = layer.threads.find(
+    (thread) =>
+      thread.status === 'open' && thread.page === layer.page && resolve(thread.selector) === target,
+  );
+  if (held) {
+    show(layer, held.id);
+    return;
+  }
+  pick(layer);
+  layer.actor.send({ type: 'press' });
+  aimAt(layer, target, { point: pointAt(target, { x, y }) });
+  layer.actor.send({ aim: { selector: selectorFor(target), x, y }, type: 'release' });
+};
+
+const pickable = (layer: Layer, event: Event): Element | undefined => {
+  const { target } = event;
+  const inside = event.composedPath().includes(layer.host);
+  return !inside && target instanceof Element && inMode(layer, 'picking', 'marking')
+    ? target
+    : undefined;
+};
+
+/**
+Escape ends what is nearest: the picker, else an open menu, else the panel.
+*/
+const dismiss = (layer: Layer, target: EventTarget | undefined): void => {
+  const snapshot = layer.actor.getSnapshot();
+  const focus = snapshot.matches({ menu: 'open' })
+    ? 'menu.toggle'
+    : `actions.${snapshot.context.menuFor}`;
+  if (inMode(layer, 'picking')) {
+    layer.actor.send({ type: 'cancel' });
+  } else if (snapshot.matches({ menu: 'open' }) || snapshot.matches({ actions: 'open' })) {
+    touch(layer, { type: focus === 'menu.toggle' ? 'menu.close' : 'actions.close' });
+    layer.shadow.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)?.focus();
+  } else if (inMode(layer, 'idle') && snapshot.matches({ panel: 'open' }) && !isEditable(target)) {
+    select(layer, '');
+  }
+};
+
+const onKey = (layer: Layer, event: KeyboardEvent): void => {
   const [target] = event.composedPath();
+  if (event.key === 'Escape') {
+    dismiss(layer, target);
+    return;
+  }
   if (
     event.key !== 'c' ||
     event.repeat ||
@@ -337,56 +1081,171 @@ const onKey = (layer: Layer, event: KeyboardEvent): void => {
   ) {
     return;
   }
-  (layer.isPicking ? stopPicking : pick)(layer);
+  layer.actor.send({ type: inMode(layer, 'picking') ? 'cancel' : 'pick' });
 };
 
-const onHover = (layer: Layer, event: PointerEvent): void => {
-  const target = pickable(layer, event);
-  layer.box.hidden = !target;
-  if (!target) {
-    return;
-  }
-  const { height, left, top, width } = target.getBoundingClientRect();
+const outline = (layer: Layer, { bottom, left, right, top }: Span): void => {
   moveTo(layer.box, left, top);
-  Object.assign(layer.box.style, { height: `${height}px`, width: `${width}px` });
+  Object.assign(layer.box.style, { height: `${bottom - top}px`, width: `${right - left}px` });
 };
 
 /**
-A hollow pin numbered as the next open thread, standing in until render replaces it with the real one.
+The rectangle a press at `down` has dragged out to `event`.
 */
-const drafted = (layer: Layer, at: Pick<Thread, 'selector' | 'x' | 'y'>): HTMLElement => {
-  const draft = pinButton(String(layer.pins.querySelectorAll('[data-status="open"]').length + 1));
-  draft.dataset['draft'] = 'true';
-  layer.placed.set(draft, at);
-  layer.pins.append(draft);
-  place(layer);
-  return draft;
+const spanOf = ({ left, top }: Offset, event: PointerEvent): Span => ({
+  bottom: Math.max(top, event.clientY),
+  left: Math.min(left, event.clientX),
+  right: Math.max(left, event.clientX),
+  top: Math.min(top, event.clientY),
+});
+
+/**
+A press aiming a comment is the layer's alone: the page under it, a draggable chart say, never sees it.
+*/
+const claim = (layer: Layer, event: PointerEvent): void => {
+  if (!inMode(layer, 'boxing', 'marking')) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
 };
 
-const openCompose = (layer: Layer, target: Element, { clientX, clientY }: MouseEvent): void => {
-  const at = { selector: selectorFor(target), ...pinOf(target, clientX, clientY) };
-  const draft = drafted(layer, at);
-  const compose = create('div', { id: 'compose' });
-  layer.close = (): void => {
-    compose.remove();
-    draft.remove();
-  };
-  const area = field(
-    'comment',
-    (text) => {
-      compose.remove();
-      emit(layer, 'open', { ...at, text });
+/**
+The outline follows the pointer: the element under it while picking, the dragged rectangle once past the slop.
+*/
+const onHover = (layer: Layer, event: PointerEvent): void => {
+  claim(layer, event);
+  const { down } = layer;
+  if (
+    down &&
+    inMode(layer, 'marking') &&
+    Math.hypot(event.clientX - down.left, event.clientY - down.top) > dragSlop
+  ) {
+    layer.actor.send({ type: 'move' });
+  }
+  const target = pickable(layer, event);
+  const span =
+    down && inMode(layer, 'boxing') ? spanOf(down, event) : target?.getBoundingClientRect();
+  layer.box.hidden = span === undefined;
+  if (span !== undefined) {
+    outline(layer, span);
+  }
+};
+
+/**
+A press outside an empty compose box dismisses it; one holding words stays, so a stray click loses nothing.
+*/
+const leave = (layer: Layer, event: PointerEvent): void => {
+  const { compose } = layer;
+  if (
+    compose &&
+    !event.composedPath().includes(compose) &&
+    (compose.querySelector('textarea')?.value.trim() ?? '') === ''
+  ) {
+    layer.actor.send({ type: 'cancel' });
+  }
+};
+
+const onPress = (layer: Layer, event: PointerEvent): void => {
+  leave(layer, event);
+  const target = inMode(layer, 'picking') ? pickable(layer, event) : undefined;
+  if (!target) {
+    return;
+  }
+  layer.down = { left: event.clientX, target, top: event.clientY };
+  layer.actor.send({ type: 'press' });
+  claim(layer, event);
+};
+
+/**
+Show `url` in the compose popover, or hide the picture without one.
+*/
+const display = (layer: Layer, url: string | undefined): void => {
+  layer.shot = url;
+  if (layer.picture) {
+    layer.picture.hidden = url === undefined;
+    layer.picture.src = url ?? '';
+  }
+  place(layer);
+};
+
+/**
+A landed paint: shown, and kept in the tab with the draft; one too big for the tab's storage is dropped there.
+*/
+const keep = (layer: Layer, url: string): void => {
+  display(layer, url);
+  try {
+    sessionStorage.setItem(shotKey, url);
+  } catch {
+    // too big for the tab: the draft goes on without it after a reload
+  }
+};
+
+/**
+A paint's picture, or nothing when it failed: a failed paint leaves the comment without a shot.
+*/
+const landed = async (pending: Promise<string>): Promise<string | undefined> => {
+  try {
+    return await pending;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+Paint the dragged `span` now, as the page looks as the button lets go; its picture joins the compose box when it lands.
+*/
+const capture = async (layer: Layer, rect: Rect): Promise<void> => {
+  const pending = layer.shoot(rect);
+  layer.pending = pending;
+  const url = await landed(pending);
+  if (url !== undefined && layer.pending === pending) {
+    keep(layer, url);
+  }
+};
+
+/**
+The click that follows a release is swallowed, once.
+*/
+const swallowClick = (): void => {
+  const swallow = new AbortController();
+  document.addEventListener(
+    'click',
+    (click) => {
+      click.preventDefault();
+      click.stopPropagation();
     },
-    layer.close,
+    { capture: true, once: true, signal: swallow.signal },
   );
-  compose.append(area, create('small', { textContent: 'enter to send · esc to cancel' }));
-  moveTo(
-    compose,
-    Math.min(clientX, innerWidth - composeWidth),
-    Math.min(clientY, innerHeight - composeHeight),
-  );
-  layer.shadow.append(compose);
-  area.focus();
+  setTimeout(() => {
+    swallow.abort();
+  }, 0);
+};
+
+/**
+The release of a drag draws a box on the smallest element that holds it; the click after it is no pick.
+*/
+const onRelease = (layer: Layer, event: PointerEvent): void => {
+  claim(layer, event);
+  if (!layer.down || !inMode(layer, 'boxing')) {
+    return;
+  }
+  const span = spanOf(layer.down, event);
+  const holder = holding(layer.down.target, span);
+  swallowClick();
+  const rect = {
+    height: span.bottom - span.top,
+    left: span.left,
+    top: span.top,
+    width: span.right - span.left,
+  };
+  void capture(layer, rect);
+  aimAt(layer, holder, { point: { x: event.clientX, y: event.clientY }, rect });
+  layer.actor.send({
+    aim: { selector: selectorFor(holder), ...boxOf(holder, span) },
+    type: 'release',
+  });
 };
 
 const onPick = (layer: Layer, event: MouseEvent): void => {
@@ -396,8 +1255,159 @@ const onPick = (layer: Layer, event: MouseEvent): void => {
   }
   event.preventDefault();
   event.stopPropagation();
-  stopPicking(layer);
-  openCompose(layer, target, event);
+  if (inMode(layer, 'picking')) {
+    layer.actor.send({ type: 'press' });
+  }
+  aimAt(layer, target, { point: { x: event.clientX, y: event.clientY } });
+  layer.actor.send({
+    aim: { selector: selectorFor(target), ...pinOf(target, event.clientX, event.clientY) },
+    type: 'release',
+  });
+};
+
+/**
+A hollow pin numbered as the next open thread, and the box it closes, standing in until render replaces it.
+*/
+const drafted = (layer: Layer, aim: Aimed): HTMLElement => {
+  const hollow = pinButton(String(layer.pins.querySelectorAll('[data-status="open"]').length + 1));
+  hollow.dataset['draft'] = 'true';
+  if (aim.width !== undefined) {
+    hollow.append(boxFrame());
+  }
+  layer.placed.set(hollow, aim);
+  layer.pins.append(hollow);
+  place(layer);
+  return hollow;
+};
+
+/**
+The compose popover's picture of its box: the shot the tab kept with the draft, else hidden until one lands.
+*/
+const pictureOf = (layer: Layer): HTMLImageElement => {
+  const picture = create('img', { alt: 'screenshot of the box' });
+  layer.picture = picture;
+  display(layer, sessionStorage.getItem(shotKey) ?? undefined);
+  return picture;
+};
+
+const openCompose = (layer: Layer, aim: Aimed): void => {
+  layer.ghost = drafted(layer, aim);
+  const compose = create('div', { id: 'compose' });
+  layer.compose = compose;
+  const area = field('compose', 'comment', {
+    cancel: () => {
+      layer.actor.send({ type: 'cancel' });
+    },
+    submit: (text) => {
+      const sent = emit(layer, 'open', { ...aim, inspect: kept(layer), shot: layer.shot, text });
+      if (sent) {
+        // the pin stays until the thread arrives and render replaces it
+        layer.ghost = undefined;
+        layer.actor.send({ type: 'send' });
+      }
+      return sent;
+    },
+  });
+  compose.append(
+    pictureOf(layer),
+    area,
+    create('small', { textContent: 'enter to send · esc to cancel' }),
+  );
+  moveTo(compose, 0, 0);
+  layer.shadow.append(compose);
+  place(layer);
+  area.focus();
+};
+
+const cross = (layer: Layer): void => {
+  const { style } = document.documentElement;
+  layer.cursor ??= style.cursor;
+  Object.assign(style, { cursor: 'crosshair', userSelect: 'none' });
+};
+
+/**
+Give the page its own cursor back, and hide the outline.
+*/
+const uncross = (layer: Layer): void => {
+  if (layer.cursor === undefined) {
+    return;
+  }
+  Object.assign(document.documentElement.style, { cursor: layer.cursor, userSelect: '' });
+  layer.cursor = undefined;
+  layer.box.hidden = true;
+};
+
+const closeCompose = (layer: Layer): void => {
+  layer.compose?.remove();
+  layer.ghost?.remove();
+  Object.assign(layer, {
+    compose: undefined,
+    ghost: undefined,
+    inspect: undefined,
+    pending: undefined,
+    picture: undefined,
+    shot: undefined,
+  });
+  wipe('compose');
+};
+
+/**
+Bring the page to the layer machine's state: the crosshair while aiming, the compose box while composing.
+*/
+const sync = (layer: Layer): void => {
+  const { aim } = layer.actor.getSnapshot().context;
+  (inMode(layer, 'boxing', 'marking', 'picking') ? cross : uncross)(layer);
+  if (!inMode(layer, 'composing')) {
+    if (layer.compose) {
+      closeCompose(layer);
+    }
+  } else if (aim && !layer.compose) {
+    openCompose(layer, aim);
+  }
+};
+
+/**
+Save the layer machine's snapshot where a reload finds it, then bring the page to it.
+*/
+const remember = (layer: Layer): void => {
+  sessionStorage.setItem('hud:layer', JSON.stringify(layer.actor.getPersistedSnapshot()));
+  sync(layer);
+  const view = viewOf(layer);
+  const key = `${view.resolved}/${view.scope}`;
+  if (key === layer.view) {
+    return;
+  }
+
+  layer.view = key;
+  emit(layer, 'view', view);
+};
+
+/**
+A click anywhere but in a menu closes the open one.
+*/
+const onOutside = (layer: Layer, event: Event): void => {
+  const inside = event
+    .composedPath()
+    .some(
+      (node) =>
+        node instanceof Element &&
+        (node.id === 'filter' ||
+          (node instanceof HTMLElement && node.dataset['menu'] === 'actions')),
+    );
+  const snapshot = layer.actor.getSnapshot();
+  if (!inside && snapshot.matches({ menu: 'open' })) {
+    touch(layer, { type: 'menu.close' });
+  }
+  if (!inside && snapshot.matches({ actions: 'open' })) {
+    touch(layer, { type: 'actions.close' });
+  }
+};
+
+/**
+A page script's `hud:paint`: the page is cloned at the dispatch, and `done` gets the PNG data URL, or '' when the paint failed.
+*/
+const answer = async (layer: Layer, { done, rect, scale }: HudEvents['paint']): Promise<void> => {
+  done((await landed(layer.shoot(rect, scale))) ?? '');
 };
 
 const listen = (layer: Layer, signal: AbortSignal): void => {
@@ -417,15 +1427,57 @@ const listen = (layer: Layer, signal: AbortSignal): void => {
     options,
   );
   document.addEventListener(
+    'pointerdown',
+    (event) => {
+      onPress(layer, event);
+    },
+    options,
+  );
+  document.addEventListener(
+    'pointerup',
+    (event) => {
+      onRelease(layer, event);
+    },
+    options,
+  );
+  document.addEventListener(
     'click',
     (event) => {
       onPick(layer, event);
     },
     options,
   );
+  document.addEventListener(
+    'click',
+    (event) => {
+      onOutside(layer, event);
+    },
+    options,
+  );
   layer.shadow.addEventListener('click', (event) => {
     onSelect(layer, event);
   });
+  layer.host.addEventListener(
+    'hud:paint',
+    (event) => {
+      void answer(layer, event.detail);
+    },
+    { signal },
+  );
+  layer.host.addEventListener(
+    'hud:compose',
+    (event) => {
+      composeAt(layer, event.detail);
+    },
+    { signal },
+  );
+  layer.host.addEventListener(
+    'hud:show',
+    (event) => {
+      show(layer, event.detail.id);
+    },
+    { signal },
+  );
 };
 
 const observe = (layer: Layer, signal: AbortSignal): void => {
@@ -456,23 +1508,28 @@ const observe = (layer: Layer, signal: AbortSignal): void => {
 const createLayer = (
   host: Element,
   shadow: ShadowRoot,
-  { page, threads }: Required<Omit<Options, 'host'>>,
+  { page, shoot, threads }: Required<Omit<Options, 'host' | 'settle'>>,
 ): Layer => {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
   shadow.adoptedStyleSheets = [sheet];
   const layer: Layer = {
+    actor: revive((snapshot) => createActor(layerMachine, { snapshot }), 'hud:layer'),
     box: create('div', { hidden: true, id: 'box' }),
-    cursor: '',
+    fields: new Map(),
     frame: 0,
+    homed: new Set(),
     host,
-    isPicking: false,
     page,
     panel: create('aside', { hidden: true }),
     pins: create('div', { id: 'pins' }),
     placed: new Map(),
-    replies: new Map(),
+    ready: false,
+    refresh: (): void => {
+      render(layer);
+    },
     shadow,
+    shoot,
     threads,
   };
   shadow.append(layer.pins, layer.box, layer.panel);
@@ -480,11 +1537,36 @@ const createLayer = (
 };
 
 /**
-Render the layer into `host` (default: the page's `<hud>`) and return its handle.
+Start the layer machine from its saved snapshot, `restore` the tab, and keep saving it.
+*/
+const start = (layer: Layer, signal: AbortSignal, settle: number): void => {
+  const timer = setTimeout(() => {
+    layer.ready = true;
+    render(layer);
+  }, settle);
+  signal.addEventListener('abort', () => {
+    clearTimeout(timer);
+  });
+  layer.actor.start();
+  layer.actor.send({ type: 'restore' });
+  layer.actor.subscribe(() => {
+    remember(layer);
+  });
+  render(layer);
+  remember(layer);
+  listen(layer, signal);
+  observe(layer, signal);
+};
+
+/**
+Render the layer into `host` (default: the page's `<hud>`) and return its handle. The layer's machine and every
+comment box are restored from sessionStorage, so a reload leaves the tab as it was.
 */
 const mount = ({
   host = document.querySelector('hud'),
   page = location.pathname,
+  settle = settleTime,
+  shoot = paint,
   threads = [],
 }: Options = {}): Hud => {
   if (!host) {
@@ -492,17 +1574,14 @@ const mount = ({
   }
   const root = create('div');
   host.append(root);
-  const layer = createLayer(host, root.attachShadow({ mode: 'open' }), { page, threads });
+  const layer = createLayer(host, root.attachShadow({ mode: 'open' }), { page, shoot, threads });
   const controller = new AbortController();
-  listen(layer, controller.signal);
-  observe(layer, controller.signal);
-  render(layer);
+  start(layer, controller.signal, settle);
   return {
     destroy: (): void => {
-      if (layer.isPicking) {
-        stopPicking(layer);
-      }
       controller.abort();
+      layer.actor.stop();
+      uncross(layer);
       root.remove();
     },
     get page(): string {
@@ -528,4 +1607,14 @@ const mount = ({
   };
 };
 
-export { type Hud, type HudEvents, type Message, mount, type Options, type Thread };
+export {
+  gather,
+  type Hud,
+  type HudEvents,
+  type Inspect,
+  type Message,
+  mount,
+  type Options,
+  pointAt,
+  type Thread,
+};

@@ -1,0 +1,76 @@
+{
+  "edges": [
+    { "by": "either", "event": "delete", "from": "open", "to": "deleted" },
+    { "by": "owner", "event": "user.edit", "from": "open", "to": "open.waiting.queued" },
+    { "by": "owner", "event": "user.reply", "from": "open", "to": "open.waiting.queued" },
+    { "by": "owner", "event": "user.resolve", "from": "open", "to": "resolved" },
+    {
+      "by": "agent",
+      "event": "agent.reply",
+      "from": "open.waiting.read",
+      "to": "open.yours.unread"
+    },
+    { "by": "agent", "event": "agent.resolve", "from": "open.waiting.read", "to": "resolved" },
+    { "by": "agent", "event": "agent.status", "from": "open.waiting.read", "to": "open.status" },
+    { "by": "agent", "event": "agent.reply", "from": "open.status", "to": "open.yours.unread" },
+    { "by": "agent", "event": "agent.resolve", "from": "open.status", "to": "resolved" },
+    { "by": "agent", "event": "agent.status", "from": "open.status", "to": "open.status" },
+    { "by": "agent", "event": "agent.reply", "from": "open.yours", "to": "open.yours.unread" },
+    { "by": "agent", "event": "agent.resolve", "from": "open.yours", "to": "resolved" },
+    { "by": "agent", "event": "agent.status", "from": "open.yours", "to": "open.status" },
+    {
+      "by": "agent",
+      "event": "agent.read",
+      "from": "open.waiting.queued",
+      "to": "open.waiting.read"
+    },
+    { "by": "owner", "event": "user.read", "from": "open.yours.unread", "to": "open.yours.read" },
+    { "by": "either", "event": "delete", "from": "resolved", "to": "deleted" },
+    { "by": "either", "event": "reopen", "from": "resolved", "to": "open.yours" },
+    { "by": "owner", "event": "user.edit", "from": "resolved", "to": "open.waiting.queued" },
+    { "by": "owner", "event": "user.reply", "from": "resolved", "to": "open.waiting.queued" }
+  ],
+  "initial": "open",
+  "nodes": [
+    { "doc": "gone for good: the end of the thread", "id": "deleted", "label": "deleted" },
+    { "doc": "a live thread", "id": "open", "initial": "open.waiting", "label": "open" },
+    {
+      "doc": "the owner spoke last",
+      "id": "open.waiting",
+      "initial": "open.waiting.queued",
+      "label": "waiting"
+    },
+    {
+      "doc": "an agent has read the comment and owes an answer",
+      "id": "open.waiting.read",
+      "label": "read"
+    },
+    {
+      "doc": "the owner's comment is in the queue: no agent has read it yet",
+      "id": "open.waiting.queued",
+      "label": "queued"
+    },
+    {
+      "doc": "the agent posted a status line and is still at it: nothing asked of the owner; a reply or resolve clears it",
+      "id": "open.status",
+      "label": "status"
+    },
+    {
+      "doc": "the agent answered",
+      "id": "open.yours",
+      "initial": "open.yours.unread",
+      "label": "yours"
+    },
+    { "doc": "the owner has read the agent's answer", "id": "open.yours.read", "label": "read" },
+    {
+      "doc": "the agent's answer waits for the owner: nobody has read it yet",
+      "id": "open.yours.unread",
+      "label": "unread"
+    },
+    {
+      "doc": "settled; the owner speaking again reopens it",
+      "id": "resolved",
+      "label": "resolved"
+    }
+  ]
+}

@@ -1,8 +1,10 @@
-import { type Thread, mount, resolve } from './index.js';
+import { type Thread, gather, mount, pointAt, resolve } from './index.js';
 
 // a dropped socket retries after this many milliseconds
 const retry = 1000;
 const labelLength = 120;
+// an inspect request without a point asks the middle of the element, in percent
+const middle = 50;
 
 const textOf = (node: Node): string => (node.textContent ?? '').trim().replaceAll(/\s+/gu, ' ');
 
@@ -49,15 +51,33 @@ const reload = (path: string): void => {
 
 const host = document.querySelector('hud');
 const hud = mount({ host });
-const parse: (text: string) => Thread[] | { reload: string } = JSON.parse;
+type Ask = { request: string; selector: string; x?: number; y?: number };
+const parse: (text: string) => Thread[] | { inspect: Ask } | { reload: string } = JSON.parse;
 const live: { socket?: WebSocket } = {};
+
+/**
+The server's live `inspect` request: a `hud:context` on the element `selector` names, at `x` and `y` percent of its box (the middle by default); the state attached, `{}` for none, or null when nothing matches.
+*/
+const inspect = ({ request, selector, x = middle, y = middle }: Ask, socket: WebSocket): void => {
+  const element = resolve(selector);
+  // JSON null: the frame's way to say no element matched
+  const state = element
+    ? JSON.stringify(gather(element, pointAt(element, { x, y })) ?? {})
+    : 'null';
+  socket.send(`{"name":"inspect","request":${JSON.stringify(request)},"state":${state}}`);
+};
 const connect = (): void => {
   const socket = new WebSocket(`ws://${location.host}/__hud/ws`);
   live.socket = socket;
+  socket.addEventListener('open', () => {
+    socket.send(JSON.stringify({ name: 'hello', page: hud.page }));
+  });
   socket.addEventListener('message', ({ data }) => {
     const frame = parse(String(data));
     if ('reload' in frame) {
       reload(frame.reload);
+    } else if ('inspect' in frame) {
+      inspect(frame.inspect, socket);
     } else {
       hud.threads = frame;
     }
@@ -67,11 +87,26 @@ const connect = (): void => {
   });
 };
 connect();
-for (const name of ['anchor', 'delete', 'open', 'reopen', 'reply', 'resolve'] as const) {
-  host?.addEventListener(`hud:${name}`, ({ detail }) => {
+// a frame goes only on an open socket: otherwise the event is cancelled and the words stay in their box
+for (const name of [
+  'anchor',
+  'delete',
+  'edit',
+  'open',
+  'read',
+  'reopen',
+  'reply',
+  'resolve',
+] as const) {
+  host?.addEventListener(`hud:${name}`, (event) => {
+    const { detail } = event;
     const element = 'selector' in detail ? resolve(detail.selector) : undefined;
-    live.socket?.send(
-      JSON.stringify({ ...detail, context: element && contextOf(element), name, page: hud.page }),
-    );
+    if (live.socket?.readyState === WebSocket.OPEN) {
+      live.socket.send(
+        JSON.stringify({ ...detail, context: element && contextOf(element), name, page: hud.page }),
+      );
+    } else {
+      event.preventDefault();
+    }
   });
 }

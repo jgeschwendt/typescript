@@ -17,6 +17,32 @@ const pinOf = (element: Element, clientX: number, clientY: number): Pin => {
   return { x: share(clientX - left, width), y: share(clientY - top, height) };
 };
 
+type Box = Pin & { height: number; width: number };
+type Span = Pick<DOMRect, 'bottom' | 'left' | 'right' | 'top'>;
+
+const hundredth = (value: number): number => Math.round(value * hundredths) / hundredths;
+
+/**
+The `{x, y, width, height}` percentages (0–100) of a client rectangle inside `element`'s box, clamped to it.
+*/
+const boxOf = (element: Element, { bottom, left, right, top }: Span): Box => {
+  const start = pinOf(element, left, top);
+  const end = pinOf(element, right, bottom);
+  return { ...start, height: hundredth(end.y - start.y), width: hundredth(end.x - start.x) };
+};
+
+/**
+The smallest element at or above `element` whose box holds the client rectangle `span`.
+*/
+const holding = (element: Element, span: Span): Element => {
+  const { bottom, left, right, top } = element.getBoundingClientRect();
+  const { parentElement } = element;
+  return parentElement &&
+    (left > span.left || top > span.top || right < span.right || bottom < span.bottom)
+    ? holding(parentElement, span)
+    : element;
+};
+
 /**
 The document coordinates of a pin on `element`.
 */
@@ -79,4 +105,61 @@ Whether `element` renders: connected, displayed up the tree, not visibility-hidd
 const visible = (element: Element): boolean =>
   element.checkVisibility({ visibilityProperty: true });
 
-export { type Pin, pinOf, placeOf, resolve, selectorFor, unique, visible };
+const headings = 'h1, h2, h3, h4, h5, h6';
+const visuals = 'canvas, figure, img, picture, svg, table, video';
+const spoken = /^(?<tag>\S+) "(?<label>.*?)"(?: · under "(?<title>.*)")?$/u;
+
+const flat = (node: Node): string => (node.textContent ?? '').trim().replaceAll(/\s+/gu, ' ');
+
+const level = (heading: Element): number => Number(heading.localName.slice(1));
+
+/**
+The elements after `heading` and before the next heading of its level or higher, document order.
+*/
+const sectionOf = (heading: Element, all: Element[]): Element[] => {
+  const after = all.slice(all.indexOf(heading) + 1).filter((element) => !heading.contains(element));
+  const end = after.findIndex(
+    (element) => element.matches(headings) && level(element) <= level(heading),
+  );
+  return end === -1 ? after : after.slice(0, end);
+};
+
+/**
+The live element a lost thread belongs on, read from its `context` (`<tag> "<label>" · under "<heading>"`): first an element of that tag whose alt, aria-label or text starts with the label; else the first visible figure or visual block under the heading's section, its first element, or the heading itself; undefined when neither is found.
+*/
+const nearest = (context: string, root: Document = document): Element | undefined => {
+  const { label = '', tag = '', title } = spoken.exec(context)?.groups ?? {};
+  const all = [...root.querySelectorAll('*')];
+  const named = all.find(
+    (element) =>
+      label !== '' &&
+      element.localName === tag &&
+      [element.getAttribute('alt'), element.getAttribute('aria-label'), flat(element)].some(
+        (text) => text?.startsWith(label) === true,
+      ),
+  );
+  const heading = all.find((element) => element.matches(headings) && flat(element) === title);
+  const section = heading ? sectionOf(heading, all) : [];
+  return (
+    named ??
+    (heading &&
+      (section.find((element) => element.matches(visuals) && visible(element)) ??
+        section[0] ??
+        heading))
+  );
+};
+
+export {
+  type Box,
+  type Pin,
+  type Span,
+  boxOf,
+  holding,
+  nearest,
+  pinOf,
+  placeOf,
+  resolve,
+  selectorFor,
+  unique,
+  visible,
+};

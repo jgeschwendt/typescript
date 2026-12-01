@@ -21,6 +21,9 @@
     "test": "bun test",
     "typecheck": "tsc -p ."
   },
+  "dependencies": {
+    "xstate": "^5.33.4"
+  },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
     "@ibm/plex-mono": "2.5.0",

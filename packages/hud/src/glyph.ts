@@ -2,6 +2,9 @@ import { outlines } from './outlines.js';
 
 // every outline's box, in CSS pixels
 const height = 10;
+// the filter icon's box and stroke
+const icon = 12;
+const weight = 1.5;
 const svg = 'http://www.w3.org/2000/svg';
 
 const draw = <Tag extends keyof SVGElementTagNameMap>(
@@ -46,4 +49,36 @@ const glyph = (text: string): SVGSVGElement => {
   return image;
 };
 
-export { glyph };
+/**
+A stroked icon on the 12px box, drawn in the text's colour.
+*/
+const stroked = (shape: string) => (): SVGSVGElement => {
+  const image = draw('svg', {
+    'aria-hidden': 'true',
+    height: icon,
+    viewBox: `0 0 ${icon} ${icon}`,
+    width: icon,
+  });
+  const line = draw('path', {
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'stroke-width': weight,
+  });
+  line.setAttribute('d', shape);
+  image.append(line);
+  return image;
+};
+
+/**
+The filter icon: three stacked lines, each shorter than the last.
+*/
+const funnel = stroked('M1 3h10M3 6h6M5 9h2');
+const check = stroked('M2 6.5l3 3 5-6.5');
+const more = stroked('M2 6h.01M6 6h.01M10 6h.01');
+const pencil = stroked('M2 10l.5-2.5L8 2l2 2-5.5 5.5zM7 3l2 2');
+const trash = stroked('M2 3.5h8M4.5 3.5V2h3v1.5M3 3.5l.5 6.5h5l.5-6.5');
+const spinner = stroked('M6 1.5a4.5 4.5 0 1 1-4.5 4.5');
+
+export { check, funnel, glyph, more, pencil, spinner, trash };
