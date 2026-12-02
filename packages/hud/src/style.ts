@@ -56,7 +56,8 @@ aside { border-width: 0 0 0 1px; bottom: 0; overflow: auto; right: 0; top: 0; wi
 aside > header { align-items: center; background: var(--bg); border-bottom: 1px solid var(--line); color: var(--muted); display: flex; gap: 8px; padding: 10px 12px; position: sticky; top: 0; z-index: 1; }
 aside > header > span { flex: 1; }
 #filter { position: relative; }
-#filter > button { display: block; padding: 2px; }
+#filter > button, #link > button, #pip > button { display: block; padding: 2px; }
+#link > button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 [role="menu"] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.5); box-sizing: border-box; color: var(--fg); display: block; min-width: 160px; padding: 4px 0; position: absolute; right: 0; top: 100%; z-index: 2; }
 [role="menu"] button, [role="menu"] label { align-items: center; display: flex; font-size: 12px; gap: 8px; justify-content: space-between; margin: 0; padding: 4px 12px; text-align: left; width: 100%; box-sizing: border-box; }
 [role="menu"] label { cursor: pointer; justify-content: flex-start; }

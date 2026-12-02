@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en" class="ui">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hud · machines</title>
+    <link rel="stylesheet" href="https://gigantic.dev/ui/ui.css" />
+    <link rel="stylesheet" href="https://gigantic.dev/ui/docs.css" />
+    <link rel="stylesheet" href="charts/chart.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+    <script type="module" src="charts/machines.js"></script>
+    <script type="module" src="charts/statechart.js"></script>
+  </head>
+  <body data-page="docs">
+    <svg xmlns="http://www.w3.org/2000/svg" style="display: none" aria-hidden="true">
+      <!-- Phosphor Icons (regular), MIT (c) 2023 Phosphor Icons — via jgeschwendt/ui icons/ -->
+      <symbol id="ph-circle-half" viewBox="0 0 256 256" fill="currentColor">
+        <path
+          d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm8,16.37a86.4,86.4,0,0,1,16,3V212.67a86.4,86.4,0,0,1-16,3Zm32,9.26a87.81,87.81,0,0,1,16,10.54V195.83a87.81,87.81,0,0,1-16,10.54ZM40,128a88.11,88.11,0,0,1,80-87.63V215.63A88.11,88.11,0,0,1,40,128Zm160,50.54V77.46a87.82,87.82,0,0,1,0,101.08Z"
+        />
+      </symbol>
+      <symbol id="ph-moon" viewBox="0 0 256 256" fill="currentColor">
+        <path
+          d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"
+        />
+      </symbol>
+      <symbol id="ph-sun" viewBox="0 0 256 256" fill="currentColor">
+        <path
+          d="M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z"
+        />
+      </symbol>
+    </svg>
+
+    <header class="appbar">
+      <h1 class="appbar-title">
+        <svg class="icon" aria-hidden="true"><use href="#ph-circle-half" /></svg>
+        typescript <small>· hud · machines</small>
+      </h1>
+      <span class="spacer"></span>
+      <div class="segmented" role="group" aria-label="theme">
+        <button type="button" data-theme-set="light" aria-pressed="false" title="light">
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-sun" /></svg>light
+        </button>
+        <button type="button" data-theme-set="auto" aria-pressed="true" title="follow the system">
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-circle-half" /></svg>auto
+        </button>
+        <button type="button" data-theme-set="dark" aria-pressed="false" title="dark">
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-moon" /></svg>dark
+        </button>
+      </div>
+    </header>
+
+    <main class="docs-shell" data-container>
+      <header class="stack">
+        <h1 class="h1">Machines</h1>
+        <p class="lead docs-lead">hud's outer layer: who runs what, and what crosses between</p>
+        <nav class="row docs-toc" aria-label="sections">
+          <a class="pill" href="#boot">boot</a>
+          <a class="pill" href="#layer">layer</a>
+          <a class="pill" href="#machines">outer layer</a>
+          <a class="pill" href="hud.html">hud</a>
+        </nav>
+      </header>
+
+      <section class="docs-section" id="boot">
+        <header><h2 class="h2">Boot</h2></header>
+        <p class="docs-note">
+          What runs in the tab on page load, in order, as built. The server holds nothing for the
+          page until the owner's first thread. The last column is the step as a GenServer:
+          <code class="code">init</code> is everything before the link, the link is one
+          <code class="code">call</code>, and every later frame is
+          <code class="code">handle_info</code>.
+        </p>
+        <div class="table-wrap">
+          <table data-table>
+            <thead>
+              <tr>
+                <th>step</th>
+                <th>call</th>
+                <th>reads</th>
+                <th>leaves</th>
+                <th>GenServer</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>① install</td>
+                <td data-file="serve.ts" data-cite="/__hud/client.js">
+                  served: the server swaps the page's <code class="code">data-hud</code> script for
+                  <code class="code">/__hud/client.js</code>; static:
+                  <code class="code">build/hud.js</code>
+                </td>
+                <td>the page's <code class="code">&lt;hud-link&gt;</code></td>
+                <td>
+                  <code class="code">&lt;hud-link server&gt;</code> when served, injected if the
+                  page has none
+                </td>
+                <td>the release</td>
+              </tr>
+              <tr>
+                <td>② find</td>
+                <td data-file="client.ts" data-cite="hasAttribute('server')">
+                  <code class="code">querySelector('hud-link')</code>,
+                  <code class="code">served = hasAttribute('server')</code>
+                </td>
+                <td>the DOM</td>
+                <td><code class="code">host</code>, <code class="code">served</code></td>
+                <td><code class="code">start_link</code> args</td>
+              </tr>
+              <tr>
+                <td>③ mount</td>
+                <td data-file="mount.ts" data-cite="no &lt;hud-link&gt; element">
+                  <code class="code">mount({ host, served })</code>: throws with no host
+                </td>
+                <td><code class="code">host</code></td>
+                <td>a <code class="code">div</code> with an open shadow root and its stylesheet</td>
+                <td><code class="code">init</code></td>
+              </tr>
+              <tr>
+                <td>④ revive</td>
+                <td data-file="mount.ts" data-cite="'hud:layer'">
+                  <code class="code">createLayer</code>: the layer machine from its saved snapshot
+                </td>
+                <td>sessionStorage <code class="code">hud:layer</code></td>
+                <td>the layer actor, not started</td>
+                <td><code class="code">init</code>: state</td>
+              </tr>
+              <tr>
+                <td>⑤ settle</td>
+                <td data-file="mount.ts" data-cite="settleTime = 1500">
+                  <code class="code">settleAfter</code>: a 1500 ms timer, then
+                  <code class="code">ready</code>
+                </td>
+                <td>—</td>
+                <td>at 1500 ms, threads whose element is gone may re-anchor</td>
+                <td>a timeout: <code class="code">handle_info(settled)</code></td>
+              </tr>
+              <tr>
+                <td>⑥ start</td>
+                <td data-file="mount.ts" data-cite="type: 'restore'">
+                  <code class="code">actor.start()</code>, <code class="code">restore</code>, then
+                  <code class="code">link.server</code> or <code class="code">link.static</code>;
+                  render, listen, observe
+                </td>
+                <td>the snapshot, <code class="code">served</code></td>
+                <td>
+                  menus closed, a popped-out rail <code class="code">parked</code>; saved again and
+                  <code class="code">hud:state</code> emitted on every move
+                </td>
+                <td><code class="code">init</code> returns</td>
+              </tr>
+              <tr>
+                <td>⑦ recall</td>
+                <td data-file="link.ts" data-cite="'hud:local'">
+                  <code class="code">link(hud, host)</code>: the browser's own threads
+                </td>
+                <td>localStorage <code class="code">hud:local</code></td>
+                <td>the local list, held aside</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td>⑧ link</td>
+                <td data-file="link.ts" data-cite="name: 'hello'">
+                  <code class="code">follow</code>: server opens
+                  <code class="code">/__hud/ws</code> and says
+                  <code class="code">hello { page }</code>; local or static shows the kept list
+                </td>
+                <td>the layer's <code class="code">link</code></td>
+                <td>a socket, retried each second while it drops</td>
+                <td><code class="code">call(server, hello)</code></td>
+              </tr>
+              <tr>
+                <td>⑨ ready</td>
+                <td data-file="link.ts" data-cite="live.hud.threads = frame">
+                  the server's threads frame is drawn
+                </td>
+                <td>the frame</td>
+                <td>pins and the rail; <code class="code">hud:threads</code> emitted</td>
+                <td>the reply; later frames <code class="code">handle_info</code></td>
+              </tr>
+              <tr>
+                <td>⑩ first thread</td>
+                <td data-file="serve.ts" data-cite="detail.name === 'open' ? born(detail)">
+                  the owner's <code class="code">open</code>: the server's
+                  <code class="code">born()</code> creates the thread machine
+                </td>
+                <td>the open frame</td>
+                <td>one <code class="code">thread</code> machine in the store</td>
+                <td>DynamicSupervisor <code class="code">start_child</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="docs-note">
+          The host is <code class="code">&lt;hud-link&gt;</code>, a valid custom element name hud
+          does not define yet; once the installed script defines it, ② and ③ fold into its
+          <code class="code">connectedCallback</code> and <code class="code">server</code> becomes
+          an attribute it observes.
+        </p>
+      </section>
+
+      <section class="docs-section" id="layer">
+        <header><h2 class="h2">Layer</h2></header>
+        <p class="docs-note">
+          The tab's own machine, revived at ④ and started at ⑥: seven regions side by side, each in
+          one state at a time.
+        </p>
+        <figure class="figure">
+          <div class="sc" data-statechart="hud-layer.config.json">
+            <noscript><p class="docs-note">The figure needs JavaScript.</p></noscript>
+          </div>
+          <figcaption>
+            As built, from the machine itself: the structure on the left, the states on the right. ▾
+            opens or closes a state in both; ↳ before a name marks where a region starts, · a move
+            that stays put.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="docs-section" id="machines">
+        <header><h2 class="h2">Outer layer</h2></header>
+        <p class="docs-note">
+          The server owns each thread: one <code class="code">thread</code> machine per thread, kept
+          in its store. Every tab mirrors it through the <code class="code">threads</code> frame,
+          and feeds it with its drafts, sent over the tab's socket, while the agent feeds it over
+          HTTP and hears back on a watch line. In local mode, and on a static page, the tab runs the
+          <code class="code">thread</code> machine itself and nothing crosses to the server.
+        </p>
+        <figure class="figure">
+          <div class="chart" id="hud-machines">
+            <noscript><p class="docs-note">The figure needs JavaScript.</p></noscript>
+          </div>
+          <figcaption>
+            As built: three places, with the thread machine drawn where it runs, on the server when
+            linked and in the tab when local or static. Hover or focus a machine or an arrow to
+            light what it touches.
+          </figcaption>
+        </figure>
+      </section>
+
+      <nav class="row link-row" aria-label="links">
+        <a class="pill" href="hud.html">hud</a>
+      </nav>
+    </main>
+    <script>
+      /* The theme contract, verbatim from jgeschwendt/ui docs.js — same localStorage
+   key, so a theme chosen on the ui pages is the theme this one opens in. */
+      const THEME_KEY = 'ui-theme';
+      function applyTheme(mode) {
+        const root = document.documentElement;
+        if (mode === 'auto') {
+          root.removeAttribute('data-theme');
+          localStorage.removeItem(THEME_KEY);
+        } else {
+          root.dataset.theme = mode;
+          localStorage.setItem(THEME_KEY, mode);
+        }
+        for (const b of document.querySelectorAll('[data-theme-set]')) {
+          b.setAttribute('aria-pressed', String(b.dataset.themeSet === mode));
+        }
+      }
+      for (const b of document.querySelectorAll('[data-theme-set]')) {
+        b.addEventListener('click', () => applyTheme(b.dataset.themeSet));
+      }
+      applyTheme(localStorage.getItem(THEME_KEY) || 'auto');
+    </script>
+  </body>
+</html>

@@ -15,6 +15,8 @@
     { "by": "agent", "event": "agent.reply", "from": "open.status", "to": "open.yours.unread" },
     { "by": "agent", "event": "agent.resolve", "from": "open.status", "to": "resolved" },
     { "by": "agent", "event": "agent.status", "from": "open.status", "to": "open.status" },
+    { "by": "owner", "event": "user.edit", "from": "open.status", "to": "open.status" },
+    { "by": "owner", "event": "user.reply", "from": "open.status", "to": "open.status" },
     { "by": "agent", "event": "agent.reply", "from": "open.yours", "to": "open.yours.unread" },
     { "by": "agent", "event": "agent.resolve", "from": "open.yours", "to": "resolved" },
     { "by": "agent", "event": "agent.status", "from": "open.yours", "to": "open.status" },

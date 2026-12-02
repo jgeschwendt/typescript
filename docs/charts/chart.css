@@ -210,8 +210,9 @@
   font-weight: 600;
   margin: 0;
 }
-/* the stack figure (docs/charts/stack.js): three.js draws the page, coins, halo, stems and boxes on the canvas; the cards
-   are real elements in a CSS3D layer over it, sharing its camera, so their text stays crisp and hud can pin them */
+/* the stack figure (docs/charts/stack.js): three.js draws the page, coins, halo, stems, boxes and the cards (slab and
+   painted face) on the canvas, in one depth buffer; each card and pin also has an invisible element in a CSS3D layer
+   over it, sharing its camera, for the keyboard and the screen reader */
 .sim-button.is-lead {
   border-color: var(--ui-accent);
 }
@@ -219,19 +220,12 @@
   color: var(--ui-fg-muted);
   font: 11px var(--ui-font-mono);
 }
+.stack-card,
+.stack-pin {
+  pointer-events: none !important;
+}
 .stack-card {
-  background: var(--ui-surface);
   border-radius: var(--ui-radius-lg);
-  box-shadow: 0 0 0 1px var(--ui-border);
-  cursor: pointer;
-}
-.stack-card.is-orphan {
-  opacity: 0.7;
-  outline: 1.5px dashed var(--ui-border-strong);
-}
-.stack-card.is-selected {
-  background: var(--ui-surface-raised);
-  box-shadow: 0 0 0 2px var(--ui-accent);
 }
 .stack-card:focus-visible,
 .stack-pin:focus-visible,
@@ -287,6 +281,69 @@
   color: var(--ui-fg);
 }
 /* a coin's button: drawn by the canvas, so this one is only the keyboard's and the screen reader's handle on it */
+/* below the figure: the agent's controls (two thirds) and the tab's machine (one third) */
+.stack-agent {
+  align-content: start;
+  display: grid;
+  gap: 6px;
+}
+.stack-agent > * {
+  margin: 0;
+}
+.stack-input {
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-fg);
+  font: 13px var(--ui-font-mono);
+  padding: 4px 8px;
+  width: 12ch;
+}
+.stack-move {
+  display: flex;
+  gap: 4px;
+}
+.stack-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.stack-panels {
+  display: grid;
+  gap: var(--ui-space-3);
+  grid-template-columns: 2fr 1fr;
+  margin-top: var(--ui-space-3);
+}
+.stack-tab {
+  align-content: start;
+  display: grid;
+  gap: 4px;
+}
+.stack-tab > span {
+  display: block;
+}
+.stack-region {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.stack-region-name {
+  color: var(--ui-fg-muted);
+  font: 10px var(--ui-font-mono);
+  width: 64px;
+}
+.stack-tab .stack-part {
+  height: 18px;
+  line-height: 18px;
+  padding: 0 4px;
+  position: static;
+}
+@media (width < 720px) {
+  .stack-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .stack-pin {
   background: none;
   border: 0;
@@ -369,4 +426,261 @@
   .sim {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* the machines chart (docs/charts/machines.js): one svg, min width kept, scrolling in its frame; hovering or focusing a
+   machine or a crossing lights it and what it touches and dims the rest */
+.chart-tip {
+  background: var(--ui-surface-raised);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-md);
+  font-size: 12px;
+  max-width: 24rem;
+  padding: 6px 10px;
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+}
+.chart-tip[hidden] {
+  display: none;
+}
+.chart-tip dl {
+  display: grid;
+  gap: 2px 8px;
+  grid-template-columns: auto 1fr;
+  margin: 4px 0 0;
+}
+.chart-tip dt {
+  color: var(--ui-fg-muted);
+}
+.chart-tip dd {
+  margin: 0;
+}
+.mc {
+  display: block;
+  height: auto;
+  min-width: 1000px;
+  width: 100%;
+}
+.mc-arrow {
+  fill: none;
+  stroke: var(--ui-fg-muted);
+  stroke-width: 1.5;
+}
+.mc-box {
+  fill: var(--ui-surface);
+  stroke: var(--ui-border);
+}
+.mc-chip rect {
+  fill: var(--ui-surface-raised);
+  stroke: var(--ui-border);
+}
+.mc-chip text {
+  fill: var(--ui-fg);
+  font: 12px var(--ui-font-mono);
+}
+.mc-chip.is-link rect {
+  fill: var(--ui-accent);
+  stroke: var(--ui-accent);
+}
+.mc-chip.is-link text {
+  fill: var(--ui-accent-fg);
+  font-weight: 700;
+}
+.mc-cross.is-owner .mc-arrow {
+  stroke-dasharray: 4 3;
+}
+.mc-cross.is-server .mc-arrow {
+  stroke-width: 1;
+}
+.mc-frame {
+  overflow-x: auto;
+}
+.mc-h {
+  fill: var(--ui-fg-muted);
+  font: 600 12px var(--ui-font-sans);
+}
+.mc-hit {
+  fill: none;
+  pointer-events: stroke;
+  stroke: transparent;
+  stroke-width: 16;
+}
+.mc-l {
+  fill: var(--ui-fg-muted);
+  font: 12px var(--ui-font-mono);
+  paint-order: stroke;
+  stroke: var(--ui-surface);
+  stroke-width: 3px;
+}
+.mc-lane {
+  fill: none;
+  stroke: var(--ui-border);
+}
+.mc-m {
+  fill: var(--ui-fg-muted);
+  font: 12px var(--ui-font-mono);
+}
+.mc-name {
+  fill: var(--ui-fg-muted);
+  font: 12px var(--ui-font-mono);
+}
+.mc-node {
+  cursor: default;
+  outline: none;
+  transition: opacity 0.12s;
+}
+.mc-node:focus-visible .mc-arrow,
+.mc-node:focus-visible .mc-box {
+  stroke: var(--ui-accent);
+  stroke-width: 2;
+}
+.mc-node.is-proposed .mc-box {
+  stroke-dasharray: 5 4;
+}
+.mc-same {
+  fill: none;
+  stroke: var(--ui-fg-faint);
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
+}
+.mc-t {
+  fill: var(--ui-fg);
+  font: 600 12px var(--ui-font-sans);
+}
+.mc-tip {
+  fill: var(--ui-fg-muted);
+}
+.mc.is-focus .mc-node:not(.is-lit) {
+  opacity: 0.25;
+}
+.mc-node.is-lit .mc-box {
+  fill: var(--ui-surface-raised);
+  stroke: var(--ui-border-strong);
+}
+.mc-node.is-lit .mc-arrow {
+  stroke: var(--ui-fg);
+}
+
+/* the key in the page's opening hint reads at the sentence's size, its cap kept within the line */
+/* the statechart (statechart.js): the tree left, the boxes right; a parallel state's regions dashed */
+.sc {
+  display: grid;
+  font-size: 12px;
+  gap: var(--ui-space-4);
+  grid-template-columns: minmax(200px, 260px) 1fr;
+  margin: var(--ui-space-5) 0 0;
+}
+.sc-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-3);
+}
+.sc-body:empty {
+  display: none;
+}
+.sc-box {
+  background: var(--ui-surface-raised);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+}
+.sc-box.is-closed > .sc-body,
+.sc-box.is-closed > .sc-on,
+.sc-item.is-closed > .sc-on,
+.sc-item.is-closed > .sc-tree {
+  display: none;
+}
+.sc-box.is-lit,
+.sc-title.is-lit {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+.sc-canvas {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  min-width: 0;
+  overflow: auto;
+  padding: var(--ui-space-4);
+}
+.sc-canvas > .sc-box {
+  background: var(--ui-surface);
+}
+.sc-canvas > .sc-box > .sc-title {
+  font-size: 15px;
+}
+.sc-chevron {
+  background: none;
+  border: 0;
+  color: var(--ui-fg-muted);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  width: 1.2em;
+}
+.sc-chevron::before {
+  content: '▾';
+}
+.sc-chevron[aria-expanded='false']::before {
+  content: '▸';
+}
+.sc-final > .sc-title .sc-glyph,
+.sc-glyph,
+.sc-start {
+  color: var(--ui-fg-muted);
+}
+.sc-name {
+  font-family: var(--ui-font-mono);
+  font-weight: 600;
+}
+.sc-on {
+  color: var(--ui-fg-muted);
+  font-family: var(--ui-font-mono);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sc-on:empty {
+  display: none;
+}
+.sc-region {
+  background: transparent;
+  border: 1px dashed var(--ui-border-strong);
+  flex: 1 1 220px;
+}
+.sc-structure {
+  border-right: 1px solid var(--ui-border);
+  padding-right: var(--ui-space-3);
+}
+.sc-title {
+  align-items: baseline;
+  border-radius: var(--ui-radius-sm);
+  display: flex;
+  gap: var(--ui-space-1);
+}
+.sc-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sc-tree .sc-tree,
+.sc-item > .sc-on {
+  padding-left: 1.2em;
+}
+@media (max-width: 720px) {
+  .sc {
+    grid-template-columns: 1fr;
+  }
+  .sc-structure {
+    border-right: 0;
+  }
+}
+.docs-note .kbd {
+  font-size: 1em;
+  line-height: 1;
+  padding: 2px 6px;
 }

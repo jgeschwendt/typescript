@@ -1,29 +1,27 @@
-import { type SnapshotFrom, type StateValue, initialTransition, transition } from 'xstate';
-import { type ThreadEvent, thread as machine } from './machines.js';
-import type { Inspect, Message, Thread } from './mount.js';
+import type { ThreadEvent } from './machines.js';
+import type { Inspect } from './mount.js';
+import {
+  type Detail,
+  type Move,
+  type Outcome,
+  type Stored,
+  birth,
+  eventOf,
+  reading,
+  receipt,
+  refused,
+  said,
+  apply as step,
+} from './moves.js';
 
-type Stored = Thread & { context?: string };
 // a browser's frames that are not thread events: its page on connect, the state it read for an inspect request (null: no such element)
 type Answer =
   | { name: 'hello'; page: string }
   | { name: 'inspect'; request: string; state: Inspect | null };
 type Reply = Inspect | null | undefined;
 type Old = Omit<Stored, 'state'> & { state?: string };
-type Name = 'anchor' | 'delete' | 'edit' | 'open' | 'read' | 'reopen' | 'reply' | 'resolve';
-type Detail = Omit<Stored, 'messages' | 'state' | 'status'> & {
-  index?: number;
-  name: Name;
-  text: string;
-};
-type Author = Message['author'];
-// the words a move leaves in the thread, or false when the thread refuses it
-type Effect = (thread: Stored, detail: Partial<Detail>, author: Author) => string | false;
-// what happens to a thread: who moves it, by which machine events, and the name of its effect
-type Move = { author: Author; detail?: Partial<Detail>; events: ThreadEvent[]; name: string };
-type AgentType = 'agent.read' | 'agent.reply' | 'agent.resolve' | 'agent.status';
+type AgentType = 'agent.read' | 'agent.reply' | 'agent.resolve' | 'agent.status' | 'delete';
 type Route = [name: string, type: AgentType, reads: boolean];
-type Snapshot = SnapshotFrom<typeof machine>;
-type Outcome = { error?: string; lines: string[]; receipts: Stored[] };
 
 const { mkdirSync, renameSync, rmSync, watch, writeFileSync } = process.getBuiltinModule('node:fs');
 const { dirname, join, resolve } = process.getBuiltinModule('node:path');
@@ -56,18 +54,6 @@ const shotUrl = /^\/__hud\/shot\/(?<id>[\w-]+)\.png$/u;
 const pngData = /^data:image\/png;base64,(?<base64>[\w+/=]+)$/u;
 
 /**
-A dotted state id, `open.waiting.queued`, as the machine's state value, and back.
-*/
-const nest = ([head = '', ...rest]: string[]): StateValue =>
-  rest.length === 0 ? head : { [head]: nest(rest) };
-const dotted = (value: StateValue): string =>
-  typeof value === 'string'
-    ? value
-    : Object.entries(value)
-        .map(([key, inner]) => `${key}.${dotted(inner ?? '')}`)
-        .join('.');
-
-/**
 A thread stored before it carried a state: resolved, the agent's move having passed (yours), or queued; the state once named `open.working` is `open.status`.
 */
 const migrate = (thread: Old): Stored => ({
@@ -85,10 +71,6 @@ try {
   // missing or unreadable: no threads
 }
 
-const flat = (text = ''): string => text.replaceAll(/[\n\r]+/gu, ' ');
-const short = ({ id }: Stored): string => id.slice(0, 8);
-const said = (thread: Stored, message: Message): string =>
-  `${message === thread.messages[0] ? `comment ${short(thread)} ${thread.page} ${flat(thread.context)}` : `reply ${short(thread)} ${thread.page}`} | ${flat(message.text)}`;
 const unanswered = (): [Stored, string][] =>
   threads
     .filter(({ status }) => status === 'open')
@@ -101,95 +83,17 @@ const matching = (id: string): Stored[] => threads.filter((thread) => thread.id.
 
 // who is listening on /__hud/watch: a user line they were sent is read
 const watching = new Set<Bun.ServerWebSocket<string>>();
-const now = (): string => {
-  const date = new Date();
-  return date.toISOString();
-};
-const quiet: Effect = () => '';
-const reply: Effect = (thread, { text = '' }, author) => {
-  const message = { at: now(), author, text };
-  thread.messages.push(message);
-  return author === 'user' ? said(thread, message) : '';
-};
-const effects: Record<string, Effect> = {
-  anchor: (thread, { context, inspect }) => {
-    Object.assign(thread, { context, inspect });
-    return '';
-  },
-  edit: (thread, { index = -1, text = '' }) => {
-    const message = thread.messages[index];
-    if (message?.author !== 'user') {
-      return false;
-    }
-    Object.assign(message, { edited: now(), text });
-    return said(thread, message);
-  },
-  open: reply,
-  reply,
-};
-const refused = (error: string): Outcome => ({ error, lines: [], receipts: [] });
-const receipt: ThreadEvent = { type: 'agent.read' };
-const reading: Move = { author: 'agent', events: [receipt], name: 'read' };
-const aimOf = ({
-  height,
-  page,
-  selector,
-  width,
-  x,
-  y,
-}: Stored): Pick<Thread, 'height' | 'page' | 'selector' | 'width' | 'x' | 'y'> => ({
-  height,
-  page,
-  selector,
-  width,
-  x,
-  y,
-});
 
 /**
-The snapshot after each of `events` in turn, or why the machine does not take one: nothing changes unless all are.
+Move `thread` through the thread machine (moves.ts); a deleted one leaves the list and loses its screenshot.
 */
-const run = (snapshot: Snapshot, [event, ...rest]: ThreadEvent[]): Snapshot | string => {
-  if (!event) {
-    return snapshot;
-  }
-  return snapshot.can(event)
-    ? run(transition(machine, snapshot, event)[0], rest)
-    : `${event.type} not taken in ${dotted(snapshot.value)}`;
-};
-
-/**
-Put `thread` in the state the machine reached; a delete takes it out of the list.
-*/
-const settle = (thread: Stored, next: Snapshot, words: string): Outcome => {
-  const state = dotted(next.value);
-  const status = state === 'resolved' ? 'resolved' : 'open';
-  const flipped = status !== thread.status;
-  Object.assign(thread, next.context, { state, status });
-  if (state === 'deleted') {
+const apply = (thread: Stored, move: Move): Outcome => {
+  const { gone, ...outcome } = step(thread, move);
+  if (gone === true) {
     threads.splice(threads.indexOf(thread), 1);
     rmSync(shotPath(thread.id), { force: true });
-    return { lines: [`deleted ${short(thread)}`], receipts: [] };
   }
-  return {
-    lines: [words, ...(flipped ? [`status ${short(thread)} ${status}`] : [])].filter(Boolean),
-    receipts: words ? [thread] : [],
-  };
-};
-
-/**
-Move `thread` through the thread machine and leave its effect's words in it; returns the watch lines, or the refusal.
-*/
-const apply = (thread: Stored, { author, detail = {}, events, name }: Move): Outcome => {
-  const context = aimOf(thread);
-  const value = nest(thread.state.split('.'));
-  const next = run(machine.resolveState({ context, value }), events);
-  if (typeof next === 'string') {
-    return refused(next);
-  }
-  const effect = effects[name] ?? quiet;
-  const words = effect(thread, detail, author);
-  return words === false ? refused(`${name} refused`) : settle(thread, next, words);
+  return outcome;
 };
 
 /**
@@ -216,6 +120,7 @@ const commit = (
 
 // the agent's moves: a reply or a resolve reads a queued comment first
 const agents = new Map<string, Route>([
+  ['/__hud/delete', ['delete', 'delete', false]],
   ['/__hud/read', ['read', 'agent.read', false]],
   ['/__hud/reply', ['reply', 'agent.reply', true]],
   ['/__hud/resolve', ['resolve', 'agent.resolve', true]],
@@ -243,22 +148,14 @@ const agent = (bun: Bun.Server<string>, [name, type, reads]: Route, detail: Deta
   return Response.json(thread, { headers });
 };
 
-const kinds = {
-  delete: 'delete',
-  edit: 'user.edit',
-  open: 'user.reply',
-  read: 'user.read',
-  reopen: 'reopen',
-  reply: 'user.reply',
-  resolve: 'user.resolve',
-} as const;
-
 const missing = (): Response => new Response('not found', { headers, status: 404 });
+const client = '<script type="module" src="/__hud/client.js"></script>';
+// a page that loads hud itself, `<hud-link>` and a `data-hud` script: the server swaps in its own build and marks the host served
+const owned = /<script\b[^>]*\bdata-hud\b[^>]*><\/script>/u;
 const inject = (html: string): string =>
-  html.replace(
-    '</body>',
-    '<hud></hud><script type="module" src="/__hud/client.js"></script></body>',
-  );
+  owned.test(html)
+    ? html.replace(owned, () => client).replace(/<hud-link(?=[\s>])/u, '<hud-link server')
+    : html.replace('</body>', () => `<hud-link server></hud-link>${client}</body>`);
 
 /**
 Fetch the request's path from the upstream with its method, redirects left to the browser; relay status, content-type and location, the layer injected into HTML.
@@ -282,14 +179,6 @@ const relay = async ({ method }: Request, { pathname, search }: URL): Promise<Re
     status: response.status,
   });
 };
-
-/**
-A user frame as the machine's event: a re-pin carries its aim, every other name is its own event.
-*/
-const eventOf = ({ height, name, selector, width, x, y }: Detail): ThreadEvent =>
-  name === 'anchor'
-    ? { height, selector, type: 'user.anchor', width, x, y }
-    : { type: kinds[name] };
 
 const bundle = async (): Promise<Response> => {
   const { outputs } = await Bun.build({ entrypoints: [`${import.meta.dir}/client.ts`] });
@@ -403,24 +292,9 @@ const pages: Record<string, (url: URL) => Promise<Response> | Response> = {
 /**
 A new thread from an `open` frame, born in the machine's first state; returns its id.
 */
-const born = ({ context, height, inspect, page, selector, shot, width, x, y }: Detail): string => {
+const born = (detail: Detail): string => {
   const id = crypto.randomUUID();
-  const [{ value }] = initialTransition(machine, { page, selector, x, y });
-  threads.push({
-    context,
-    height,
-    id,
-    inspect,
-    messages: [],
-    page,
-    selector,
-    ...stash(id, shot),
-    state: dotted(value),
-    status: 'open',
-    width,
-    x,
-    y,
-  });
+  threads.push(birth(detail, id, stash(id, detail.shot)));
   return id;
 };
 

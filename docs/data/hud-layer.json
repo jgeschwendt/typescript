@@ -1,0 +1,163 @@
+{
+  "edges": [
+    { "by": "owner", "event": "actions.close", "from": "actions.open", "to": "actions.closed" },
+    { "by": "owner", "event": "actions.toggle", "from": "actions.closed", "to": "actions.open" },
+    { "by": "owner", "event": "actions.toggle", "from": "actions.open", "to": "actions.closed" },
+    { "by": "owner", "event": "close", "from": "actions.open", "to": "actions.closed" },
+    { "by": "owner", "event": "deselect", "from": "actions.open", "to": "actions.closed" },
+    { "by": "owner", "event": "menu.toggle", "from": "actions.open", "to": "actions.closed" },
+    { "by": "owner", "event": "restore", "from": "actions.open", "to": "actions.closed" },
+    { "by": "owner", "event": "select", "from": "actions.open", "to": "actions.closed" },
+    { "by": "owner", "event": "link.static", "from": "link.local", "to": "link.static" },
+    { "by": "owner", "event": "link.toggle", "from": "link.local", "to": "link.server" },
+    { "by": "owner", "event": "link.static", "from": "link.server", "to": "link.static" },
+    { "by": "owner", "event": "link.toggle", "from": "link.server", "to": "link.local" },
+    { "by": "owner", "event": "link.server", "from": "link.static", "to": "link.server" },
+    { "by": "owner", "event": "actions.toggle", "from": "menu.open", "to": "menu.closed" },
+    { "by": "owner", "event": "close", "from": "menu.open", "to": "menu.closed" },
+    { "by": "owner", "event": "menu.close", "from": "menu.open", "to": "menu.closed" },
+    { "by": "owner", "event": "menu.toggle", "from": "menu.closed", "to": "menu.open" },
+    { "by": "owner", "event": "menu.toggle", "from": "menu.open", "to": "menu.closed" },
+    { "by": "owner", "event": "restore", "from": "menu.open", "to": "menu.closed" },
+    { "by": "owner", "event": "close", "from": "panel.open", "to": "panel.closed" },
+    { "by": "owner", "event": "pop", "from": "panel.open", "to": "panel.pip" },
+    { "by": "owner", "event": "select", "from": "panel.closed", "to": "panel.open" },
+    { "by": "owner", "event": "close", "from": "panel.parked", "to": "panel.closed" },
+    { "by": "owner", "event": "dock", "from": "panel.parked", "to": "panel.open" },
+    { "by": "owner", "event": "pop", "from": "panel.parked", "to": "panel.pip" },
+    { "by": "owner", "event": "close", "from": "panel.pip", "to": "panel.closed" },
+    { "by": "owner", "event": "dock", "from": "panel.pip", "to": "panel.open" },
+    { "by": "owner", "event": "restore", "from": "panel.pip", "to": "panel.parked" },
+    { "by": "owner", "event": "release", "from": "pointer.boxing", "to": "pointer.composing" },
+    { "by": "owner", "event": "restore", "from": "pointer.boxing", "to": "pointer.picking" },
+    { "by": "owner", "event": "cancel", "from": "pointer.composing", "to": "pointer.idle" },
+    { "by": "owner", "event": "pick", "from": "pointer.composing", "to": "pointer.picking" },
+    { "by": "owner", "event": "send", "from": "pointer.composing", "to": "pointer.idle" },
+    { "by": "owner", "event": "release", "from": "pointer.dragging", "to": "pointer.idle" },
+    { "by": "owner", "event": "restore", "from": "pointer.dragging", "to": "pointer.idle" },
+    { "by": "owner", "event": "pick", "from": "pointer.idle", "to": "pointer.picking" },
+    { "by": "owner", "event": "press", "from": "pointer.idle", "to": "pointer.pressing" },
+    { "by": "owner", "event": "move", "from": "pointer.marking", "to": "pointer.boxing" },
+    { "by": "owner", "event": "release", "from": "pointer.marking", "to": "pointer.composing" },
+    { "by": "owner", "event": "restore", "from": "pointer.marking", "to": "pointer.picking" },
+    { "by": "owner", "event": "cancel", "from": "pointer.picking", "to": "pointer.idle" },
+    { "by": "owner", "event": "pick", "from": "pointer.picking", "to": "pointer.idle" },
+    { "by": "owner", "event": "press", "from": "pointer.picking", "to": "pointer.marking" },
+    { "by": "owner", "event": "move", "from": "pointer.pressing", "to": "pointer.dragging" },
+    { "by": "owner", "event": "release", "from": "pointer.pressing", "to": "pointer.idle" },
+    { "by": "owner", "event": "restore", "from": "pointer.pressing", "to": "pointer.idle" },
+    {
+      "by": "owner",
+      "event": "resolved.toggle",
+      "from": "resolved.hidden",
+      "to": "resolved.shown"
+    },
+    {
+      "by": "owner",
+      "event": "resolved.toggle",
+      "from": "resolved.shown",
+      "to": "resolved.hidden"
+    },
+    { "by": "owner", "event": "scope.page", "from": "scope.all", "to": "scope.page" },
+    { "by": "owner", "event": "scope.all", "from": "scope.page", "to": "scope.all" }
+  ],
+  "nodes": [
+    {
+      "doc": "the thread view's actions menu: one menu at a time, so opening it shuts the filter's",
+      "id": "actions",
+      "initial": "actions.closed",
+      "label": "actions"
+    },
+    { "doc": "no message's menu is open", "id": "actions.closed", "label": "closed" },
+    { "doc": "one message's menu is open", "id": "actions.open", "label": "open" },
+    {
+      "doc": "where this tab's threads live: a hud server's, or this browser's alone",
+      "id": "link",
+      "initial": "link.static",
+      "label": "link"
+    },
+    {
+      "doc": "the owner chose this browser's threads: nothing is sent to the server or taken from it",
+      "id": "link.local",
+      "label": "local"
+    },
+    {
+      "doc": "the page's hud server holds the threads, sent over its socket",
+      "id": "link.server",
+      "label": "server"
+    },
+    {
+      "doc": "no server on the page: the threads are this browser's, with no toggle",
+      "id": "link.static",
+      "label": "static"
+    },
+    {
+      "doc": "the panel's filter menu",
+      "id": "menu",
+      "initial": "menu.closed",
+      "label": "menu"
+    },
+    { "doc": "the filter menu is shut", "id": "menu.closed", "label": "closed" },
+    { "doc": "the filter menu is open", "id": "menu.open", "label": "open" },
+    {
+      "doc": "the thread panel",
+      "id": "panel",
+      "initial": "panel.closed",
+      "label": "panel"
+    },
+    { "doc": "no panel on the page", "id": "panel.closed", "label": "closed" },
+    { "doc": "the panel shows this tab's threads", "id": "panel.open", "label": "open" },
+    {
+      "doc": "a reload closed the pip window: the panel shows docked until the tab's next click or key pops it out again",
+      "id": "panel.parked",
+      "label": "parked"
+    },
+    {
+      "doc": "the panel floats in a Picture-in-Picture window; a reload parks it",
+      "id": "panel.pip",
+      "label": "pip"
+    },
+    {
+      "doc": "the pointer, one mode at a time",
+      "id": "pointer",
+      "initial": "pointer.idle",
+      "label": "pointer"
+    },
+    {
+      "doc": "a drag out of a box, past the slop",
+      "id": "pointer.boxing",
+      "label": "boxing"
+    },
+    {
+      "doc": "the compose box is open at the aim",
+      "id": "pointer.composing",
+      "label": "composing"
+    },
+    { "doc": "a pin is being dragged", "id": "pointer.dragging", "label": "dragging" },
+    { "doc": "the pointer does nothing special", "id": "pointer.idle", "label": "idle" },
+    {
+      "doc": "pressed while picking, still inside the slop: a release is a click",
+      "id": "pointer.marking",
+      "label": "marking"
+    },
+    { "doc": "the crosshair is up, aiming", "id": "pointer.picking", "label": "picking" },
+    { "doc": "pressed on a pin, not yet moved", "id": "pointer.pressing", "label": "pressing" },
+    {
+      "doc": "whether resolved threads show",
+      "id": "resolved",
+      "initial": "resolved.hidden",
+      "label": "resolved"
+    },
+    { "doc": "resolved threads are out of the list", "id": "resolved.hidden", "label": "hidden" },
+    { "doc": "resolved threads are listed", "id": "resolved.shown", "label": "shown" },
+    {
+      "doc": "which pages' threads the panel lists",
+      "id": "scope",
+      "initial": "scope.page",
+      "label": "scope"
+    },
+    { "doc": "every page's threads", "id": "scope.all", "label": "all" },
+    { "doc": "this page's threads", "id": "scope.page", "label": "page" }
+  ],
+  "parallel": ["panel", "pointer", "menu", "scope", "resolved", "actions", "link"]
+}

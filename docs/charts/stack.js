@@ -1,8 +1,9 @@
 // hud's threads over their pins, in three.js: the page is a textured plane in the world, each pin a coin on it casting a soft
 // shadow, each thread a card floating flat over its pin. The machine is docs/data/hud-thread.json, the same data the thread
-// figure runs. WebGL draws the page, coins, halo, stems, boxes and each card's slab; the cards themselves stay real elements
-// (CSS3DRenderer, one camera for both) so their text is crisp and hud can pin comments on them. The threads come from the
-// page's own hud server, the page's picture from its hud (`hud:paint`); a click asks hud to show a thread (`hud:show`), hud's
+// figure runs. WebGL draws everything, in one depth buffer: the page, coins, halo, stems, boxes and each card's slab and face
+// (a texture painted from the card's content). Each card and pin also has an invisible element in a CSS3D layer over it, for
+// the keyboard and the screen reader. The threads come from the
+// page's hud (`hud:threads`, the page's server's or the browser's own), the page's picture from its hud (`hud:paint`); a click asks hud to show a thread (`hud:show`), hud's
 // `hud:select` lights it, and hud's `hud:context` asks for what the canvas shows under the pointer.
 import {
   AmbientLight,
@@ -13,6 +14,7 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
+  ExtrudeGeometry,
   Group,
   Line,
   LineBasicMaterial,
@@ -29,6 +31,7 @@ import {
   SRGBColorSpace,
   Scene,
   ShadowMaterial,
+  Shape,
   TextureLoader,
   Vector2,
   Vector3,
@@ -39,7 +42,9 @@ import { TURNS, chain, d3, load, machine, mount, refill } from './library.js';
 
 const root = globalThis.document.querySelector('#thread-stack');
 const data = await load('hud-thread.json');
-const { byId } = machine(data);
+const layerData = await load('hud-layer.json');
+const board = await load('hud-board.json');
+const { byId, enter, takes } = machine(data);
 // the tilt is the page's lean back from facing the viewer, in degrees; the camera stands this many page extents away
 const PITCH = 33;
 const PITCH_MAX = 82;
@@ -61,26 +66,25 @@ const TUNING = {
 };
 const PAGE_WIDTH = 720;
 const page = { height: 0, path: '', width: PAGE_WIDTH };
-const SHEET_WIDTH = 252;
+const BOARD_WIDTH = 312;
+// the board's edges: the connectors a thread comes in and goes out by, left and right, and the inputs' headers, above and below
+const LEAD = 18;
+const HEADER = 22;
+const SHEET_PAD = 12;
+const SHEET_WIDTH = BOARD_WIDTH + 2 * (SHEET_PAD + LEAD);
 const HEAD = ['thread', 'anchor', 'state', 'whose move'];
 const EMPTY = 'no threads yet — press c, then pick an element to add one';
 const MOTION = globalThis.matchMedia('(prefers-reduced-motion: reduce)');
 const FIGURE = 'threads-on-the-page';
 
 /**
-The threads of the hud server serving this page, when there is one: GitHub Pages and a plain file server answer nothing JSON.
+The threads hud last announced, kept from the page's first moments: the figure draws them once it is built (`draw` is set), and on every change after.
 */
-const probe = async () => {
-  try {
-    const response = await fetch('/__hud/threads');
-    return await response.json();
-  } catch {
-    return false;
-  }
-};
-const seed = await probe();
-const isLive = Array.isArray(seed);
-const live = { threads: isLive ? seed : [] };
+const live = { draw: undefined, threads: [] };
+globalThis.document.addEventListener('hud:threads', ({ detail }) => {
+  live.threads = detail.threads;
+  live.draw?.(detail.threads);
+});
 
 /**
 hud's own snapshot, kept in the tab: the filter it shows and the thread its panel is open on.
@@ -104,7 +108,6 @@ const world = { scale: 1 };
 const seen = { height: 0, paint: 0, timer: 0, width: 0 };
 const SETTLE = 4;
 const DEBOUNCE = 250;
-const RETRY = 1000;
 // the readout of the view: degrees whole, the zoom to this many places
 const ZOOM_PLACES = 2;
 
@@ -170,157 +173,289 @@ const DURATION = 500;
 const FULL = 100;
 const HALF = 0.5;
 const KEY_STEP = 8;
-const LIFT = 24;
 const ORBIT_RATE = 0.4;
-const SHEET_LIFT = 50;
-const SHEET_STEP = 36;
 const SLOP = 4;
 const STACK_BASE = 20;
 const STACK_STEP = 60;
 const WHEEL_RATE = 0.0015;
-// the pins and boxes float this far over the page plane, so the plane never hides them
-const BOX_RAISE = 1;
-const PIN_RAISE = 10;
-// a coin is 4px thick, a card's edge 2px; the card's slab is inset so its corners hide under the card's own
+/*
+the layers over the page plane, bottom to top, each a height above it:
+base is the plane itself, on which the coins (and the draft's) rest with their halos, cards the threads' cards one above the other with a gap between,
+active the lift of the selected thread's card over the highest of the others
+*/
+const ACTIVE_LIFT = 24;
+const CARDS_FLOOR = 50;
+const BAND = { active: ACTIVE_LIFT, base: 0, cards: CARDS_FLOOR };
+// the boxes lie just over the page plane, so it never hides them
+const BOX_RAISE = BAND.base + 1;
+// a coin is 4px thick, a card's edge and the page's 6px; a card's slab and its painted face share one rounded outline
 const COIN_THICK = 4;
-const CARD_THICK = 2;
-const SLAB_INSET = 4;
+// a coin rests on the page plane with nothing under it: its top is its thickness above the plane, and its stem and pin start there
+const PIN_RAISE = BAND.base + COIN_THICK;
+const CARD_THICK = 6;
+const CARD_RADIUS = 8;
+// the segments of each rounded corner, enough to read as a curve at any zoom
+const CORNER_SEGMENTS = 16;
+// the clear space between one card's slab and the next
+const CARD_GAP = 6;
+const CARD_STEP = CARD_THICK + CARD_GAP;
 const COIN_RADIUS = 12;
-// the scene is fitted to its content with this much room round it, and is never taller than a third of the viewport
+// the scene is fitted to its content with this much room round it, and is never taller than half the viewport
 const FIT_PAD = 24;
-const VIEWPORT_SHARE = 0.33;
+const VIEWPORT_SHARE = 0.5;
 const heightMax = () => globalThis.innerHeight * VIEWPORT_SHARE;
 const GAP = 6;
 // the lane of threads whose anchor is gone: the page's right margin, a card's room apiece
 const LANE_GAP = 24;
-const SHEET_PAD = 12;
-const INNER_WIDTH = SHEET_WIDTH - 2 * SHEET_PAD;
 const GONE = ' · anchor gone';
 
 // ─── a card's head: the thread's name over its anchor; its comments are in hud's panel ───────────
-const LINE_CHARS = 34;
+const LINE_CHARS = 44;
 const LINE_HEIGHT = 15;
-const HEAD_HEIGHT = 2 * LINE_HEIGHT + GAP;
+const HEAD_HEIGHT = LINE_HEIGHT + GAP;
 
-// ─── a card's machine: nested boxes, the state lit ───────────────────────────────────────────────
-// the compound states hold their children as chips; the plain ones are chips of their own, in a row under them
+// ─── a card's machine: a circuit board, the states pads and every move a trace between them ──────
+// docs/data/hud-board.json places it by hand: the pads, the regions, each trace's route, the edge connectors, the input headers
 const CHIP_HEIGHT = 18;
-const CHIP_CHAR = 6;
-const CHIP_TEXT_PAD = 8;
-const CHIP_GAP = 4;
-// the status chip's spinner: its radius and its inset from the chip's left edge
+// the status pad's spinner: its radius and its inset from the pad's left edge
 const SPIN_RADIUS = 4;
 const SPIN_INSET = 5;
 const SPIN_ROOM = 2 * (SPIN_INSET + 2 * SPIN_RADIUS);
-const GROUP_LABEL = 14;
-const GROUP_PAD = 6;
-const GROUP_HEIGHT = GROUP_LABEL + CHIP_HEIGHT + GROUP_PAD;
-const MACHINE_HEIGHT = GROUP_HEIGHT + GAP + CHIP_HEIGHT;
+const CHIP_CHAR = 6;
+const CHIP_TEXT_PAD = 8;
+const BOARD_HEIGHT = 210;
 const STATUS = 'open.status';
-const [GROUPS, SOLOS] = [true, false].map((isGroup) =>
-  TURNS.map(([id]) => id).filter((id) => Boolean(byId.get(id).initial) === isGroup),
-);
-const GROUP_WIDTH = (INNER_WIDTH - (GROUPS.length - 1) * GAP) / GROUPS.length;
-const chipWidth = (label) => label.length * CHIP_CHAR + CHIP_TEXT_PAD;
+
+const FINGER_HEIGHT = 6;
+const FINGER_WIDTH = 10;
+const CORNER = 4;
+const ARROW = 5;
+const PIN_CHAR = 5;
+const PIN_HEIGHT = 10;
+const PIN_PAD = 8;
+const PIN_RADIUS = 2;
+const shortOf = (event) => event.replace(/^(?:agent|user)\./u, '');
+const PLACE_PARTS = 3;
+const pointsOf = (text) => text.split(' ').map((corner) => corner.split(',').map(Number));
 
 /**
-A compound state's children, the one a thread enters first leading.
+A label's place, `across,down,align`.
 */
-const kidsOf = (id) => {
-  const { initial } = byId.get(id);
-  return [
-    initial,
-    ...data.nodes
-      .filter((node) => node.id.startsWith(`${id}.`) && node.id !== initial)
-      .map(({ id: kid }) => kid),
-  ];
+const placeOf = (text) => {
+  const [across, down, align] = text.split(',', PLACE_PARTS);
+  return { across: Number(across), align, down: Number(down) };
 };
 
 /**
-A chip of state `id` at `across`, `down`.
+A trace's path: straight runs between its corners, each corner rounded.
 */
-const chipAt = (id, [across, down], width = chipWidth(byId.get(id).label)) => ({
+const runOf = (points) => {
+  const path = new globalThis.Path2D();
+  const bends = points.slice(1, -1).entries();
+  path.moveTo(...points[0]);
+  for (const [index, corner] of bends) {
+    path.arcTo(...corner, ...points[index + 2], CORNER);
+  }
+  path.lineTo(...points.at(-1));
+  return path;
+};
+
+/**
+How a trace ends: the angle it arrives at, and where.
+*/
+const ARROWHEAD = new globalThis.Path2D();
+ARROWHEAD.moveTo(0, 0);
+ARROWHEAD.lineTo(-ARROW, -ARROW * HALF);
+ARROWHEAD.lineTo(-ARROW, ARROW * HALF);
+ARROWHEAD.closePath();
+const tipOf = (points) => {
+  const [[across, down], [fromAcross, fromDown]] = points.toReversed();
+  return { across, angle: Math.atan2(down - fromDown, across - fromAcross), down, head: ARROWHEAD };
+};
+
+const PAD_LIST = Object.entries(board.pads).map(([id, [across, down, width]]) => ({
   across,
   down,
   height: CHIP_HEIGHT,
   id,
-  kind: 'chip',
   label: byId.get(id).label,
   line: CHIP_HEIGHT,
   width,
+}));
+const REGION_LIST = Object.entries(board.regions).map(([id, { box, name }]) => ({
+  box,
+  id,
+  label: placeOf(name),
+  text: byId.get(id).label,
+}));
+
+/**
+One trace from the route placed for its `from>to>by`; a route missing from the board is an error, never a trace left out.
+*/
+const wireOf = (key, edge) => {
+  const route = board.routes[key];
+  if (!route) {
+    throw new Error(`hud-board.json has no route for ${key}`);
+  }
+  const points = pointsOf(route.path);
+  return {
+    by: edge.by,
+    edges: [edge],
+    isJoin: Boolean(route.join),
+    key,
+    node: route.node && pointsOf(route.node)[0],
+    path: runOf(points),
+    points,
+    port: Object.hasOwn(board.regions, edge.from),
+    tip: tipOf(points),
+  };
+};
+
+/**
+The data's edges as traces: those of one source, target and owner share one, its events side by side.
+*/
+const WIRES = [];
+for (const edge of data.edges) {
+  const key = `${edge.from}>${edge.to}>${edge.by}`;
+  const wire = WIRES.find((other) => other.key === key);
+  if (wire) {
+    wire.edges.push(edge);
+  } else {
+    WIRES.push(wireOf(key, edge));
+  }
+}
+
+// a thread is created by the owner's first comment, which enters the machine where its `initial` leads
+const CREATED = `created>${enter(data.initial)}>owner`;
+const createdPoints = pointsOf(board.routes[CREATED].path);
+WIRES.push({
+  by: 'owner',
+  edges: [],
+  isJoin: false,
+  key: CREATED,
+  path: runOf(createdPoints),
+  points: createdPoints,
+  port: false,
+  tip: tipOf(createdPoints),
 });
 
 /**
-A compound state's box and its chips, left to right.
+The pins of one actor's events, each its event's short name in a tab on the header, where hud-board.json puts it.
 */
-const groupParts = (id, index) => {
-  const left = index * (GROUP_WIDTH + GAP);
-  let across = left + GROUP_PAD;
-  const chips = kidsOf(id).map((kid) => {
-    const part = chipAt(kid, [across, GROUP_LABEL]);
-    across += part.width + CHIP_GAP;
-    return part;
-  });
+const pinsOf = (by, isTheirs) => {
+  const { pins } = board.headers[by];
+  const events = [...new Set(data.edges.filter(isTheirs).map(({ event }) => event))];
+  return events
+    .toSorted((one, other) => one.localeCompare(other))
+    .map((event) => {
+      const middle = board.pins[event];
+      if (middle === undefined) {
+        throw new Error(`hud-board.json has no pin for ${event}`);
+      }
+      const label = shortOf(event);
+      const width = label.length * PIN_CHAR + PIN_PAD;
+      return {
+        by,
+        centre: pins + PIN_HEIGHT * HALF,
+        event,
+        label,
+        middle,
+        tab: [middle - width * HALF + HALF, pins + HALF, width - 1, PIN_HEIGHT - 1],
+      };
+    });
+};
+const PINS = [
+  ...pinsOf('agent', (edge) => edge.by === 'agent'),
+  ...pinsOf('owner', (edge) => edge.by !== 'agent'),
+];
+
+// each header's rail: a line along the board's edge, the whole width of the card, named at its start
+const RAIL_REACH = SHEET_PAD + LEAD;
+const RAILS = Object.entries(board.headers).map(([by, { name, nameDown, rail }]) => {
+  const path = new globalThis.Path2D();
+  path.moveTo(-RAIL_REACH, rail);
+  path.lineTo(BOARD_WIDTH + RAIL_REACH, rail);
+  return { by, name, nameDown, path };
+});
+
+/**
+The wires of the inputs: each a run of one pin's wire (or of two sharing it) to the traces it drives. A trace an event drives that no feed reaches is an error, never a pin left unwired.
+*/
+const FEEDS = board.feeds.map((feed) => ({
+  ...feed,
+  isOwner: !feed.events[0].startsWith('agent.'),
+  path: runOf(pointsOf(feed.path)),
+  vias: feed.vias ? pointsOf(feed.vias) : [],
+}));
+for (const wire of WIRES) {
+  for (const { event } of wire.edges) {
+    const feeders = FEEDS.filter(
+      (feed) => feed.events.includes(event) && feed.wires.includes(wire.key),
+    );
+    if (feeders.length === 0) {
+      throw new Error(`hud-board.json has no feed of ${event} to ${wire.key}`);
+    }
+  }
+}
+
+// every card is the same height: padding, the head, the board between its headers
+const SHEET_HEIGHT = 2 * SHEET_PAD + HEAD_HEIGHT + HEADER + BOARD_HEIGHT;
+const LANE_STEP = SHEET_HEIGHT + 2 * GAP;
+
+// ─── the tab's machine: the layer machine's regions, each a row of chips ─────────────────────────
+const layerNode = (id) => layerData.nodes.find((node) => node.id === id);
+
+/**
+A region's states, the one entered first leading.
+*/
+const statesOf = (region) => {
+  const { initial } = layerNode(region);
   return [
-    {
-      across: left,
-      down: 0,
-      height: GROUP_HEIGHT,
-      id,
-      kind: 'group',
-      label: byId.get(id).label,
-      line: GROUP_LABEL,
-      width: GROUP_WIDTH,
-    },
-    ...chips,
+    initial,
+    ...layerData.nodes
+      .filter(({ id }) => id.startsWith(`${region}.`) && id !== initial)
+      .map(({ id }) => id),
   ];
 };
 
-/**
-The plain states in a row; the status chip takes the room the others leave, for its activity.
-*/
-const soloParts = () => {
-  const others = SOLOS.filter((id) => id !== STATUS);
-  const room =
-    INNER_WIDTH -
-    others.length * GAP -
-    others.reduce((sum, id) => sum + chipWidth(byId.get(id).label), 0);
-  let across = 0;
-  return SOLOS.map((id) => {
-    const part = chipAt(id, [across, GROUP_HEIGHT + GAP], id === STATUS ? room : undefined);
-    across += part.width + GAP;
-    return part;
-  });
-};
-const MACHINE = [...GROUPS.flatMap((id, index) => groupParts(id, index)), ...soloParts()];
-
-// every card is the same height: padding, the head, the machine
-const SHEET_HEIGHT = 2 * SHEET_PAD + HEAD_HEIGHT + MACHINE_HEIGHT;
-const LANE_STEP = SHEET_HEIGHT + 2 * GAP;
+// the first state of each region, until the tab says otherwise
+const INITIAL = Object.fromEntries(
+  layerData.parallel.map((region) => [region, layerNode(region).initial.slice(region.length + 1)]),
+);
+const tab = { value: saved.value ?? INITIAL };
 
 const stateOf = (thread) =>
   thread.state === 'open.status' ? `agent · ${thread.activity ?? 'on it'}…` : thread.state;
 
 /**
-A line cut to LINE_CHARS, ending in an ellipsis when it was longer.
+A text cut to `room` characters, ending in an ellipsis when it was longer.
 */
-const clip = (text) => (text.length > LINE_CHARS ? `${text.slice(0, LINE_CHARS - 1)}…` : text);
+const clip = (text, room) => (text.length > room ? `${text.slice(0, room - 1)}…` : text);
 
 /**
-A card's head rows, each with its top: the name, the anchor's selector.
+A card's head rows, on one line: the name, then the anchor's selector in what room is left.
 */
 const layout = (thread) => ({
   height: SHEET_HEIGHT,
   rows: [
     { kind: 'name', text: thread.name, top: SHEET_PAD },
-    { kind: 'anchor', text: clip(thread.anchor.selector), top: SHEET_PAD + LINE_HEIGHT },
+    {
+      kind: 'anchor',
+      text: clip(thread.anchor.selector, LINE_CHARS - thread.name.length),
+      top: SHEET_PAD,
+    },
   ],
 });
 
 const state = {
+  // a reload restores the compose box, so hud's snapshot already names the draft; later hud:state events keep it
+  draft: saved.value?.pointer === 'composing' ? saved.context?.aim : undefined,
   height: heightMax(),
   left: 0,
   mix: 0,
+  // the hand's pan, screen pixels, on top of the fit's offsets
+  panX: 0,
+  panY: 0,
   pitch: TUNING.pitch,
   selected: saved.context?.selected,
   theme: 0,
@@ -388,14 +523,61 @@ const tableRows = () =>
   state.threads.map((thread) => [thread.name, anchorText(thread), thread.state, turnOf(thread)]);
 const labelOf = (thread) => (thread.state === 'resolved' ? '✓' : thread.name.slice(1));
 
+// the cards' heights before the last selection, and how far they have settled to their new ones
+const rise = { from: new Map(), time: 1 };
+
+// each card's slot in the cards band, for the threads and selection it was packed for
+const slots = { count: 0, of: new Map(), selected: undefined, threads: undefined };
+
+const isOverlap = (one, other) =>
+  Math.abs(one.across - other.across) < SHEET_WIDTH &&
+  Math.abs(one.down - other.down) < SHEET_HEIGHT;
+
 /**
-A card's height over the page plane: over its pin on the page, stepped up the stack in the stack.
+The lowest floor where a card at `pin` overlaps none already there, which it takes (a new floor when every one is taken).
+*/
+const seat = (floors, pin) => {
+  const free = floors.findIndex((floor) => floor.every((placed) => !isOverlap(placed, pin)));
+  const slot = free === -1 ? floors.length : free;
+  floors[slot] = [...(floors[slot] ?? []), pin];
+  return slot;
+};
+
+/**
+The cards packed greedily in thread order: each takes the lowest slot where it overlaps no card already there, so cards that do not overlap share a slot and the tower is as tall as the deepest overlap. The selected card takes none.
+*/
+const pack = () => {
+  const floors = [];
+  slots.of = new Map();
+  for (const thread of state.threads) {
+    if (!isOn(thread)) {
+      slots.of.set(thread, seat(floors, pinOf(thread.anchor)));
+    }
+  }
+  Object.assign(slots, { count: floors.length, selected: state.selected, threads: state.threads });
+};
+
+/**
+A card's height over the page plane where it belongs: on the page, in its slot of the cards band, the selected one above them all in the active band; in the stack, stepped up with the selected one lifted.
+*/
+const bandOf = (thread) => {
+  if (slots.threads !== state.threads || slots.selected !== state.selected) {
+    pack();
+  }
+  const index = state.threads.indexOf(thread);
+  const others = BAND.cards + (slots.of.get(thread) ?? 0) * CARD_STEP;
+  const top = BAND.cards + slots.count * CARD_STEP + BAND.active;
+  const stacked = (state.threads.length - index) * STACK_STEP + STACK_BASE;
+  return blend(isOn(thread) ? top : others, stacked + Number(isOn(thread)) * BAND.active);
+};
+
+/**
+A card's height now: its band's, reached by easing from where the last selection left it.
 */
 const liftOf = (thread) => {
-  const index = state.threads.indexOf(thread);
-  const high = SHEET_LIFT + index * SHEET_STEP;
-  const stacked = (state.threads.length - index) * STACK_STEP + STACK_BASE;
-  return blend(high, stacked) + Number(isOn(thread)) * LIFT;
+  const goal = bandOf(thread);
+  const from = rise.from.get(thread.id) ?? goal;
+  return from + (goal - from) * rise.time;
 };
 
 /**
@@ -419,6 +601,7 @@ const TOKENS = [
   'fg',
   'fg-muted',
   'surface',
+  'surface-raised',
 ];
 const CHANNEL = 255;
 const WHITE = new Color(1, 1, 1);
@@ -447,9 +630,8 @@ const read = (name) => {
 };
 const tone = (name) => tones.get(name);
 
-// ─── the scene: one graph, drawn twice (WebGL for the solids, CSS for the cards) ─────────────────
-const PIXEL_MAX = 2;
-const COIN_SEGMENTS = 48;
+// ─── the scene: one graph in WebGL, and the keyboard's handles over it in CSS ────────────────────
+const COIN_SEGMENTS = 96;
 const FACE_PX = 96;
 const FACE_MID = FACE_PX / 2;
 const FACE_FONT = 44;
@@ -487,7 +669,8 @@ const RIPPLE = 1600;
 const NEAR = 0.02;
 const FAR = 4;
 
-const gl = new WebGLRenderer({ alpha: true, antialias: true });
+// the drawing buffer is kept between frames so hud's box shot, which copies the canvas, gets its pixels
+const gl = new WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
 const css = new CSS3DRenderer();
 const stage = new Scene();
 const pivot = new Group();
@@ -497,7 +680,7 @@ stage.add(camera, pivot);
 pivot.add(space);
 gl.shadowMap.enabled = true;
 gl.shadowMap.type = PCFShadowMap;
-gl.setPixelRatio(Math.min(globalThis.devicePixelRatio, PIXEL_MAX));
+gl.setPixelRatio(globalThis.devicePixelRatio);
 gl.domElement.classList.add('stack-gl');
 css.domElement.classList.add('stack-css');
 
@@ -511,6 +694,34 @@ space.add(key, key.target, new AmbientLight(undefined, AMBIENT));
 const unit = new PlaneGeometry(1, 1);
 const disc = new CircleGeometry(1, COIN_SEGMENTS);
 const slabGeometry = new BoxGeometry(1, 1, 1);
+
+/**
+A rounded rectangle about the origin, its corners arcs of `CORNER_SEGMENTS` steps.
+*/
+const roundedShape = (width, height, radius) => {
+  const across = width * HALF - radius;
+  const down = height * HALF - radius;
+  const shape = new Shape();
+  shape.moveTo(across, -(down + radius));
+  for (const [west, north, turn] of [
+    [1, -1, -1],
+    [1, 1, 0],
+    [-1, 1, 1],
+    [-1, -1, 2],
+  ]) {
+    const start = (turn * Math.PI) / DOUBLE;
+    shape.absarc(west * across, north * down, radius, start, start + Math.PI / DOUBLE, false);
+  }
+  return shape;
+};
+
+// a card's slab: the rounded outline of its face, CARD_THICK deep, centred on its middle
+const cardGeometry = new ExtrudeGeometry(roundedShape(SHEET_WIDTH, SHEET_HEIGHT, CARD_RADIUS), {
+  bevelEnabled: false,
+  curveSegments: CORNER_SEGMENTS,
+  depth: CARD_THICK,
+});
+cardGeometry.translate(0, 0, -CARD_THICK * HALF);
 const coinGeometry = new CylinderGeometry(COIN_RADIUS, COIN_RADIUS, COIN_THICK, COIN_SEGMENTS);
 coinGeometry.rotateX(MathUtils.degToRad(RIGHT_ANGLE));
 const dashed = (extra) => new LineDashedMaterial({ dashSize: DASH, gapSize: DASH_GAP, ...extra });
@@ -557,7 +768,10 @@ const soft = new Mesh(disc, mats.haloSoft);
 soft.scale.setScalar(COIN_RADIUS + HALO_STATIC);
 halo.add(soft, ripple);
 halo.visible = false;
-space.add(sheet, shade, rim, halo);
+// the page's edge: a slab as thick as a card's, just under the picture, so its side reads from a low angle
+const base = new Mesh(slabGeometry, mats.slab);
+base.position.set(0, 0, -(CARD_THICK * HALF + FACE_RAISE));
+space.add(sheet, shade, rim, halo, base);
 
 /**
 The tokens read again, every material and every coin recoloured: the theme moved.
@@ -599,6 +813,9 @@ A page plane's coordinates (px from its top-left, up off it) as the space's: cen
 */
 const spot = (across, down, up) => [across - page.width * HALF, page.height * HALF - down, up];
 
+/**
+A card's handle for the keyboard and the screen reader: an empty, invisible box over its face, which WebGL draws.
+*/
 const makeCard = () => {
   const node = d3
     .create('div')
@@ -607,12 +824,35 @@ const makeCard = () => {
     .attr('tabindex', 0)
     .style('height', `${SHEET_HEIGHT}px`)
     .style('width', `${SHEET_WIDTH}px`);
-  node
-    .append('div')
-    .attr('class', 'stack-machine')
-    .style('left', `${SHEET_PAD}px`)
-    .style('top', `${SHEET_PAD + HEAD_HEIGHT}px`);
   return new CSS3DObject(node.node());
+};
+
+// a card's face is painted at this many texels to the px, so its text stays crisp as the view zooms in
+const TEXEL = 3;
+
+/**
+A card's face: a plane over its slab, textured from a canvas the card's content is painted on, so the face shares the slabs', coins' and stems' depth buffer.
+*/
+const makeFace = () => {
+  const canvas = Object.assign(globalThis.document.createElement('canvas'), {
+    height: SHEET_HEIGHT * TEXEL,
+    width: SHEET_WIDTH * TEXEL,
+  });
+  const map = Object.assign(new CanvasTexture(canvas), {
+    anisotropy: gl.capabilities.getMaxAnisotropy(),
+    colorSpace: SRGBColorSpace,
+  });
+  const material = new MeshBasicMaterial({
+    map,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    toneMapped: false,
+    transparent: true,
+  });
+  const mesh = new Mesh(unit, material);
+  mesh.scale.set(SHEET_WIDTH, SHEET_HEIGHT, 1);
+  return { canvas, look: '', map, mesh };
 };
 
 /**
@@ -654,9 +894,8 @@ const makeBox = () => {
 };
 
 const makeSlab = () => {
-  const slab = new Mesh(slabGeometry, mats.slab);
+  const slab = new Mesh(cardGeometry, mats.slab);
   slab.castShadow = true;
-  slab.scale.set(SHEET_WIDTH - SLAB_INSET, SHEET_HEIGHT - SLAB_INSET, CARD_THICK);
   return slab;
 };
 
@@ -665,20 +904,31 @@ const spawn = () => {
     box: makeBox(),
     card: makeCard(),
     coin: makeCoin(),
+    face: makeFace(),
     look: '',
     pin: makePin(),
     slab: makeSlab(),
     stem: makeStem(),
     thread: undefined,
   };
-  space.add(entry.box, entry.card, entry.coin.group, entry.pin, entry.slab, entry.stem);
+  space.add(
+    entry.box,
+    entry.card,
+    entry.coin.group,
+    entry.face.mesh,
+    entry.pin,
+    entry.slab,
+    entry.stem,
+  );
   return entry;
 };
 
-const retire = ({ box, card, coin, pin, slab, stem }) => {
-  space.remove(box, card, coin.group, pin, slab, stem);
+const retire = ({ box, card, coin, face, pin, slab, stem }) => {
+  space.remove(box, card, coin.group, face.mesh, pin, slab, stem);
   box.getObjectByName('edge').geometry.dispose();
   stem.geometry.dispose();
+  face.map.dispose();
+  face.mesh.material.dispose();
   coin.map.dispose();
   coin.body.material.dispose();
   coin.face.material.dispose();
@@ -686,20 +936,14 @@ const retire = ({ box, card, coin, pin, slab, stem }) => {
 
 // ─── drawing ─────────────────────────────────────────────────────────────────────────────────────
 /**
-Whether the thread's state is in the part: a chip is its state, a group any state inside it.
+Whether the thread's state is in the part: a pad is its state, a region any state inside it.
 */
-const isLit = (thread, part) =>
-  part.kind === 'chip' ? thread.state === part.id : chain(thread.state).includes(part.id);
+const isLit = (thread, part) => chain(thread.state).includes(part.id);
 
 /**
 Whether the part is the status chip while the thread is in that state, spinner and all.
 */
 const isBusy = (thread, part) => part.id === STATUS && thread.state === STATUS;
-
-const buildPart = (node) => {
-  node.append('span').attr('class', 'stack-label');
-  node.append('span').attr('class', 'stack-spin');
-};
 
 /**
 A part's words: its label, the status chip's the first word of the agent's activity while it is the state, cut to fit.
@@ -713,79 +957,550 @@ const partText = (thread, part) => {
   return word.length > room ? `${word.slice(0, room - 1)}…` : word;
 };
 
-/**
-A part's tooltip: the full activity while it is busy, else its label.
-*/
-const partTitle = (thread, part) =>
-  isBusy(thread, part) ? (thread.activity ?? 'on it') : part.label;
+// ─── a card's face, painted on its canvas: the card's px scaled up by TEXEL ──────────────────────
+const CHIP_RADIUS = 4;
+const HAIRLINE = 1;
+const ORPHAN_ALPHA = 0.7;
+const ORPHAN_DASH_LENGTH = 6;
+const ORPHAN_DASH = [ORPHAN_DASH_LENGTH, ORPHAN_DASH_LENGTH / DOUBLE];
+const RING = 2;
+const SPIN_SWEEP = 1.5;
 
 /**
-Every px style a part carries, from its box.
+A rounded box at the part's place, filled when asked and stroked.
 */
-const partBox = (part) => ({
-  height: `${part.height}px`,
-  left: `${part.across}px`,
-  'line-height': `${part.line}px`,
-  top: `${part.down}px`,
-  width: `${part.width}px`,
+const roundBox = (context, [across, down, width, height], paint) => {
+  context.beginPath();
+  context.roundRect(across, down, width, height, paint.radius);
+  if (paint.fill) {
+    context.fillStyle = paint.fill;
+    context.fill();
+  }
+  context.lineWidth = paint.line ?? HAIRLINE;
+  context.setLineDash(paint.dash ?? []);
+  context.strokeStyle = paint.stroke;
+  context.stroke();
+};
+
+/**
+Words at a point, the middle of their line.
+*/
+const words = (context, [text, across, down], style) => {
+  Object.assign(context, { fillStyle: style.color, font: style.font, textAlign: style.align });
+  context.fillText(text, across, down);
+};
+
+/**
+The status chip's spinner, a ring with a gap, at the chip's left edge.
+*/
+const spinner = (context, part, color) => {
+  context.beginPath();
+  context.arc(
+    part.across + SPIN_INSET + SPIN_RADIUS,
+    part.down + part.height * HALF,
+    SPIN_RADIUS,
+    0,
+    SPIN_SWEEP * Math.PI,
+  );
+  Object.assign(context, { lineWidth: RING, strokeStyle: color });
+  context.setLineDash([]);
+  context.stroke();
+};
+
+/**
+A region's outline and name of the board, lit when the thread is in it.
+*/
+const paintRegion = ({ context, fonts, thread }, region) => {
+  const isActive = isLit(thread, region);
+  const [across, down, width, height] = region.box;
+  roundBox(context, [across + HALF, down + HALF, width - 1, height - 1], {
+    radius: CHIP_RADIUS,
+    stroke: tone(isActive ? 'border-strong' : 'border').css,
+  });
+  words(context, [region.text, region.label.across, region.label.down], {
+    align: region.label.align,
+    color: tone(isActive ? 'fg' : 'fg-muted').css,
+    font: fonts.tiny,
+  });
+};
+
+/**
+Whether the trace is a move the thread can make now: an edge the machine takes from its state, the deepest state's winning.
+*/
+const isNext = (thread, wire) =>
+  wire.edges.some((edge) => takes(thread.state).get(edge.event) === edge);
+
+const WIRE = 1.25;
+const WIRE_LIT = 2;
+const VIA = 1.8;
+const OWNER_DASH_LENGTH = 3;
+const OWNER_DASH = [OWNER_DASH_LENGTH, OWNER_DASH_LENGTH - HALF];
+const HOLLOW = 3;
+
+/**
+A path stroked: its width, colour and dash.
+*/
+const strokeOf = (context, path, { color, dash, width }) => {
+  Object.assign(context, { lineWidth: width, strokeStyle: color });
+  context.setLineDash(dash);
+  context.stroke(path);
+};
+
+/**
+A solid dot, the port and the junction of a trace.
+*/
+const via = (context, [across, down], color) => {
+  context.beginPath();
+  context.arc(across, down, VIA, 0, DOUBLE * Math.PI);
+  context.fillStyle = color;
+  context.fill();
+};
+
+/**
+A trace's end: the agent's move a solid arrowhead, the owner's a hollow one.
+*/
+const arrowhead = (context, wire, { color, ground }) => {
+  const { across, angle, down } = wire.tip;
+  context.save();
+  context.translate(across, down);
+  context.rotate(angle);
+  Object.assign(context, {
+    fillStyle: wire.by === 'agent' ? color : ground,
+    lineWidth: HAIRLINE,
+    strokeStyle: color,
+  });
+  context.setLineDash([]);
+  context.fill(wire.tip.head);
+  context.stroke(wire.tip.head);
+  context.restore();
+};
+
+/**
+A trace's colours and width: the accent and heavier while it is a move the thread can make.
+*/
+const inkOf = (thread, isActive) => ({
+  color: tone(isActive ? 'accent' : 'fg-muted').css,
+  dash: [],
+  ground: tone(isOn(thread) ? 'surface-raised' : 'surface').css,
+  width: isActive ? WIRE_LIT : WIRE,
 });
 
 /**
-The machine's boxes, the thread's state lit.
+One trace: the agent's move solid, the owner's dashed, either's a hollow double rail.
 */
-const fillMachine = (node, thread) => {
-  const parts = node
-    .select('.stack-machine')
-    .selectAll('div')
-    .data(MACHINE)
-    .join((added) => added.append('div').call(buildPart))
-    .attr('class', (part) => `stack-part is-${part.kind}`)
-    .attr('title', (part) => partTitle(thread, part))
-    .classed('is-on', (part) => isLit(thread, part))
-    .each((part, index, nodes) => {
-      const styles = Object.entries(partBox(part));
-      for (const [name, value] of styles) {
-        nodes[index].style.setProperty(name, value);
-      }
-    });
-  parts.select('.stack-label').text((part) => partText(thread, part));
-  parts.select('.stack-spin').classed('is-busy', (part) => isBusy(thread, part));
+const paintRail = (context, wire, ink) => {
+  const isEither = wire.by === 'either';
+  const dash = wire.by === 'owner' ? OWNER_DASH : ink.dash;
+  strokeOf(context, wire.path, { ...ink, dash, width: ink.width + (isEither ? HOLLOW : 0) });
+  if (isEither) {
+    strokeOf(context, wire.path, { ...ink, color: ink.ground });
+  }
 };
 
 /**
-The card's head over its machine; the scene stands it where its position puts it.
+A trace's ends: a port where it leaves a region's border, then a dot where it joins another trace or an arrowhead where it enters its target.
 */
-const fillCard = (node, thread) => {
-  node
-    .classed('is-orphan', hasLane(thread.anchor))
-    .classed('is-selected', isOn(thread))
-    .attr('aria-label', `${thread.name} on ${thread.anchor.selector}: ${stateOf(thread)}`);
-  node
-    .selectAll('.stack-row')
-    .data(thread.rows.filter((row) => row.text))
+const paintEnds = (context, wire, ink) => {
+  if (wire.port) {
+    via(context, wire.points[0], ink.color);
+  }
+  if (wire.isJoin) {
+    via(context, wire.points.at(-1), ink.color);
+    return;
+  }
+  arrowhead(context, wire, ink);
+};
+
+/**
+A trace painted whole.
+*/
+const paintWire = ({ context, thread }, wire) => {
+  const ink = inkOf(thread, isNext(thread, wire));
+  paintRail(context, wire, ink);
+  paintEnds(context, wire, ink);
+};
+
+const NODE = 2.6;
+const WIRE_OF = new Map(WIRES.map((wire) => [wire.key, wire]));
+const NODED = WIRES.filter((wire) => wire.node);
+
+/**
+Whether the event is one the thread can take along the trace: an edge of it the machine takes now.
+*/
+const isFed = (thread, wire, event) =>
+  wire.edges.some((edge) => edge.event === event && takes(thread.state).get(event) === edge);
+
+/**
+Whether the run of an input's wire reaches a trace it drives now, so it carries the thread's next move.
+*/
+const isFeedLit = (thread, feed) =>
+  feed.events.some((event) =>
+    feed.wires.some((wireKey) => isFed(thread, WIRE_OF.get(wireKey), event)),
+  );
+
+/**
+A run of an input's wire, the agent's solid and the owner's dashed, lit while it reaches a move the thread can make; a via where it forks.
+*/
+const paintFeed = ({ context, thread }, feed) => {
+  const ink = inkOf(thread, isFeedLit(thread, feed));
+  strokeOf(context, feed.path, { ...ink, dash: feed.isOwner ? OWNER_DASH : ink.dash });
+  for (const at of feed.vias) {
+    via(context, at, ink.color);
+  }
+};
+
+/**
+The junction on a trace where its input wires end: a ring, lit with the trace.
+*/
+const paintNode = ({ context, thread }, wire) => {
+  const ink = inkOf(thread, isNext(thread, wire));
+  context.beginPath();
+  context.arc(...wire.node, NODE, 0, DOUBLE * Math.PI);
+  context.fillStyle = ink.ground;
+  context.fill();
+  Object.assign(context, { lineWidth: WIRE, strokeStyle: ink.color });
+  context.setLineDash([]);
+  context.stroke();
+};
+
+/**
+A name written up the edge, centred on its point.
+*/
+const sideways = (context, [text, across, down], style) => {
+  context.save();
+  context.translate(across, down);
+  context.rotate(-Math.PI * HALF);
+  words(context, [text, 0, 0], style);
+  context.restore();
+};
+
+/**
+One edge connector of the board: a dashed block of fingers, the thread's way in or out, and its name along it.
+*/
+const paintConnector = ({ context, fonts }, connector) => {
+  const [across, down, width, height] = connector.box;
+  roundBox(context, [across + HALF, down + HALF, width - 1, height - 1], {
+    dash: OWNER_DASH,
+    radius: CHIP_RADIUS,
+    stroke: tone('border-strong').css,
+  });
+  context.fillStyle = tone('fg-muted').css;
+  for (const top of connector.fingers) {
+    context.fillRect(connector.left, top - FINGER_HEIGHT * HALF, FINGER_WIDTH, FINGER_HEIGHT);
+  }
+  sideways(context, [connector.name, ...connector.nameAt], {
+    align: 'center',
+    color: tone('fg-muted').css,
+    font: fonts.tiny,
+  });
+};
+
+/**
+One input pin: its tab on the header, the agent's solid and the owner's dashed, lit while the thread can take its event.
+*/
+const paintPin = ({ context, fonts, thread }, pin) => {
+  const isActive = takes(thread.state).has(pin.event);
+  roundBox(context, pin.tab, {
+    dash: pin.by === 'owner' ? OWNER_DASH : [],
+    fill: tone(isActive ? 'accent' : 'surface').css,
+    radius: PIN_RADIUS,
+    stroke: tone(isActive ? 'accent' : 'fg-muted').css,
+  });
+  words(context, [pin.label, pin.middle, pin.centre], {
+    align: 'center',
+    color: tone(isActive ? 'accent-fg' : 'fg-muted').css,
+    font: fonts.tiny,
+  });
+};
+
+/**
+A header's rail along the board's edge, the card's whole width, named at its start.
+*/
+const paintHeader = ({ context, fonts }, header) => {
+  strokeOf(context, header.path, {
+    color: tone('border-strong').css,
+    dash: header.by === 'owner' ? OWNER_DASH : [],
+    width: HAIRLINE,
+  });
+  words(context, [header.name, 0, header.nameDown], {
+    align: 'left',
+    color: tone('fg-muted').css,
+    font: fonts.tiny,
+  });
+};
+
+/**
+A pad's fill and label, the accent when the thread is in it; the status pad's words leave room for its spinner while it is busy.
+*/
+const paintChip = ({ context, fonts, thread }, part) => {
+  const isActive = isLit(thread, part);
+  const isWorking = isBusy(thread, part);
+  const rect = [part.across + HALF, part.down + HALF, part.width - 1, part.height - 1];
+  roundBox(context, rect, {
+    fill: tone(isActive ? 'accent' : 'surface').css,
+    radius: CHIP_RADIUS,
+    stroke: tone(isActive ? 'accent' : 'border').css,
+  });
+  const middle = part.across + (part.width + (isWorking ? SPIN_ROOM : 0)) * HALF;
+  words(context, [partText(thread, part), middle, part.down + part.line * HALF], {
+    align: 'center',
+    color: tone(isActive ? 'accent-fg' : 'fg-muted').css,
+    font: isActive ? fonts.bold : fonts.small,
+  });
+  if (isWorking) {
+    spinner(context, part, tone('accent-fg').css);
+  }
+};
+
+/**
+The card's box: the accent ring when selected, dashed and faint when its anchor is gone.
+*/
+const paintFrame = ({ context, thread }) => {
+  const isSelected = isOn(thread);
+  const isOrphan = hasLane(thread.anchor);
+  const line = isSelected ? RING : HAIRLINE;
+  const edge = isOrphan ? 'border-strong' : 'border';
+  context.globalAlpha = isOrphan ? ORPHAN_ALPHA : 1;
+  roundBox(context, [line * HALF, line * HALF, SHEET_WIDTH - line, SHEET_HEIGHT - line], {
+    dash: isOrphan ? ORPHAN_DASH : [],
+    fill: tone(isSelected ? 'surface-raised' : 'surface').css,
+    line,
+    radius: CARD_RADIUS,
+    stroke: tone(isSelected ? 'accent' : edge).css,
+  });
+};
+
+/**
+The head's one line: the name, then the anchor's selector after it.
+*/
+const paintHead = ({ context, fonts, thread }) => {
+  let across = SHEET_PAD;
+  for (const row of thread.rows) {
+    const isName = row.kind === 'name';
+    words(context, [row.text, across, row.top + LINE_HEIGHT * HALF], {
+      align: 'left',
+      color: tone(isName ? 'fg' : 'fg-muted').css,
+      font: isName ? fonts.name : fonts.mono,
+    });
+    across += context.measureText(row.text).width + GAP;
+  }
+};
+
+/**
+The board: the rails, the connectors and regions, the inputs' wires and the traces (the thread's next moves over the rest), the junctions, the pins and the pads over them.
+*/
+const paintBoard = (pen) => {
+  const next = WIRES.filter((wire) => isNext(pen.thread, wire));
+  const fed = FEEDS.filter((feed) => isFeedLit(pen.thread, feed));
+  const layers = [
+    [paintHeader, RAILS],
+    [paintConnector, board.connectors],
+    [paintRegion, REGION_LIST],
+    [paintFeed, FEEDS.filter((feed) => !fed.includes(feed))],
+    [paintWire, WIRES.filter((wire) => !next.includes(wire))],
+    [paintFeed, fed],
+    [paintWire, next],
+    [paintNode, NODED],
+    [paintPin, PINS],
+    [paintChip, PAD_LIST],
+  ];
+  pen.context.translate(SHEET_PAD + LEAD, SHEET_PAD + HEAD_HEIGHT + HEADER);
+  for (const [paint, items] of layers) {
+    for (const item of items) {
+      paint(pen, item);
+    }
+  }
+};
+
+/**
+A card painted whole: its box, the head and the board.
+*/
+const paintCard = (pen) => {
+  const { context } = pen;
+  context.setTransform(TEXEL, 0, 0, TEXEL, 0, 0);
+  context.clearRect(0, 0, SHEET_WIDTH, SHEET_HEIGHT);
+  paintFrame(pen);
+  paintHead(pen);
+  paintBoard(pen);
+};
+
+/**
+The faces' fonts, the page's own.
+*/
+const fontsOf = () => {
+  const style = globalThis.getComputedStyle(root);
+  const mono = style.getPropertyValue('--ui-font-mono');
+  const sans = style.getPropertyValue('--ui-font-sans');
+  return {
+    bold: `700 10px ${mono}`,
+    mono: `11px ${mono}`,
+    name: `600 12px ${sans}`,
+    small: `10px ${mono}`,
+    tiny: `8px ${mono}`,
+  };
+};
+
+/**
+The card's face repainted when what it shows has changed: the thread's state and words, the selection, the theme.
+*/
+const paintFace = (entry, thread) => {
+  const { face } = entry;
+  const next = [
+    thread.name,
+    thread.state,
+    thread.activity,
+    thread.anchor.selector,
+    isOn(thread),
+    hasLane(thread.anchor),
+    state.theme,
+  ].join('|');
+  if (next === face.look) {
+    return next;
+  }
+  const context = face.canvas.getContext('2d');
+  Object.assign(context, { textBaseline: 'middle' });
+  paintCard({ context, fonts: fontsOf(), thread });
+  face.map.needsUpdate = true;
+  return next;
+};
+
+// ─── the panels below the frame: the agent's controls and the tab's machine ──────────────────────
+const panels = d3.create('div').attr('class', 'stack-panels');
+const STATUS_WORDS = 4;
+// the agent's moves, each the machine event it needs; delete is the either-side event
+const AGENT_MOVES = [
+  { event: 'agent.read', type: 'read' },
+  { event: 'agent.status', type: 'status', words: true },
+  { event: 'agent.reply', type: 'reply', words: true },
+  { event: 'agent.resolve', type: 'resolve' },
+  { event: 'delete', type: 'delete' },
+];
+const agentNode = panels
+  .append('div')
+  .attr('aria-label', 'act as the agent')
+  .attr('class', 'chart-frame stack-agent')
+  .attr('role', 'group');
+agentNode.append('span').attr('class', 'stack-name').text('act as the agent');
+agentNode
+  .append('p')
+  .attr('class', 'docs-note')
+  .text("No agent is wired to this page: these send the agent's moves.");
+const agentOf = agentNode.append('span').attr('class', 'stack-anchor');
+const agentRow = agentNode.append('div').attr('class', 'stack-moves');
+
+/**
+Send the agent's move on the selected thread: linked to the page's hud server, to it as the agent's own request; local (the owner's choice, or no server on the page), to the page's hud as `hud:agent`, which applies it to the threads the layer holds.
+*/
+const sendAgent = async (type, field) => {
+  const text = field ? field.property('value').trim() : '';
+  const said = type === 'status' ? text.split(/\s+/u, STATUS_WORDS).join(' ') : text;
+  const id = state.selected;
+  if (tab.value.link === 'server') {
+    await fetch(`/__hud/${type}`, { body: JSON.stringify({ id, text: said }), method: 'POST' });
+  } else {
+    globalThis.document
+      .querySelector('hud-link')
+      ?.dispatchEvent(
+        new CustomEvent('hud:agent', { cancelable: true, detail: { id, text: said, type } }),
+      );
+  }
+  field?.property('value', '');
+};
+const agentMoves = AGENT_MOVES.map((move) => {
+  const cell = agentRow.append('div').attr('class', 'stack-move');
+  const field = move.words
+    ? cell
+        .append('input')
+        .attr('aria-label', `${move.type} text`)
+        .attr('class', 'stack-input')
+        .attr('placeholder', move.type)
+        .attr('type', 'text')
+    : undefined;
+  const button = cell
+    .append('button')
+    .attr('class', `sim-button ${move.event === 'delete' ? 'is-either' : 'is-agent'}`)
+    .attr('type', 'button')
+    .text(move.type);
+  button.on('click', () => sendAgent(move.type, field));
+  return { button, field, move };
+});
+
+/**
+The controls for the selected thread: each enabled while the thread machine takes its event from the thread's state, as the board's pins are lit.
+*/
+const fillAgent = () => {
+  const thread = live.threads.find(({ id }) => id === state.selected);
+  const taken = thread ? takes(thread.state) : new Map();
+  agentOf.text(thread ? thread.state : 'select a thread to act as the agent');
+  for (const { button, field, move } of agentMoves) {
+    const isBlank = move.type === 'reply' && field.property('value').trim() === '';
+    button.property('disabled', !taken.has(move.event) || isBlank);
+  }
+};
+for (const { field } of agentMoves) {
+  field?.on('input', fillAgent);
+}
+const tabNode = panels.append('div').attr('class', 'chart-frame stack-tab').attr('role', 'group');
+tabNode.append('span').attr('class', 'stack-name').text('layer');
+tabNode
+  .append('span')
+  .attr('class', 'stack-anchor')
+  .text(`this tab · ${globalThis.location.pathname}`);
+root.after(panels.node());
+
+/**
+Whether the state is the one its region is in.
+*/
+const isTabOn = (id) => {
+  const [region, leaf] = id.split('.', 2);
+  return tab.value[region] === leaf;
+};
+
+/**
+The tab's regions as labelled rows of chips, the current state of each lit.
+*/
+const fillTab = () => {
+  const rows = tabNode
+    .selectAll('.stack-region')
+    .data(layerData.parallel)
+    .join((added) => {
+      const row = added.append('div').attr('class', 'stack-region');
+      row.append('span').attr('class', 'stack-region-name');
+      return row;
+    });
+  rows.select('.stack-region-name').text((region) => layerNode(region).label);
+  rows
+    .selectAll('.stack-part')
+    .data((region) => statesOf(region))
     .join('span')
-    .attr('class', (row) => `stack-row stack-${row.kind}`)
-    .style('top', (row) => `${row.top}px`)
-    .text((row) => row.text);
-  fillMachine(node, thread);
+    .attr('class', 'stack-part is-chip')
+    .attr('title', (id) => layerNode(id).doc)
+    .classed('is-on', isTabOn)
+    .text((id) => layerNode(id).label);
+  tabNode.attr(
+    'aria-label',
+    `this tab: ${layerData.parallel.map((region) => `${region} ${tab.value[region]}`).join(', ')}`,
+  );
 };
 
 const FACES = new Map([
+  ['draft', ['bg', 'accent']],
   ['open', ['accent', 'accent-fg']],
   ['orphan', ['bg', 'accent']],
   ['resolved', ['surface', 'fg-muted']],
 ]);
 
 /**
-The coin's outline when it is not an open one: dashed for an orphan, a hairline for a resolved one.
+The coin's outline when it is not an open one: dashed for an orphan or a draft, a hairline for a resolved one.
 */
 const outline = (context, kind) => {
   if (kind === 'open') {
     return;
   }
-  context.strokeStyle = tone(kind === 'orphan' ? 'accent' : 'border-strong').css;
+  const isHairline = kind === 'resolved';
+  context.strokeStyle = tone(isHairline ? 'border-strong' : 'accent').css;
   context.lineWidth = FACE_RING;
-  context.setLineDash(kind === 'orphan' ? FACE_DASH : []);
+  context.setLineDash(isHairline ? [] : FACE_DASH);
   context.beginPath();
   context.arc(FACE_MID, FACE_MID, FACE_MID - FACE_RING, 0, DOUBLE * Math.PI);
   context.stroke();
@@ -806,13 +1521,12 @@ const drawFace = (context, kind, label) => {
   context.fillText(label, FACE_MID, FACE_MID);
 };
 
-const paintCoin = ({ coin, look }, thread) => {
-  const kind = kindOf(thread);
-  const next = `${kind}|${labelOf(thread)}|${state.theme}`;
+const paintAs = ({ coin, look }, kind, label) => {
+  const next = `${kind}|${label}|${state.theme}`;
   if (next === look) {
     return look;
   }
-  drawFace(coin.canvas.getContext('2d'), kind, labelOf(thread));
+  drawFace(coin.canvas.getContext('2d'), kind, label);
   coin.map.needsUpdate = true;
   coin.body.material.color.copy(tone(kind === 'open' ? 'accent' : 'border-strong').color);
   if (kind === 'open') {
@@ -821,18 +1535,27 @@ const paintCoin = ({ coin, look }, thread) => {
   return next;
 };
 
+const paintCoin = (entry, thread) => paintAs(entry, kindOf(thread), labelOf(thread));
+
 /**
-A box thread's dashed rectangle on the page plane.
+A box's dashed rectangle on the page plane, in the material given.
 */
-const fillBox = ({ box }, thread) => {
-  const { across, down, height, width } = boxOf(thread.anchor);
+const drawBox = (box, anchor, material) => {
+  const { across, down, height, width } = boxOf(anchor);
   const edge = box.getObjectByName('edge');
   box.getObjectByName('tint').scale.set(width, height, 1);
   edge.geometry.dispose();
   edge.geometry = outlineOf(width, height);
-  edge.material = isOn(thread) ? mats.boxSel : mats.boxLine;
+  edge.material = material;
   edge.computeLineDistances();
   box.position.set(...spot(across + width * HALF, down + height * HALF, BOX_RAISE));
+};
+
+/**
+A box thread's dashed rectangle on the page plane.
+*/
+const fillBox = ({ box }, thread) => {
+  drawBox(box, thread.anchor, isOn(thread) ? mats.boxSel : mats.boxLine);
   box.visible =
     Boolean(thread.anchor.width) && !hasLane(thread.anchor) && thread.state !== 'deleted';
 };
@@ -848,12 +1571,24 @@ const stemOf = (thread) => {
 };
 
 /**
+The card's face painted and its handle named: the keyboard and the screen reader get what the face shows.
+*/
+const fillFace = (entry, thread) => {
+  entry.face.look = paintFace(entry, thread);
+  entry.face.mesh.userData.name = thread.name;
+  entry.card.element.setAttribute(
+    'aria-label',
+    `${thread.name} on ${thread.anchor.selector}: ${stateOf(thread)}`,
+  );
+};
+
+/**
 A thread's content: the card's head and machine, the coin's face, the pin's name, the box.
 */
 const fill = (entry, thread) => {
   Object.assign(entry, { thread });
   const { across, down } = pinOf(thread.anchor);
-  fillCard(d3.select(entry.card.element), thread);
+  fillFace(entry, thread);
   entry.look = paintCoin(entry, thread);
   fillBox(entry, thread);
   entry.coin.group.userData.name = thread.name;
@@ -900,6 +1635,7 @@ const placeCard = (entry, thread) => {
   const down = blend(pin.down, page.height * HALF) - SHEET_HEIGHT * HALF * (1 - state.mix);
   entry.card.position.set(...spot(across, down, lift));
   entry.slab.position.set(...spot(across, down, lift - CARD_THICK * HALF));
+  entry.face.mesh.position.set(...spot(across, down, lift + FACE_RAISE));
 };
 
 /**
@@ -929,12 +1665,46 @@ const spotlight = () => {
   const entry = entries
     .values()
     .find(({ thread }) => thread && isOn(thread) && thread.state !== 'deleted');
-  halo.visible = Boolean(entry);
-  if (!entry) {
+  const anchor = state.draft ?? entry?.thread.anchor;
+  halo.visible = Boolean(anchor);
+  if (!anchor) {
     return;
   }
-  const { across, down } = pinOf(entry.thread.anchor);
+  const { across, down } = pinOf(anchor);
   halo.position.set(...spot(across, down, HALO_RAISE));
+};
+
+// the comment being composed: a hollow dashed coin, and its box, until it is sent or cancelled
+const pending = { box: makeBox(), coin: makeCoin(), look: '' };
+pending.box.visible = false;
+pending.coin.group.visible = false;
+space.add(pending.box, pending.coin.group);
+
+/**
+A coin lying on the page plane at the pin, turned against the world so its face stays upright.
+*/
+const standCoin = ({ group }, { across, down }) => {
+  const [east, north, up] = spot(across, down, PIN_RAISE);
+  group.position.set(east, north, up - COIN_THICK * HALF);
+  group.rotation.set(0, 0, MathUtils.degToRad(state.yaw));
+};
+
+/**
+The pending comment's coin (and box) on the page plane at hud's draft anchor; hidden with none.
+*/
+const placeDraft = () => {
+  const { box, coin } = pending;
+  const anchor = state.draft;
+  coin.group.visible = Boolean(anchor);
+  box.visible = Boolean(anchor?.width);
+  if (!anchor) {
+    return;
+  }
+  pending.look = paintAs(pending, 'draft', '');
+  standCoin(coin, pinOf(anchor));
+  if (anchor.width) {
+    drawBox(box, anchor, mats.boxSel);
+  }
 };
 
 /**
@@ -944,13 +1714,21 @@ const placeAll = () => {
   for (const entry of entries.values()) {
     placeCoin(entry, entry.thread);
     placeCard(entry, entry.thread);
-    for (const part of [entry.card, entry.coin.group, entry.pin, entry.slab, entry.stem]) {
+    for (const part of [
+      entry.card,
+      entry.coin.group,
+      entry.face.mesh,
+      entry.pin,
+      entry.slab,
+      entry.stem,
+    ]) {
       part.visible = entry.thread.state !== 'deleted';
     }
   }
   for (const name of STEMS) {
     mats[name].opacity = 1 - state.mix;
   }
+  placeDraft();
   spotlight();
   fitShadow();
 };
@@ -962,6 +1740,7 @@ const shape = () => {
   for (const mesh of [sheet, shade]) {
     mesh.scale.set(page.width, page.height, 1);
   }
+  base.scale.set(page.width, page.height, CARD_THICK);
   rim.geometry.dispose();
   rim.geometry = outlineOf(page.width, page.height);
   rim.computeLineDistances();
@@ -989,7 +1768,12 @@ const sync = () => {
 // ─── the figure's frame ──────────────────────────────────────────────────────────────────────────
 const { frame } = mount(root, {
   head: HEAD,
-  legend: [{ label: 'a point' }, { dash: '4 3', label: 'a box' }],
+  legend: [
+    { label: 'a point' },
+    { dash: '4 3', label: 'a box' },
+    { label: 'agent move' },
+    { dash: '3 2.5', label: 'your move' },
+  ],
   rows: tableRows(),
 });
 const source = frame.append('p').attr('class', 'stack-source');
@@ -1062,7 +1846,7 @@ The camera stands this many page extents off, and a unit of the plane is `zoom` 
 */
 const aim = () => {
   const distance = TUNING.camera * Math.max(page.height, page.width);
-  const { height, left, pitch, top, width, yaw, zoom } = state;
+  const { height, left, panX, panY, pitch, top, width, yaw, zoom } = state;
   camera.fov = MathUtils.radToDeg(DOUBLE * Math.atan((height * HALF) / (zoom * distance)));
   Object.assign(camera, {
     aspect: width / height || 1,
@@ -1071,7 +1855,7 @@ const aim = () => {
   });
   camera.position.set(0, 0, distance);
   camera.updateProjectionMatrix();
-  pivot.position.set(left / zoom, -top / zoom, 0);
+  pivot.position.set((left + panX) / zoom, -(top + panY) / zoom, 0);
   space.rotation.set(-MathUtils.degToRad(pitch), 0, -MathUtils.degToRad(yaw));
   resize();
   stage.updateMatrixWorld(true);
@@ -1096,41 +1880,130 @@ const restage = () => {
 
 // ─── fitting the scene to its content ────────────────────────────────────────────────────────────
 /**
-The screen box of the page alone, about the scene's centre: the camera centres the page, the threads float where they fall.
+Plane points on the screen, about the scene's centre.
 */
-const hullOf = () => {
-  const points = rectangle(page.width, page.height).map((corner) => {
+const onScreen = (corners) =>
+  corners.map((corner) => {
     const [across, down] = corner.applyMatrix4(space.matrixWorld).project(camera).toArray();
     return [across * state.width * HALF, -down * state.height * HALF];
   });
-  const [west, east] = d3.extent(points, ([across]) => across);
-  const [north, south] = d3.extent(points, ([, down]) => down);
-  return { east, north, south, west };
+
+/**
+The corners of every card as the model stands it: over its pin on the page, gathered over the page's centre in the stack.
+*/
+const cardCorners = () =>
+  state.threads.flatMap((thread) => {
+    const pin = pinOf(thread.anchor);
+    const across = blend(pin.across, page.width * HALF);
+    const down = blend(pin.down, page.height * HALF) - SHEET_HEIGHT * HALF * (1 - state.mix);
+    const lift = liftOf(thread);
+    return [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ].map(
+      ([west, north]) =>
+        new Vector3(
+          ...spot(across + west * SHEET_WIDTH * HALF, down + north * SHEET_HEIGHT * HALF, lift),
+        ),
+    );
+  });
+
+// the strip of the page, from its top edge, the on-page fit keeps in view
+const PAGE_STRIP = 80;
+
+/**
+The screen box of the page about the scene's centre, widened and raised to take in the cards when asked; `reach` is the cards' lowest edge. In the stack the box is the cards' alone, the page showing round them as far as it reaches.
+*/
+const hullOf = (withCards) => {
+  const plane = onScreen(rectangle(page.width, page.height));
+  const cards = withCards ? onScreen(cardCorners()) : [];
+  const [west, east] = d3.extent([...plane, ...cards], ([across]) => across);
+  const [north, south] = d3.extent(plane, ([, down]) => down);
+  const [top, reach] = d3.extent(cards, ([, down]) => down);
+  const isStack = withCards && state.mix > HALF;
+  return {
+    east,
+    north: isStack ? top : Math.min(north, top ?? north),
+    // on the page, the frame also keeps a strip of the page under its top edge, so a tall tower of cards never pushes the page out of view
+    reach: isStack ? reach : Math.max(reach ?? north, north + PAGE_STRIP),
+    south: isStack ? reach : south,
+    west,
+  };
 };
+
+// no fit zooms out past this: smaller, the cards cannot be read
+const ZOOM_LEGIBLE = 0.5;
+
+/**
+The offset that stands the content's top edge at the frame's top margin; when the content is taller than the frame, its bottom edge at the bottom margin instead, so the tallest cards clip at the top and the page stays in view. Edges are in screen px at `zoom` (`north` and `reach` at zoom 1 when `zoom` is not 1).
+*/
+const edgeTop = ({ height, north, reach, zoom }) =>
+  zoom * (reach - north) > height - 2 * FIT_PAD
+    ? height / 2 - FIT_PAD - zoom * reach
+    : FIT_PAD - height / 2 - zoom * north;
 
 /**
 The zoom, offsets and height that fill the frame with the scene as `goal` (mix, pitch, yaw) draws it. The camera moves with the zoom, so the hull is its size at zoom 1 times the zoom.
 */
-const fitTo = (goal) => {
-  const before = { ...state };
-  Object.assign(state, goal, { left: 0, top: 0, zoom: 1 });
-  aim();
-  const { east, north, south, west } = hullOf();
-  Object.assign(state, before);
-  aim();
-  // the page's top edge stays in view; a page taller than the frame runs off its bottom
-  const zoom = clamp(
-    Math.min(TUNING.zoom, (state.width - 2 * FIT_PAD) / (east - west)),
-    TUNING.zoomMin,
-    TUNING.zoomMax,
-  );
+const planOf = ({ east, north, reach, south, west }) => {
+  // the page's top edge stays in view; a page taller than the frame runs off its bottom, but its cards do not, down to the zoom that keeps them legible
+  const tall = Math.max((heightMax() - 2 * FIT_PAD) / Math.max(reach - north, 1), ZOOM_LEGIBLE);
+  const wide = (state.width - 2 * FIT_PAD) / (east - west);
+  const zoom = clamp(Math.min(TUNING.zoom, wide, tall), TUNING.zoomMin, TUNING.zoomMax);
   const height = Math.min(heightMax(), zoom * (south - north) + 2 * FIT_PAD);
   return {
     height,
     left: (-zoom * (west + east)) / 2,
-    top: FIT_PAD - height / 2 - zoom * north,
+    top: edgeTop({ height, north, reach, zoom }),
     zoom,
   };
+};
+
+/**
+The plan stood in the scene and measured again: an offset moves the world under a perspective camera, so points nearer or farther shift by other amounts, and the edges are set back where the plan wanted them.
+*/
+const nudge = (plan, withCards) => {
+  Object.assign(state, plan);
+  aim();
+  const { east, north, reach, west } = hullOf(withCards);
+  const wanted = edgeTop({ height: plan.height, north, reach, zoom: 1 });
+  return { ...plan, left: plan.left - (west + east) / 2, top: plan.top + wanted };
+};
+
+/**
+The fit for `goal` as it stands, the scene left as it was.
+*/
+const fitOnce = (goal, withCards) => {
+  const before = { ...state };
+  Object.assign(state, goal, { left: 0, panX: 0, panY: 0, top: 0, zoom: 1 });
+  aim();
+  const first = nudge(planOf(hullOf(withCards)), withCards);
+  const plan = nudge(first, withCards);
+  Object.assign(state, before);
+  aim();
+  return { ...plan, pitch: goal.pitch };
+};
+
+// each step leans the page back further, to see more of it under the cards; zooms this close are one
+const TILT_STEP = 8;
+// ...but never past this, where the cards turn unreadable
+const TILT_CAP = 50;
+const EPSILON = 1e-6;
+
+/**
+The fit for `goal`; with threads, the lowest tilt that gives the best zoom with every card in view.
+*/
+const fitTo = (goal) => {
+  if (state.threads.length === 0) {
+    return fitOnce(goal, false);
+  }
+  const tries = d3
+    .range(TUNING.pitch, TILT_CAP + 1, TILT_STEP)
+    .map((pitch) => fitOnce({ ...goal, pitch }, true));
+  const best = d3.max(tries, ({ zoom }) => zoom);
+  return tries.find(({ zoom }) => zoom >= best - EPSILON);
 };
 
 /**
@@ -1163,7 +2036,7 @@ const tween = (goal) => {
 The whole document painted by the page's hud (`hud:paint`), or '' with no hud to answer or a failed paint. The figure hides itself for the dispatch, which clones the page before it returns, so the picture holds no picture of itself.
 */
 const paintPage = () => {
-  const host = globalThis.document.querySelector('hud');
+  const host = globalThis.document.querySelector('hud-link');
   if (!host) {
     return Promise.resolve('');
   }
@@ -1234,10 +2107,20 @@ const drawTools = () => {
 };
 
 const refresh = () => {
+  fillAgent();
   drawTools();
   refill(root, HEAD, tableRows());
   sync();
   restage();
+};
+
+/**
+The view's default camera: the lowest tilt that shows every card of the current view, unpanned.
+*/
+const reframe = () => {
+  state.touched = false;
+  const goal = { mix: Number(state.view === 'stack'), pitch: TUNING.pitch, yaw: TUNING.yaw };
+  tween({ ...goal, panX: 0, panY: 0, ...fitTo(goal) });
 };
 
 const toolbar = () => {
@@ -1252,8 +2135,7 @@ const toolbar = () => {
     .text((view) => (view === 'page' ? 'on the page' : 'stack'))
     .on('click', (_event, view) => {
       state.view = view;
-      const mix = Number(view === 'stack');
-      tween({ mix, ...fitTo({ mix, pitch: state.pitch, yaw: state.yaw }) });
+      reframe();
       drawTools();
     });
   tools
@@ -1261,11 +2143,7 @@ const toolbar = () => {
     .attr('class', 'sim-button')
     .attr('type', 'button')
     .text('reset view')
-    .on('click', () => {
-      state.touched = false;
-      const goal = { mix: state.mix, pitch: TUNING.pitch, yaw: TUNING.yaw };
-      tween({ ...goal, ...fitTo(goal) });
-    });
+    .on('click', reframe);
 };
 
 // ─── what is under the pointer: the cards by element, the coins and the page by ray ──────────────
@@ -1280,17 +2158,20 @@ const aimAt = (point) => {
 };
 
 /**
-The thread whose coin is under the point, when one is.
+The nearest coin or card face under the point, with the thread it belongs to and the ray's hit.
 */
-const coinAt = (point) => {
+const targetAt = (point) => {
   aimAt(point);
-  const groups = entries
+  const objects = entries
     .values()
-    .filter(({ coin }) => coin.group.visible)
-    .map(({ coin }) => coin.group)
+    .flatMap(({ coin, face }) => [coin.group, face.mesh])
+    .filter(({ visible }) => visible)
     .toArray();
-  const [hit] = raycaster.intersectObjects(groups, true);
-  return hit && entries.get(hit.object.parent.userData.name).thread;
+  const [hit] = raycaster.intersectObjects(objects, true);
+  const owner = hit?.object.userData.name ? hit.object : hit?.object.parent;
+  return (
+    hit && { hit, isCard: owner === hit.object, thread: entries.get(owner.userData.name).thread }
+  );
 };
 
 /**
@@ -1311,26 +2192,27 @@ const pageAt = (point) => {
 };
 
 /**
-The card (and its chip) under the point, as a hit.
+What a ray hit on a card face: the chip it lands in, else the card.
 */
-const cardAt = (point) => {
-  const stack = globalThis.document.elementsFromPoint(point.x, point.y);
-  const card = stack.find((node) => node.matches('.stack-card'));
-  const chip = stack.find((node) => node.matches('.stack-part.is-chip'));
-  const thread = card && owners.get(card);
-  return (
-    thread && { id: thread.id, name: thread.name, part: chip ? `chip ${chip.textContent}` : 'card' }
+const partAt = ({ uv }) => {
+  const across = uv.x * SHEET_WIDTH - SHEET_PAD - LEAD;
+  const down = (1 - uv.y) * SHEET_HEIGHT - SHEET_PAD - HEAD_HEIGHT - HEADER;
+  const chip = PAD_LIST.find(
+    (part) =>
+      across >= part.across &&
+      across <= part.across + part.width &&
+      down >= part.down &&
+      down <= part.down + part.height,
   );
+  return chip ? `chip ${chip.label}` : 'card';
 };
 
 const hitAt = (point) => {
-  const card = cardAt(point);
-  const coin = coinAt(point);
-  return (
-    card ??
-    (coin && { id: coin.id, name: coin.name, part: 'coin' }) ??
-    pageAt(point) ?? { part: 'figure' }
-  );
+  const target = targetAt(point);
+  const { id, name } = target?.thread ?? {};
+  return target
+    ? { id, name, part: target.isCard ? partAt(target.hit) : 'coin' }
+    : (pageAt(point) ?? { part: 'figure' });
 };
 
 /**
@@ -1338,12 +2220,17 @@ What hud attaches to a comment made over the figure: the canvas cannot be read a
 */
 const contextOf = (point) => ({
   camera: {
+    pan: Object.fromEntries([
+      ['x', Math.round(state.panX)],
+      ['y', Math.round(state.panY)],
+    ]),
     tilt: Math.round(state.pitch),
     turn: Math.round(state.yaw),
     zoom: Number(state.zoom.toFixed(ZOOM_PLACES)),
   },
   figure: FIGURE,
   hit: hitAt(point),
+  tab: tab.value,
   threads: state.threads.length,
   view: state.view,
 });
@@ -1372,15 +2259,38 @@ const zoomBy = (factor) => {
 
 const gap = (from, to) => Math.hypot(from.left - to.left, from.top - to.top);
 
+const pan = (across, down) => {
+  state.touched = true;
+  state.panX += across;
+  state.panY += down;
+};
+
 /**
-One pointer turns the page once it has gone past the slop, and two pinch it.
+One pointer turns the page once it has gone past the slop, or pans it with shift or the right or middle button; two pinch and pan it.
 */
-const orbit = (before, after) => {
+const orbit = (before, after, isPan) => {
   drag.travel += Math.abs(after.left - before.left) + Math.abs(after.top - before.top);
   drag.moved ||= drag.travel > SLOP;
-  if (drag.moved) {
+  if (!drag.moved) {
+    return;
+  }
+  if (isPan) {
+    pan(after.left - before.left, after.top - before.top);
+  } else {
     spin((before.left - after.left) * ORBIT_RATE, (after.top - before.top) * ORBIT_RATE);
   }
+};
+
+/**
+Two pointers pinch and pan (the midpoint moves half of this one's step); one orbits, or pans with shift or the right or middle button down.
+*/
+const steer = (event, [before, after], other) => {
+  if (!other) {
+    orbit(before, after, event.shiftKey || event.buttons > 1);
+    return;
+  }
+  zoomBy(gap(after, other) / (gap(before, other) || 1));
+  pan((after.left - before.left) * HALF, (after.top - before.top) * HALF);
 };
 
 const onMove = (event) => {
@@ -1391,11 +2301,7 @@ const onMove = (event) => {
   const after = { left: event.clientX, top: event.clientY };
   const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
   pointers.set(event.pointerId, after);
-  if (other) {
-    zoomBy(gap(after, other) / (gap(before, other) || 1));
-  } else {
-    orbit(before, after);
-  }
+  steer(event, [before, after], other);
   restage();
 };
 
@@ -1415,7 +2321,7 @@ Ask the page's hud to show a thread in its own panel; it answers with `hud:selec
 */
 const show = (thread) => {
   globalThis.document
-    .querySelector('hud')
+    .querySelector('hud-link')
     ?.dispatchEvent(new CustomEvent('hud:show', { detail: { id: thread.id } }));
 };
 
@@ -1425,7 +2331,7 @@ The thread a click lands on: a card or a pin's button by element, a coin by ray.
 const threadAt = (event) =>
   owners.get(event.target.closest('.stack-card, .stack-pin')) ??
   (event.target === gl.domElement || event.target === scene.node()
-    ? coinAt(pair(event.clientX, event.clientY))
+    ? targetAt(pair(event.clientX, event.clientY))?.thread
     : undefined);
 
 scene
@@ -1447,6 +2353,9 @@ scene
   .on('click', (event) => {
     const thread = threadAt(event);
     return thread && show(thread);
+  })
+  .on('contextmenu', (event) => {
+    event.preventDefault();
   })
   .on('wheel', (event) => {
     event.preventDefault();
@@ -1474,7 +2383,7 @@ d3.select(globalThis)
 
 // ─── the live threads ────────────────────────────────────────────────────────────────────────────
 /**
-A server thread as the figure draws it, its card laid out.
+A hud thread as the figure draws it, its card laid out.
 */
 const model = (thread, index) => {
   const built = {
@@ -1492,7 +2401,7 @@ const model = (thread, index) => {
 };
 
 /**
-The figure's threads for the server's, each whose anchor is gone given its place in the lane.
+The figure's threads for hud's, each whose anchor is gone given its place in the lane.
 */
 const modelsOf = (shown) => {
   const gone = shown.filter((thread) => !ensure(thread.selector));
@@ -1506,7 +2415,7 @@ const modelsOf = (shown) => {
 };
 
 /**
-Draw the server's threads for this page, as hud's filter shows them.
+Draw hud's threads for this page, as hud's filter shows them.
 */
 const applyFrame = (incoming) => {
   state.threads = modelsOf(
@@ -1520,25 +2429,46 @@ const applyFrame = (incoming) => {
   refresh();
 };
 
-const connect = () => {
-  const scheme = globalThis.location.protocol === 'https:' ? 'wss' : 'ws';
-  const socket = new WebSocket(`${scheme}://${globalThis.location.host}/__hud/ws`);
-  socket.addEventListener('message', ({ data: text }) => {
-    const received = JSON.parse(text);
-    if (Array.isArray(received)) {
-      applyFrame(received);
-    }
-  });
-  socket.addEventListener('close', () => {
-    setTimeout(connect, RETRY);
-  });
-};
-
 // ─── start ───────────────────────────────────────────────────────────────────────────────────────
 toolbar();
-globalThis.document.addEventListener('hud:select', ({ detail }) => {
-  state.selected = detail.id;
+fillTab();
+fillAgent();
+/**
+Select a thread: the cards ease from where they stand to their bands, the selected one up to the top.
+*/
+const choose = (id) => {
+  const isNew = id !== state.selected;
+  if (isNew) {
+    rise.from = new Map(state.threads.map((thread) => [thread.id, liftOf(thread)]));
+    rise.time = 0;
+  }
+  state.selected = id;
   refresh();
+  scene
+    .transition('rise')
+    .duration(isNew && !MOTION.matches ? DURATION : 0)
+    .tween('rise', () => (time) => {
+      rise.time = isNew ? time : 1;
+      restage();
+    });
+};
+globalThis.document.addEventListener('hud:select', ({ detail }) => {
+  choose(detail.id);
+});
+// the tab's own machine: hud says its value on mount and after every transition
+globalThis.document.addEventListener('hud:state', ({ detail }) => {
+  tab.value = detail.value;
+  fillTab();
+  // the figure draws the threads hud's panel shows: its resolved filter, followed live
+  if (detail.value.resolved !== filter.resolved) {
+    filter.resolved = detail.value.resolved;
+    applyFrame(live.threads);
+  }
+  if (JSON.stringify(detail.draft) === JSON.stringify(state.draft)) {
+    return;
+  }
+  state.draft = detail.draft;
+  restage();
 });
 
 /**
@@ -1578,14 +2508,8 @@ const settle = () => {
 const growth = new globalThis.ResizeObserver(settle);
 growth.observe(globalThis.document.body);
 settle();
-if (isLive) {
-  applyFrame(live.threads);
-  connect();
-  globalThis.document.addEventListener('hud:view', ({ detail }) => {
-    filter.resolved = detail.resolved;
-    applyFrame(live.threads);
-  });
-}
+live.draw = applyFrame;
+applyFrame(live.threads);
 const watcher = new globalThis.ResizeObserver(() => {
   const { clientWidth } = scene.node();
   if (clientWidth === state.width) {

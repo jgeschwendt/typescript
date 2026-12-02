@@ -3,4 +3,5 @@
 
 dist
 node_modules
+docs/build
 packages/verax/docs/build

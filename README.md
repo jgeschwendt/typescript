@@ -3,7 +3,7 @@
 |                                                |                              |                                                                 |
 | ---------------------------------------------- | ---------------------------- | --------------------------------------------------------------- |
 | [`@jlg/dandori`](packages/dandori/README.md)   | `dandori.config.ts`          | private                                                         |
-| [`@jlg/hud`](packages/hud/README.md)           | `<hud></hud>`                | private                                                         |
+| [`@jlg/hud`](packages/hud/README.md)           | `<hud-link></hud-link>`      | private                                                         |
 | [`@jlg/oxfmt`](packages/oxfmt/README.md)       | `oxfmt.config.ts`            |                                                                 |
 | [`@jlg/oxlint`](packages/oxlint/README.md)     | `oxlint.config.ts`           | [rules table](https://jgeschwendt.github.io/typescript/oxlint/) |
 | [`@jlg/tsconfig`](packages/tsconfig/README.md) | `tsconfig.json`              |                                                                 |

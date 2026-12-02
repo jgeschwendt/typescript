@@ -4,29 +4,27 @@ import { type ThreadEvent, draft, layer, socket, thread } from './machines.js';
 
 type Figure = {
   edges: { event: string; from: string; to: string }[];
-  initial: string;
+  initial?: string;
   nodes: { id: string; initial?: string }[];
+  parallel?: string[];
 };
 
-const EMPTY: Figure = { edges: [], initial: '', nodes: [] };
+const EMPTY: Figure = { edges: [], nodes: [] };
 const isFigure = (value: unknown): value is Figure =>
-  typeof value === 'object' &&
-  value !== null &&
-  'edges' in value &&
-  'initial' in value &&
-  'nodes' in value;
-const raw: unknown = await Bun.file(`${import.meta.dir}/../../../docs/data/hud-thread.json`).json();
-// the find narrows the file's JSON; a mismatch leaves EMPTY, which the test then fails on
-const figure = [raw].find((value) => isFigure(value)) ?? EMPTY;
+  typeof value === 'object' && value !== null && 'edges' in value && 'nodes' in value;
+const drawn = async (name: string): Promise<Figure> => {
+  const raw: unknown = await Bun.file(`${import.meta.dir}/../../../docs/data/${name}.json`).json();
+  // the find narrows the file's JSON; a mismatch leaves EMPTY, which the test then fails on
+  return [raw].find((value) => isFigure(value)) ?? EMPTY;
+};
 
-const local = ({ id }: AnyStateNode): string => id.replace(/^thread\.?/u, '');
+const local = ({ id }: AnyStateNode): string => id.replace(/^(?:layer|thread)\.?/u, '');
 const first = ({ initial }: AnyStateNode): string =>
   initial.target.map((to) => local(to)).join(',');
 const below = (node: AnyStateNode): AnyStateNode[] =>
   Object.values(node.states).flatMap((child) => [child, below(child)].flat());
 const sorted = (items: string[]): string[] =>
   items.toSorted((left, right) => left.localeCompare(right));
-const states = below(thread.root);
 /**
 A dotted state id as the snapshot value it names: `open.waiting.queued` is `{ open: { waiting: 'queued' } }`.
 */
@@ -35,36 +33,48 @@ const nest = (path: string): StateValue => {
   return rest.length === 0 ? head : { [head]: nest(rest.join('.')) };
 };
 
-test('the docs figure draws every state and transition of the thread machine', () => {
-  expect(sorted(figure.nodes.map(({ id }) => id))).toEqual(
-    sorted(states.map((state) => local(state))),
-  );
-  expect(sorted(figure.edges.map(({ event, from, to }) => `${from} ${event} ${to}`))).toEqual(
-    sorted(
-      states.flatMap((node) =>
-        Object.entries(node.on).flatMap(([event, transitions]) =>
-          transitions.flatMap(({ target = [] }) =>
-            target.map((to) => `${local(node)} ${event} ${local(to)}`),
+test.each([
+  ['layer', layer],
+  ['thread', thread],
+] as const)(
+  'the docs figure draws every state and transition of the %s machine',
+  async (name, machine) => {
+    const figure = await drawn(`hud-${name}`);
+    const { root } = machine;
+    const states = below(root);
+    expect(sorted(figure.parallel ?? [])).toEqual(
+      sorted(root.type === 'parallel' ? Object.keys(root.states) : []),
+    );
+    expect(sorted(figure.nodes.map(({ id }) => id))).toEqual(
+      sorted(states.map((state) => local(state))),
+    );
+    expect(sorted(figure.edges.map(({ event, from, to }) => `${from} ${event} ${to}`))).toEqual(
+      sorted(
+        states.flatMap((node) =>
+          Object.entries(node.on).flatMap(([event, transitions]) =>
+            transitions.flatMap(({ target = [] }) =>
+              target.map((to) => `${local(node)} ${event} ${local(to)}`),
+            ),
           ),
         ),
       ),
-    ),
-  );
-  expect(figure.initial).toBe(first(thread.root));
-  expect(
-    sorted(
-      figure.nodes
-        .filter((node) => node.initial !== undefined)
-        .map(({ id, initial = '' }) => `${id} ${initial}`),
-    ),
-  ).toEqual(
-    sorted(
-      states
-        .filter((node) => node.initial.target.length > 0)
-        .map((node) => `${local(node)} ${first(node)}`),
-    ),
-  );
-});
+    );
+    expect(figure.initial ?? '').toBe(first(root));
+    expect(
+      sorted(
+        figure.nodes
+          .filter((node) => node.initial !== undefined)
+          .map(({ id, initial = '' }) => `${id} ${initial}`),
+      ),
+    ).toEqual(
+      sorted(
+        states
+          .filter((node) => node.initial.target.length > 0)
+          .map((node) => `${local(node)} ${first(node)}`),
+      ),
+    );
+  },
+);
 
 const pinned = { page: '/docs/hud.html', selector: 'h1', x: 50, y: 50 };
 /**
@@ -105,7 +115,7 @@ test('a queued comment leaves the agent one move: reading it', () => {
   expect(played('user.resolve').value).toBe('resolved');
 });
 
-test("the agent's status is trimmed, blank means on it, the latest wins, and any exit clears it", () => {
+test("the agent's status is trimmed, blank means on it, the latest wins, the owner speaking keeps it, and any exit clears it", () => {
   const actor = createActor(thread, { input: pinned }).start();
   actor.send({ type: 'agent.read' });
   actor.send({ text: '', type: 'agent.status' });
@@ -122,8 +132,11 @@ test("the agent's status is trimmed, blank means on it, the latest wins, and any
   expect(actor.getSnapshot().context.activity).toBeUndefined();
   actor.send({ text: 'again', type: 'agent.status' });
   actor.send({ type: 'user.reply' });
-  expect(actor.getSnapshot().context.activity).toBeUndefined();
-  actor.send({ type: 'agent.read' });
+  actor.send({ type: 'user.edit' });
+  expect(actor.getSnapshot()).toMatchObject({
+    context: { activity: 'again' },
+    value: nest('open.status'),
+  });
   actor.send({ text: 'last', type: 'agent.status' });
   actor.send({ type: 'agent.resolve' });
   expect(actor.getSnapshot().context.activity).toBeUndefined();
@@ -289,6 +302,62 @@ test("a message's actions menu opens alone, moves between messages and shuts on 
   toggle(0);
   actor.send({ id: 'one', type: 'select' });
   expect(state()).toMatchObject({ actions: 'closed' });
+});
+
+test('the panel pops out and docks; a thread chosen or dropped there keeps it out; a reload docks it', () => {
+  const actor = createActor(layer).start();
+  const panel = (): StateValue => (actor.getSnapshot().value as { panel: StateValue }).panel;
+  actor.send({ type: 'pop' });
+  expect(panel()).toBe('closed');
+  actor.send({ id: 'one', type: 'select' });
+  actor.send({ type: 'pop' });
+  actor.send({ id: 'two', type: 'select' });
+  expect([panel(), actor.getSnapshot().context.selected]).toEqual(['pip', 'two']);
+  actor.send({ type: 'deselect' });
+  expect([panel(), actor.getSnapshot().context.selected]).toEqual(['pip', undefined]);
+  actor.send({ type: 'dock' });
+  expect(panel()).toBe('open');
+  actor.send({ type: 'pop' });
+  const after = createActor(layer, { snapshot: actor.getPersistedSnapshot() }).start();
+  after.send({ type: 'restore' });
+  expect(after.getSnapshot().value).toMatchObject({ panel: 'parked' });
+  // parked: a restore keeps it, a chosen or dropped thread keeps it, a pop floats it, a dock or close leaves it
+  after.send({ type: 'restore' });
+  after.send({ id: 'three', type: 'select' });
+  expect(after.getSnapshot().value).toMatchObject({ panel: 'parked' });
+  expect(after.getSnapshot().context.selected).toBe('three');
+  after.send({ type: 'deselect' });
+  expect(after.getSnapshot().context.selected).toBeUndefined();
+  after.send({ type: 'pop' });
+  expect(after.getSnapshot().value).toMatchObject({ panel: 'pip' });
+  after.send({ type: 'restore' });
+  after.send({ type: 'dock' });
+  expect(after.getSnapshot().value).toMatchObject({ panel: 'open' });
+  after.send({ type: 'pop' });
+  after.send({ type: 'restore' });
+  after.send({ type: 'close' });
+  expect(after.getSnapshot().value).toMatchObject({ panel: 'closed' });
+  actor.send({ type: 'close' });
+  expect(panel()).toBe('closed');
+});
+
+test('the link is static until a server is named; the toggle swaps server and local; a served page keeps a local choice, an unserved one is static again', () => {
+  const actor = createActor(layer).start();
+  const link = (): StateValue => (actor.getSnapshot().value as { link: StateValue }).link;
+  actor.send({ type: 'link.toggle' });
+  expect(link()).toBe('static');
+  actor.send({ type: 'link.server' });
+  actor.send({ type: 'link.toggle' });
+  expect(link()).toBe('local');
+  const served = createActor(layer, { snapshot: actor.getPersistedSnapshot() }).start();
+  served.send({ type: 'link.server' });
+  expect(served.getSnapshot().value).toMatchObject({ link: 'local' });
+  served.send({ type: 'link.toggle' });
+  expect(served.getSnapshot().value).toMatchObject({ link: 'server' });
+  served.send({ type: 'link.static' });
+  expect(served.getSnapshot().value).toMatchObject({ link: 'static' });
+  actor.send({ type: 'link.static' });
+  expect(link()).toBe('static');
 });
 
 test('the socket backs off a second before reconnecting', () => {

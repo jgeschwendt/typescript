@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "noEmit": false, "outDir": "dist", "rootDir": "src", "types": [] },
-  "exclude": ["src/*.test.ts", "src/client.ts", "src/serve.ts"],
+  "exclude": ["src/*.test.ts", "src/client.ts", "src/link.ts", "src/moves.ts", "src/serve.ts"],
   "include": ["src"]
 }
