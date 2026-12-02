@@ -58,7 +58,7 @@ test('relays the upstream: html injected, other types untouched, redirects and 4
   ]);
   expect(slashes.status).toBe(404);
   expect(await page.text()).toBe(
-    '<html><body><p>docs</p><hud></hud><script type="module" src="/__hud/client.js"></script></body></html>',
+    '<html><body><p>docs</p><hud-link server></hud-link><script type="module" src="/__hud/client.js"></script></body></html>',
   );
   expect([
     page.status,

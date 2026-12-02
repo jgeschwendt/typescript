@@ -17,6 +17,7 @@
       }
     </script>
     <script type="module" src="charts/stack.js"></script>
+    <script type="module" src="build/hud.js" data-hud></script>
   </head>
   <body data-page="docs">
     <svg xmlns="http://www.w3.org/2000/svg" style="display: none" aria-hidden="true">
@@ -59,28 +60,29 @@
 
     <main class="docs-shell" data-container>
       <header class="stack">
-        <p class="eyebrow">jgeschwendt/typescript · @jlg/hud</p>
-        <p class="lead docs-lead">
-          A comment layer for any page: pin a thread to an element, and an agent answers it.
-        </p>
-        <div class="row">
-          <button class="btn btn-primary" type="button" id="try-hud">comment on this</button>
-          <p class="docs-note">
-            or press <kbd>c</kbd> and click anything on the page; drag to box an area.
-          </p>
-        </div>
+        <h1 class="h1">h.u.d.</h1>
+        <p class="lead docs-lead">Mark and thread an element—pinpoint context</p>
         <nav class="row docs-toc" aria-label="sections">
-          <a class="pill" href="#stack">threads on the page</a>
+          <a class="pill" href="#stack">try right here</a>
           <a class="pill" href="#thread">thread</a>
+          <a class="pill" href="hud-machines.html">machines</a>
         </nav>
       </header>
 
       <section class="docs-section" id="stack">
-        <header><h2 class="h2">Threads on the page</h2></header>
+        <header><h2 class="h2">Try right here:</h2></header>
+        <div class="row">
+          <p class="docs-note">
+            Press <kbd class="kbd">c</kbd> then click or drag open a box to start a thread—or click
+            this button to
+          </p>
+          <button class="btn btn-primary" type="button" id="try-hud">open a thread</button>
+        </div>
         <p class="docs-note">
-          This page's live threads from hud, each a card floating flat over its pin, with its anchor
-          and the thread's machine lit at its state. Drag to turn the page, scroll or pinch to zoom,
-          or switch to the stack.
+          With no agent wired this page runs hud locally: threads stay in this browser and the panel
+          below plays the agent. Served by hud's server, the panel's link button goes local only,
+          sending nothing to the server and taking nothing from it, and back shows the server's
+          threads again.
         </p>
         <figure class="figure">
           <div class="chart" id="thread-stack">
@@ -88,8 +90,9 @@
           </div>
           <figcaption>
             Click a card or a pin to open that thread in hud's panel; selecting one there lights its
-            card. Press c to pin a point or a box on an element and add a thread. A thread whose
-            element is gone is moved onto the nearest live one under its heading.
+            card. Press c to pin a point or a box on an element and add a thread; a dashed coin
+            marks it here until it is sent or cancelled. A thread whose element is gone is moved
+            onto the nearest live one under its heading.
           </figcaption>
         </figure>
       </section>
@@ -97,15 +100,17 @@
       <section class="docs-section" id="thread">
         <header><h2 class="h2">Thread</h2></header>
         <p class="docs-note">
-          A thread is one state machine, kept on the server and sent to every page. While it is
+          A thread is one state machine, kept on the server and sent to every page (with no server,
+          in the browser). While it is
           <code class="code">open</code> it also records whose move it is: the owner has spoken and
           it is <code class="code">waiting</code> on the agent, the agent has answered and it is
           <code class="code">yours</code>, or the agent has posted a
           <code class="code">status</code>. The agent's turn runs read, then one or more statuses,
-          then a reply or a resolve, which clears the status. Read receipts go both ways: a comment
-          the owner posts enters the queue as <code class="code">queued</code> until an agent reads
-          it, and the agent's answer stays <code class="code">unread</code> until the owner does;
-          each then turns <code class="code">read</code>. The owner speaking on a
+          then a reply or a resolve, which clears the status; the owner speaking meanwhile leaves it
+          standing. Read receipts go both ways: a comment the owner posts enters the queue as
+          <code class="code">queued</code> until an agent reads it, and the agent's answer stays
+          <code class="code">unread</code> until the owner does; each then turns
+          <code class="code">read</code>. The owner speaking on a
           <code class="code">resolved</code> thread reopens it, queued for the agent.
         </p>
       </section>
@@ -117,11 +122,12 @@
         >
       </nav>
     </main>
+    <hud-link></hud-link>
     <script>
       /* The try-it button opens a comment on itself through hud's `hud:compose`. */
       document.querySelector('#try-hud').addEventListener('click', ({ currentTarget }) => {
         document
-          .querySelector('hud')
+          .querySelector('hud-link')
           ?.dispatchEvent(new CustomEvent('hud:compose', { detail: { target: currentTarget } }));
       });
       /* The theme contract, verbatim from jgeschwendt/ui docs.js — same localStorage

@@ -76,9 +76,18 @@ The filter icon: three stacked lines, each shorter than the last.
 */
 const funnel = stroked('M1 3h10M3 6h6M5 9h2');
 const check = stroked('M2 6.5l3 3 5-6.5');
+const chain =
+  'M5 7a2 2 0 0 1 0-3l1.5-1.5a2 2 0 0 1 3 3L9 6.5M7 5a2 2 0 0 1 0 3L5.5 9.5a2 2 0 0 1-3-3L3 5.5';
+/**
+The link toggle's icons: a chain while connected to the server, the same struck through while local only.
+*/
+const linked = stroked(chain);
+const unlinked = stroked(`${chain}M1.5 10.5l9-9`);
+const dock = stroked('M2 2h8v8H2zM9 3L5 7M5 4v3h3');
 const more = stroked('M2 6h.01M6 6h.01M10 6h.01');
 const pencil = stroked('M2 10l.5-2.5L8 2l2 2-5.5 5.5zM7 3l2 2');
+const pop = stroked('M5 2.5H2v7.5h7.5V7M7 2h3v3M10 2L5.5 6.5');
 const trash = stroked('M2 3.5h8M4.5 3.5V2h3v1.5M3 3.5l.5 6.5h5l.5-6.5');
 const spinner = stroked('M6 1.5a4.5 4.5 0 1 1-4.5 4.5');
 
-export { check, funnel, glyph, more, pencil, spinner, trash };
+export { check, dock, funnel, glyph, linked, more, pencil, pop, spinner, trash, unlinked };

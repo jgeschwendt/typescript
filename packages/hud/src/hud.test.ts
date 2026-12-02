@@ -17,7 +17,7 @@ import {
 import type { Rect } from './shot.js';
 
 const fixture = `<main><h1 id="top">a</h1><p>b</p><p id="dup">c</p><p id="dup">d</p></main>
-  <section><p style="display: none">e</p><input><div contenteditable="true"></div><div style="overflow-x: auto"><b>f</b></div></section><hud></hud>`;
+  <section><p style="display: none">e</p><input><div contenteditable="true"></div><div style="overflow-x: auto"><b>f</b></div></section><hud-link></hud-link>`;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: 'http://localhost/' });
@@ -106,11 +106,11 @@ const setup = (
     'hud:resolve',
     'hud:select',
   ] as const) {
-    query('hud').addEventListener(name, (event) => {
+    query('hud-link').addEventListener(name, (event) => {
       seen.push([name, event.detail]);
     });
   }
-  return { hud, seen, shadow: query('hud > div').shadowRoot! };
+  return { hud, seen, shadow: query('hud-link > div').shadowRoot! };
 };
 
 const control = (shadow: ShadowRoot, selector: string): HTMLElement =>
@@ -166,10 +166,10 @@ test('pinOf and placeOf convert between client points and box percentages', () =
   expect(placeOf(query('h1'), { x: 25, y: 25 })).toEqual({ left: 60, top: 45 });
 });
 
-test('mount needs a <hud> and leaves nothing behind', () => {
-  query('hud').remove();
-  expect(() => mount()).toThrow('no <hud>');
-  const host = document.createElement('hud');
+test('mount needs a <hud-link> and leaves nothing behind', () => {
+  query('hud-link').remove();
+  expect(() => mount()).toThrow('no <hud-link>');
+  const host = document.createElement('hud-link');
   document.body.append(host);
   const hud = mount({ host, page: '/x' });
   expect([hud.page, hud.threads, host.children.length]).toEqual(['/x', [], 1]);
@@ -196,7 +196,7 @@ test('the picker opens a compose popover and submits hud:open', () => {
   key({ key: 'c' });
   pointer('pointermove', query('h1'));
   expect([outline.hidden, outline.style.width]).toEqual([false, '100px']);
-  pointer('pointermove', query('hud'));
+  pointer('pointermove', query('hud-link'));
   expect(outline.hidden).toBe(true);
   key({ key: 'Escape' });
   key({ key: 'Escape' });
@@ -204,7 +204,7 @@ test('the picker opens a compose popover and submits hud:open', () => {
   key({ key: 'c' });
   key({ key: 'c' });
   key({ key: 'c' });
-  query('hud').click();
+  query('hud-link').click();
   expect(click({ clientX: 25, clientY: 10 })).toBe(false);
   const area = shadow.querySelector('textarea')!;
   key({ key: 'Enter' }, area);
@@ -309,7 +309,7 @@ test('pins, panel, reply, resolve, re-anchor', async () => {
   drop.mockReturnValue(query('main p'));
   drag(1);
   drag(5);
-  drop.mockReturnValue(query('hud > div'));
+  drop.mockReturnValue(query('hud-link > div'));
   drag(9);
   drop.mockRestore();
   expect(shadow.activeElement).toBe(reply);
@@ -454,7 +454,7 @@ test('a press that travels past the slop draws a box on the smallest element hol
   box(query('h1'), new DOMRect(0, 0, 100, 40));
   box(query('main'), new DOMRect(0, 0, 200, 200));
   key({ key: 'c' });
-  pointer('pointerdown', query('hud'), 10);
+  pointer('pointerdown', query('hud-link'), 10);
   pointer('pointerdown', query('h1'), 10);
   pointer('pointermove', query('h1'), 11);
   pointer('pointermove', query('h1'), [60, 30]);
@@ -567,7 +567,7 @@ test('a page script asks the host for a paint: painted at the dispatch, answered
     const { hud } = setup([], painter);
     const rect = { height: 9, left: 1, top: 2, width: 8 };
     const urls: string[] = [];
-    query('hud').dispatchEvent(
+    query('hud-link').dispatchEvent(
       new CustomEvent('hud:paint', {
         detail: {
           done: (url: string): void => {
@@ -589,7 +589,7 @@ test('a page script asks the host for a paint: painted at the dispatch, answered
 });
 
 const ask = (id: string): void => {
-  query('hud').dispatchEvent(new CustomEvent('hud:show', { detail: { id } }));
+  query('hud-link').dispatchEvent(new CustomEvent('hud:show', { detail: { id } }));
 };
 
 test('a page script asks the host to show a thread: selected, panel open, `hud:select` says so', () => {
@@ -602,6 +602,35 @@ test('a page script asks the host to show a thread: selected, panel open, `hud:s
   ]).toEqual([false, 'b', [['hud:select', { id: 'b' }]]]);
   ask('');
   expect([shadow.querySelector('aside')!.hidden, seen]).toEqual([true, seen]);
+});
+
+const act = (detail: HudEvents['agent']): boolean =>
+  query('hud-link').dispatchEvent(new CustomEvent('hud:agent', { cancelable: true, detail }));
+
+test('a page script plays the agent on the threads the layer holds, through the machine: read, status, reply, resolve, delete', () => {
+  const { hud } = setup([
+    thread('a', '#top', { state: 'open.waiting.queued' }),
+    thread('b', '#top'),
+  ]);
+  const mine = (): Pick<Thread, 'activity' | 'state' | 'status'> & { said: string[] } => {
+    const { activity, messages, state, status } = hud.threads[0]!;
+    return { activity, said: messages.map(({ text }) => text), state, status };
+  };
+  // a queued comment is read first; a move the machine refuses, or an unknown thread, is cancelled
+  expect([act({ id: 'a', text: 'x', type: 'reply' }), act({ id: 'zz', type: 'read' })]).toEqual([
+    false,
+    false,
+  ]);
+  expect(act({ id: 'a', type: 'read' })).toBe(true);
+  expect(mine().state).toBe('open.waiting.read');
+  expect(act({ id: 'a', text: 'planning it', type: 'status' })).toBe(true);
+  expect(mine()).toMatchObject({ activity: 'planning it', state: 'open.status' });
+  expect(act({ id: 'a', text: 'done', type: 'reply' })).toBe(true);
+  expect(mine()).toMatchObject({ said: ['on a', 'done'], state: 'open.yours.unread' });
+  expect(act({ id: 'a', type: 'resolve' })).toBe(true);
+  expect(mine()).toMatchObject({ state: 'resolved', status: 'resolved' });
+  expect(act({ id: 'a', type: 'delete' })).toBe(true);
+  expect(hud.threads.map(({ id }) => id)).toEqual(['b']);
 });
 
 test('a shot too big for the tab is shown but not kept; a failed or late paint adds nothing', async () => {
@@ -721,7 +750,7 @@ test('receipts, the agent status, and an edit that emits hud:edit and shows edit
 test('a failed send keeps the words in their box', () => {
   const { hud, seen, shadow } = setup([thread('f', '#top')]);
   hud.select('f');
-  query('hud').addEventListener('hud:reply', (event) => {
+  query('hud-link').addEventListener('hud:reply', (event) => {
     event.preventDefault();
   });
   const area = replyArea(shadow);
@@ -756,7 +785,7 @@ const title = (shadow: ShadowRoot): string | null =>
   control(shadow, 'aside > header > span').textContent;
 const views = (): unknown[] => {
   const seen: unknown[] = [];
-  query('hud').addEventListener('hud:view', (event) => {
+  query('hud-link').addEventListener('hud:view', (event) => {
     seen.push(event.detail);
   });
   return seen;
@@ -779,6 +808,60 @@ test('resolved threads stay out of the list and the pins until shown; hud:view s
     { resolved: 'shown', scope: 'page' },
     { resolved: 'hidden', scope: 'page' },
   ]);
+});
+
+test('hud:state carries the layer machine on mount and after every transition', () => {
+  const seen: unknown[] = [];
+  query('hud-link').addEventListener('hud:state', (event) => {
+    seen.push(event.detail);
+  });
+  const { shadow } = setup([thread('a', '#top')]);
+  funnel(shadow).click();
+  expect(seen[0]).toMatchObject({ value: { menu: 'closed', panel: 'closed', pointer: 'idle' } });
+  expect(seen.at(-1)).toMatchObject({ value: { menu: 'open' } });
+});
+
+test('hud:state carries the draft anchor while composing, none after cancel or send', () => {
+  const drafts: unknown[] = [];
+  query('hud-link').addEventListener('hud:state', (event) => {
+    drafts.push(event.detail.draft);
+  });
+  const { hud, shadow } = setup();
+  box(query('h1'), new DOMRect(0, 0, 100, 40));
+  const aim = (): void => {
+    hud.pick();
+    query('h1').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 25, clientY: 10 }));
+  };
+  aim();
+  const anchor = { selector: '#top', x: 25, y: 25 };
+  expect(drafts.at(-1)).toEqual(anchor);
+  key({ key: 'Escape' }, shadow.querySelector('textarea')!);
+  expect(drafts.at(-1)).toBeUndefined();
+  aim();
+  const area = shadow.querySelector('textarea')!;
+  area.value = 'here';
+  key({ key: 'Enter' }, area);
+  expect([drafts[0], drafts.at(-1)]).toEqual([undefined, undefined]);
+  expect(drafts).toContainEqual(anchor);
+});
+
+test('a reload while composing keeps the draft in hud:state and in the tab snapshot the figure reads', () => {
+  const first = setup();
+  box(query('h1'), new DOMRect(0, 0, 100, 40));
+  first.hud.pick();
+  clickAt(query('h1'), [25, 10]);
+  const read: (text: string) => { context: { aim: unknown }; value: { pointer: string } } =
+    JSON.parse;
+  const saved = read(sessionStorage.getItem('hud:layer')!);
+  const anchor = { selector: '#top', x: 25, y: 25 };
+  expect([saved.value.pointer, saved.context.aim]).toEqual(['composing', anchor]);
+  first.hud.destroy();
+  const drafts: unknown[] = [];
+  query('hud-link').addEventListener('hud:state', (event) => {
+    drafts.push(event.detail.draft);
+  });
+  setup();
+  expect(drafts[0]).toEqual(anchor);
 });
 
 test('the filter menu opens from its icon; Escape, an outside click or closing the panel shuts it', () => {
@@ -844,7 +927,7 @@ test('all pages lists every page, labelled by its path; one elsewhere navigates 
   first.hud.destroy();
   const second = mount({ page: '/other', shoot, threads });
   mounted.push(second);
-  const { shadowRoot } = query('hud > div');
+  const { shadowRoot } = query('hud-link > div');
   expect([
     title(shadowRoot!),
     control(shadowRoot!, 'aside').hidden,
@@ -1061,7 +1144,7 @@ test('hud re-anchors a thread whose element is gone, once, after the page settle
   });
   mounted.push(hud);
   const seen: unknown[] = [];
-  query('hud').addEventListener('hud:anchor', (event) => {
+  query('hud-link').addEventListener('hud:anchor', (event) => {
     seen.push(event.detail);
   });
   await frame();
@@ -1078,7 +1161,7 @@ test('hud leaves a lost thread alone until the page has settled', async () => {
   const hud = mount({ threads: [thread('o', '#gone', { context: 'p "b"' })] });
   mounted.push(hud);
   const seen: unknown[] = [];
-  query('hud').addEventListener('hud:anchor', (event) => {
+  query('hud-link').addEventListener('hud:anchor', (event) => {
     seen.push(event.detail);
   });
   hud.threads = [...hud.threads];
@@ -1181,7 +1264,7 @@ test('a re-pin asks the new element and sends its state with the anchor', () => 
   box(target, new DOMRect(0, 0, 10, 10));
   target.addEventListener('hud:context', attaching({ moved: true }));
   const drop = spyOn(document, 'elementFromPoint').mockReturnValue(target);
-  pointer('pointerdown', query('hud > div').shadowRoot!.querySelector('button[data-status]')!);
+  pointer('pointerdown', query('hud-link > div').shadowRoot!.querySelector('button[data-status]')!);
   pointer('pointermove', document.body, 5);
   pointer('pointerup', document.body, 5);
   drop.mockRestore();
@@ -1198,7 +1281,7 @@ test('hud re-anchoring a lost thread asks the element it lands on', async () => 
   query('main p').addEventListener('hud:context', attaching({ homed: true }, asked));
   box(query('main p'), new DOMRect(10, 20, 100, 40));
   const seen: unknown[] = [];
-  query('hud').addEventListener('hud:anchor', (event) => {
+  query('hud-link').addEventListener('hud:anchor', (event) => {
     seen.push(event.detail);
   });
   await frame();
@@ -1212,7 +1295,7 @@ test('a press outside an empty compose box dismisses it; one with words, or insi
   const { shadow } = setup();
   const target = query('main p');
   box(target, new DOMRect(0, 0, 100, 40));
-  query('hud').dispatchEvent(new CustomEvent('hud:compose', { detail: { target } }));
+  query('hud-link').dispatchEvent(new CustomEvent('hud:compose', { detail: { target } }));
   const area = composeArea(shadow);
   pointer('pointerdown', area);
   type(area, 'kept');
@@ -1225,7 +1308,7 @@ test('a press outside an empty compose box dismisses it; one with words, or insi
 
 test('a page script composes on an element, or is shown the open thread already there', () => {
   const { seen, shadow } = setup([thread('a', '#top'), thread('r', 'p', { status: 'resolved' })]);
-  const host = query('hud');
+  const host = query('hud-link');
   const compose = (detail: HudEvents['compose']): void => {
     host.dispatchEvent(new CustomEvent('hud:compose', { detail }));
   };
@@ -1262,4 +1345,283 @@ test('a page script composes on an element, or is shown the open thread already 
   // the resolved thread on `p` does not hold it; the middle is the default
   compose({ target });
   expect(shadow.querySelector<HTMLElement>('[data-draft="true"]')!.style.left).toBe('50px');
+});
+
+// ─── the panel's Picture-in-Picture window ───────────────────────────────────────────────────────
+type Floating = { asked: unknown[]; close: ReturnType<typeof mock>; win: Window };
+const supported = (): boolean => 'documentPictureInPicture' in globalThis;
+/**
+A browser with Document Picture-in-Picture: a window of its own, `request` resolving it unless told otherwise.
+*/
+const withPip = (request?: () => Promise<unknown>): Floating => {
+  const win = new Window();
+  const close = mock(() => {
+    // a spy: the window's close does nothing here
+  });
+  Reflect.set(win, 'close', close);
+  const asked: unknown[] = [];
+  Reflect.set(globalThis, 'documentPictureInPicture', {
+    requestWindow: async (wanted: unknown): Promise<unknown> => {
+      asked.push(wanted);
+      return request ? request() : win;
+    },
+  });
+  return { asked, close, win };
+};
+const rail = (shadow: ShadowRoot): HTMLElement => control(shadow, 'aside');
+const floated = (win: Window): ShadowRoot =>
+  [...win.document.body.querySelectorAll('div')].at(-1)!.shadowRoot!;
+type Saved = { value: { panel: string } };
+const parsed: (text: string) => Saved = JSON.parse;
+const shown = (root: ShadowRoot): string | undefined =>
+  root.querySelector<HTMLElement>('[data-on="true"]')?.dataset['id'];
+const popOut = async (shadow: ShadowRoot): Promise<void> => {
+  control(shadow, '[aria-label="pop out"]').click();
+  await frame();
+};
+const panelOf = (): string => parsed(sessionStorage.getItem('hud:layer')!).value.panel;
+const key2 = (win: Window, init: KeyboardEventInit): void => {
+  win.document.body.dispatchEvent(
+    new KeyboardEvent('keydown', { bubbles: true, composed: true, ...init }),
+  );
+};
+afterEach(() => {
+  Reflect.deleteProperty(globalThis, 'documentPictureInPicture');
+});
+
+test('no pop-out control without Document Picture-in-Picture', () => {
+  const { hud, shadow } = setup([thread('a', '#top')]);
+  hud.select('a');
+  expect([supported(), shadow.querySelector('#pip') === null]).toEqual([false, true]);
+  // a click that lands on the root itself, no element, selects nothing
+  shadow.dispatchEvent(new Event('click'));
+  expect(panelOf()).toBe('open');
+});
+
+test('pop out moves the rail into the pip window, sized to it, still working there', async () => {
+  const { asked, win } = withPip();
+  const { hud, seen, shadow } = setup([thread('a', '#top'), thread('b', '#dup')]);
+  hud.select('a');
+  box(rail(shadow), new DOMRect(0, 0, 320, 480.4));
+  expect(control(shadow, '#pip > button').title).toBe('pop out');
+  await popOut(shadow);
+  const inside = floated(win);
+  expect([asked, shadow.querySelector('aside') === null, inside.querySelector('aside')]).toEqual([
+    [{ height: 480, width: 320 }],
+    true,
+    rail(inside),
+  ]);
+  expect([panelOf(), control(inside, '#pip > button').title]).toEqual(['pip', 'dock']);
+  expect(inside.adoptedStyleSheets).toHaveLength(1);
+  // a thread chosen in the pip rail is shown there
+  const cards = [...inside.querySelectorAll<HTMLElement>('section[data-id]')];
+  cards.find(({ dataset }) => dataset['id'] === 'b')!.click();
+  expect([seen.at(-1), shown(inside)]).toEqual([['hud:select', { id: 'b' }], 'b']);
+  // a pin picked on the page still opens its thread in the pip rail
+  hud.select('a');
+  expect([panelOf(), shown(inside)]).toEqual(['pip', 'a']);
+  // the filter menu opens there; a click elsewhere in the window, or Escape, shuts it
+  control(inside, '[aria-label="filter"]').click();
+  expect(control(inside, '[aria-label="filter"]').getAttribute('aria-expanded')).toBe('true');
+  win.document.body.click();
+  expect(control(inside, '[aria-label="filter"]').getAttribute('aria-expanded')).toBe('false');
+  control(inside, '[aria-label="filter"]').click();
+  key2(win, { key: 'Escape' });
+  expect(control(inside, '[aria-label="filter"]').getAttribute('aria-expanded')).toBe('false');
+  // Escape with nothing else open closes the panel and the window
+  key2(win, { key: 'Escape' });
+  expect([panelOf(), rail(shadow).hidden]).toEqual(['closed', true]);
+});
+
+test('the dock control, the window closing and the × bring the rail home', async () => {
+  const { close, win } = withPip();
+  const { hud, shadow } = setup([thread('a', '#top')]);
+  hud.select('a');
+  await popOut(shadow);
+  control(floated(win), '[aria-label="dock"]').click();
+  await frame();
+  expect([
+    panelOf(),
+    shadow.querySelector('aside'),
+    shadow.querySelector('#box')!.nextElementSibling,
+    close.mock.calls.length,
+  ]).toEqual(['open', rail(shadow), rail(shadow), 1]);
+  // the user closes the window
+  await popOut(shadow);
+  win.dispatchEvent(new Event('pagehide'));
+  expect([panelOf(), shadow.querySelector('aside')]).toEqual(['open', rail(shadow)]);
+  expect(close.mock.calls.length).toBe(2);
+  // × in the window closes the panel and the window
+  await popOut(shadow);
+  control(floated(win), '[data-id=""]').click();
+  expect([panelOf(), rail(shadow).hidden, close.mock.calls.length]).toEqual(['closed', true, 3]);
+});
+
+test('a refused window leaves the rail where it is; one that arrives late is closed', async () => {
+  const refused = withPip(async () => {
+    await Bun.sleep(0);
+    throw new Error('denied');
+  });
+  const first = setup([thread('a', '#top')]);
+  first.hud.select('a');
+  await popOut(first.shadow);
+  expect([panelOf(), rail(first.shadow).hidden, refused.close.mock.calls.length]).toEqual([
+    'open',
+    false,
+    0,
+  ]);
+  first.hud.destroy();
+  const arrival = Promise.withResolvers<unknown>();
+  const late = withPip(async () => arrival.promise);
+  const second = setup([thread('a', '#top')]);
+  second.hud.select('a');
+  control(second.shadow, '[aria-label="pop out"]').click();
+  second.hud.select('');
+  arrival.resolve(late.win);
+  await frame();
+  expect([panelOf(), rail(second.shadow).hidden, late.close.mock.calls.length]).toEqual([
+    'closed',
+    true,
+    1,
+  ]);
+});
+
+const gesture = (kind: 'keydown' | 'pointerdown'): void => {
+  document.body.dispatchEvent(
+    kind === 'keydown'
+      ? new KeyboardEvent(kind, { bubbles: true, key: 'a' })
+      : new Event(kind, { bubbles: true }),
+  );
+};
+/**
+A tab popped out and reloaded: the first mount floated the panel and was destroyed, the second is what the reload restored.
+*/
+const reloaded = async (
+  refuse = false,
+): Promise<ReturnType<typeof withPip> & ReturnType<typeof setup>> => {
+  let fresh = false;
+  const floating = withPip(async () => {
+    await Promise.resolve();
+    return fresh && refuse ? Promise.reject(new Error('denied')) : floating.win;
+  });
+  const threads = [thread('a', '#top')];
+  const first = setup(threads);
+  first.hud.select('a');
+  await popOut(first.shadow);
+  expect(panelOf()).toBe('pip');
+  first.hud.destroy();
+  fresh = true;
+  return { ...floating, ...setup(threads) };
+};
+
+test('a reload while popped out parks the rail docked; destroy closes the window', async () => {
+  const { close, shadow } = await reloaded();
+  expect([
+    panelOf(),
+    rail(shadow).hidden,
+    control(shadow, '#pip > button').title,
+    close.mock.calls.length,
+  ]).toEqual(['parked', false, 'click anywhere to pop back out', 1]);
+  // the control's own click does not ask a second window: the gesture before it already did
+  control(shadow, '#pip > button').click();
+  await frame();
+  expect(panelOf()).toBe('parked');
+});
+
+test.each(['pointerdown', 'keydown'] as const)(
+  'the first %s after a reload pops the rail back into the window, once',
+  async (kind) => {
+    const { asked, win } = await reloaded();
+    const before = asked.length;
+    gesture(kind);
+    await frame();
+    expect([
+      panelOf(),
+      asked.length - before,
+      floated(win).querySelector('aside') !== null,
+    ]).toEqual(['pip', 1, true]);
+    gesture(kind);
+    await frame();
+    expect(asked.length - before).toBe(1);
+  },
+);
+
+test('a refused window after a reload leaves the rail docked open', async () => {
+  const refused = await reloaded(true);
+  gesture('pointerdown');
+  await frame();
+  expect([
+    panelOf(),
+    rail(refused.shadow).hidden,
+    control(refused.shadow, '#pip > button').title,
+  ]).toEqual(['open', false, 'pop out']);
+});
+
+test('closing a parked rail ends the wait; a gesture then asks for nothing', async () => {
+  const closed = await reloaded();
+  const before = closed.asked.length;
+  closed.hud.select('');
+  gesture('pointerdown');
+  await frame();
+  expect([panelOf(), closed.asked.length - before]).toEqual(['closed', 0]);
+});
+
+test('hud:threads announces the list on mount and when it changes, an agent move included, not on a render that changed none', () => {
+  const heard: Thread[][] = [];
+  query('hud-link').addEventListener('hud:threads', ({ detail }) => {
+    heard.push(detail.threads);
+  });
+  const first = [thread('a', '#top', { state: 'open.waiting.read' })];
+  const { hud, shadow } = setup(first);
+  const second = [thread('b', '#top')];
+  hud.threads = second;
+  funnel(shadow).click();
+  hud.select('b');
+  expect(heard).toEqual([first, second]);
+  hud.threads = first;
+  act({ id: 'a', text: 'hi', type: 'reply' });
+  expect(heard.map((list) => list.map(({ id }) => id))).toEqual([['a'], ['b'], ['a'], ['a']]);
+  expect(heard.at(-1)![0]!.messages.at(-1)!.text).toBe('hi');
+});
+
+const linked = (served: boolean): { hud: Hud; shadow: ShadowRoot } => {
+  const hud = mount({ served, shoot, threads: [thread('a', '#top')] });
+  mounted.push(hud);
+  hud.select('a');
+  return { hud, shadow: query('hud-link > div').shadowRoot! };
+};
+const toggle = (shadow: ShadowRoot): HTMLElement => control(shadow, '#link > button');
+
+test('a served page links to its server, the panel toggle going local only and back; the choice outlives a reload, an unserved page has none', () => {
+  const states: unknown[] = [];
+  query('hud-link').addEventListener('hud:state', ({ detail }) => {
+    states.push(typeof detail.value === 'string' ? detail.value : detail.value['link']);
+  });
+  const { hud, shadow } = linked(true);
+  const look = (): unknown[] => [
+    hud.link,
+    toggle(shadow).getAttribute('aria-label'),
+    toggle(shadow).getAttribute('aria-pressed'),
+    toggle(shadow).title,
+  ];
+  expect(look()).toEqual(['server', 'connected', 'false', 'connected: click to go local only']);
+  toggle(shadow).click();
+  expect(look()).toEqual(['local', 'local only', 'true', 'local only: click to reconnect']);
+  expect(states.slice(-1)).toEqual(['local']);
+  // a reload restores the choice on a served page
+  mounted.pop()!.destroy();
+  const again = linked(true);
+  expect(again.hud.link).toBe('local');
+  mounted.pop()!.destroy();
+  // an unserved page is local for good, whatever the tab kept, and has no toggle
+  const alone = linked(false);
+  expect(alone.hud.link).toBe('static');
+  expect(alone.shadow.querySelector('#link')).toBeNull();
+  mounted.pop()!.destroy();
+  // and a served page after it starts connected again
+  const back = linked(true);
+  expect(back.hud.link).toBe('server');
+  toggle(back.shadow).click();
+  toggle(back.shadow).click();
+  expect(back.hud.link).toBe('server');
 });

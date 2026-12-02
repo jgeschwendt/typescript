@@ -13,6 +13,7 @@ export {
   type Hud,
   type HudEvents,
   type Inspect,
+  type Link,
   type Message,
   gather,
   mount,

@@ -19,6 +19,10 @@ await Bun.write(
   root</h2><img alt="Five stations" src="a.png"><button aria-label="Zoom">+</button></body></html>`,
 );
 await Bun.write(`${pages}/page.css`, 'p {}');
+await Bun.write(
+  `${pages}/owned.html`,
+  '<body><hud-link id="h"></hud-link><script type="module" src="build/hud.js" data-hud></script></body>',
+);
 Bun.env['XDG_STATE_HOME'] = `${directory}/state`;
 // the state dir is watched too: the store written inside a watched dir must stay silent
 Bun.argv.splice(
@@ -44,11 +48,18 @@ const until = async (check: () => boolean): Promise<void> => {
   await Bun.sleep(5);
   await until(check);
 };
-const listen = async (path: string): Promise<{ frames: string[]; socket: WebSocket }> => {
+// a watched write's event can land after its test, so reload frames are kept only where a test asks for them
+const listen = async (
+  path: string,
+  isReloading = false,
+): Promise<{ frames: string[]; socket: WebSocket }> => {
   const frames: string[] = [];
   const socket = new WebSocket(`${base.replace('http', 'ws')}__hud/${path}`);
   socket.addEventListener('message', ({ data }) => {
-    frames.push(String(data));
+    const frame = String(data);
+    if (isReloading || !frame.startsWith('{"reload":')) {
+      frames.push(frame);
+    }
   });
   await until(() => socket.readyState === WebSocket.OPEN);
   await Bun.sleep(20);
@@ -90,7 +101,12 @@ test('serves the dir with the layer injected, nothing cached', async () => {
   );
   expect(log).toHaveBeenCalledWith(`${base} · watch ws://127.0.0.1:${server.port}/__hud/watch`);
   expect(page).toEndWith(
-    '<hud></hud><script type="module" src="/__hud/client.js"></script></body></html>',
+    '<hud-link server></hud-link><script type="module" src="/__hud/client.js"></script></body></html>',
+  );
+  // a page that mounts hud itself keeps its place for <hud-link>, the server's build replacing its script
+  const owned = await get(`${base}owned.html`);
+  expect(await owned.text()).toBe(
+    '<body><hud-link server id="h"></hud-link><script type="module" src="/__hud/client.js"></script></body>',
   );
   expect([css, client?.includes('/__hud/ws')]).toEqual(['p {}', true]);
   expect(responses.map(({ headers, status }) => [status, headers.get('cache-control')])).toEqual([
@@ -201,11 +217,11 @@ test('browser events persist, broadcast and stream; agent replies land live', as
   const parsed = parser.parseFromString(html.replace(/<script.+script>/u, ''), 'text/html');
   document.body.replaceChildren(...parsed.body.childNodes);
   await import('./client.js');
-  const shadow = document.querySelector('hud > div')!.shadowRoot!;
+  const shadow = document.querySelector('hud-link > div')!.shadowRoot!;
   const pins = (): number => shadow.querySelectorAll('button[data-status]').length;
   // the resolved backlog thread is hidden by default
   await until(() => pins() === 2);
-  const host = document.querySelector('hud')!;
+  const host = document.querySelector('hud-link')!;
   const send = async (name: string, detail: object, count = frames.length + 1): Promise<void> => {
     host.dispatchEvent(new CustomEvent(`hud:${name}`, { detail }));
     await until(() => frames.length === count);
@@ -296,7 +312,7 @@ test('a changed file reaches the browser as a reload frame; the client swaps css
   // a new directory is itself a change: settle it before the frames under test
   await Bun.write(`${pages}/sub/page.css`, 'p {}');
   await Bun.sleep(100);
-  const { frames } = await listen('ws');
+  const { frames } = await listen('ws', true);
   frames.length = 0;
   await Bun.write(`${pages}/.hidden.css`, 'x');
   await Bun.write(`${pages}/node_modules/x.js`, 'x');
@@ -375,8 +391,10 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
   await move('read', { id: 'nope' });
   expect(frames.at(-1)).toBe(frames.at(-2));
 
+  // the owner editing mid-status leaves the agent's status standing
   await move('edit', { id, index: 0, text: 'hello' });
-  expect(states(id)[0]).toBe('open.waiting.queued');
+  expect(states(id)[0]).toBe('open.status');
+  expect(latest(id).activity).toBe('on it');
   expect(latest(id).messages[0]).toMatchObject({ text: 'hello' });
   expect(latest(id).messages[0]?.edited).toBeDefined();
   await move('edit', { id, index: 1, text: 'no' });
@@ -408,6 +426,9 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
   ]);
   await agent('resolve', asked);
   expect(states(asked)).toEqual(['resolved', 'resolved']);
+  // the agent may delete too: the either-side event
+  await agent('delete', asked);
+  expect(parse(frames.at(-1)!).some((found) => found.id === asked)).toBe(false);
   socket.close();
 });
 
