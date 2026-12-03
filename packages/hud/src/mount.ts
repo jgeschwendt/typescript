@@ -767,18 +767,10 @@ const renderMessage = (
 };
 
 /**
-A box thread's screenshot, fitted to the panel; a click opens it full size in a new tab.
+A box thread's screenshot, fitted to the panel; a click does nothing, the browser's own image menu opens it full size.
 */
 const shotOf = ({ shot }: Thread): HTMLElement[] =>
-  shot === undefined
-    ? []
-    : [
-        create(
-          'a',
-          { href: shot, rel: 'noopener', target: '_blank' },
-          create('img', { alt: 'screenshot of the box', src: shot }),
-        ),
-      ];
+  shot === undefined ? [] : [create('img', { alt: 'screenshot of the box', src: shot })];
 
 /**
 The agent's status: a spinner and at most four words of `text`, all of it in the tooltip.

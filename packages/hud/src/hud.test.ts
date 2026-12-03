@@ -671,21 +671,19 @@ test('a shot too big for the tab is shown but not kept; a failed or late paint a
   expect(kept()).toBeUndefined();
 });
 
-test('a thread with a shot shows it at the top, above the first message, linked full size', () => {
+test('a thread with a shot shows it at the top, above the first message, as a bare image', () => {
   const { hud, shadow } = setup([
     thread('s', '#top', { shot: '/__hud/shot/s.png' }),
     thread('p', '#top'),
   ]);
   hud.select('s');
   const [boxed, pointed] = [...shadow.querySelectorAll('section')];
-  const link = boxed!.querySelector('a')!;
+  const image = boxed!.querySelector(':scope > header + img')!;
   expect([
-    boxed!.querySelector(':scope > header + a'),
-    link.getAttribute('href'),
-    link.target,
-    link.querySelector('img')!.getAttribute('src'),
-    pointed!.querySelector('a') ?? undefined,
-  ]).toEqual([link, '/__hud/shot/s.png', '_blank', '/__hud/shot/s.png', undefined]);
+    image.getAttribute('src'),
+    boxed!.querySelector('a') ?? undefined,
+    pointed!.querySelector('img') ?? undefined,
+  ]).toEqual(['/__hud/shot/s.png', undefined, undefined]);
 });
 
 test('a posted box thread has its pin at the far corner and draws no frame', async () => {
