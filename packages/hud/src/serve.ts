@@ -330,17 +330,19 @@ const upgrade = (request: Request, url: URL, bun: Bun.Server<string>): boolean =
 
 // queued behind the upstream's open while it is still connecting
 const forward = (link: WebSocket, data: Buffer | string): void => {
+  // a Buffer may sit on a SharedArrayBuffer, which WebSocket.send refuses; copy it out
+  const frame = typeof data === 'string' ? data : Uint8Array.from(data);
   if (link.readyState === WebSocket.CONNECTING) {
     link.addEventListener(
       'open',
       () => {
-        link.send(data);
+        link.send(frame);
       },
       { once: true },
     );
     return;
   }
-  link.send(data);
+  link.send(frame);
 };
 
 const pipe = (socket: Bun.ServerWebSocket<string>, link: WebSocket): void => {
