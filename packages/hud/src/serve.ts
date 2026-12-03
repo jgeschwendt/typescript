@@ -298,14 +298,100 @@ const born = (detail: Detail): string => {
   return id;
 };
 
+// upstream sockets behind a relayed upgrade, by the id kept as the hud socket's data
+const links = new Map<string, WebSocket>();
+
+/**
+Upgrade a hud channel under its path; any other upgrade (an upstream is set) opens the matching socket to the upstream, same path and search, the requested subprotocols forwarded.
+*/
+const dial = (request: Request, { pathname, search }: URL): WebSocket => {
+  const link = new WebSocket(
+    new URL(`.${pathname}${search}`, upstream?.href.replace(/^http/u, 'ws')),
+    request.headers.get('sec-websocket-protocol')?.split(/\s*,\s*/u) ?? [],
+  );
+  link.binaryType = 'arraybuffer';
+  return link;
+};
+
+const upgrade = (request: Request, url: URL, bun: Bun.Server<string>): boolean => {
+  if (channels.has(url.pathname)) {
+    return bun.upgrade(request, { data: url.pathname });
+  }
+  const link = dial(request, url);
+  const id = crypto.randomUUID();
+  links.set(id, link);
+  const upgraded = bun.upgrade(request, { data: id });
+  if (!upgraded) {
+    links.delete(id);
+    link.close();
+  }
+  return upgraded;
+};
+
+// queued behind the upstream's open while it is still connecting
+const forward = (link: WebSocket, data: Buffer | string): void => {
+  if (link.readyState === WebSocket.CONNECTING) {
+    link.addEventListener(
+      'open',
+      () => {
+        link.send(data);
+      },
+      { once: true },
+    );
+    return;
+  }
+  link.send(data);
+};
+
+const pipe = (socket: Bun.ServerWebSocket<string>, link: WebSocket): void => {
+  link.addEventListener('message', ({ data }: MessageEvent<ArrayBuffer | string>) => {
+    socket.send(data);
+  });
+  for (const name of ['close', 'error']) {
+    link.addEventListener(name, () => {
+      socket.close();
+    });
+  }
+};
+
+const hear = (socket: Bun.ServerWebSocket<string>, data: Buffer | string): void => {
+  const detail = frameOf(String(data));
+  if (detail.name === 'hello' || detail.name === 'inspect') {
+    answered(socket, detail);
+    return;
+  }
+  const [thread] = matching(detail.name === 'open' ? born(detail) : detail.id);
+  const events = [eventOf(detail)];
+  const { error, lines, receipts } = thread
+    ? apply(thread, { author: 'user', detail, events, name: detail.name })
+    : refused('no such thread');
+  socket.send(error === undefined ? commit(socket, lines, receipts) : JSON.stringify(threads));
+};
+
+const greet = (socket: Bun.ServerWebSocket<string>): void => {
+  socket.subscribe(socket.data);
+  if (socket.data === '/__hud/ws') {
+    socket.send(JSON.stringify(threads));
+    return;
+  }
+  watching.add(socket);
+  const lines = unanswered();
+  for (const [, line] of lines) {
+    socket.send(line);
+  }
+  if (lines.length > 0) {
+    commit(socket, [], [...new Set(lines.map(([thread]) => thread))]);
+  }
+};
+
 const server = Bun.serve<string>({
   fetch: async (request, bun) => {
     const url = new URL(request.url);
     const { pathname } = url;
     const route = agents.get(pathname);
     const page = pages[pathname];
-    if (channels.has(pathname)) {
-      return bun.upgrade(request, { data: pathname }) ? undefined : missing();
+    if (channels.has(pathname) || (upstream && request.headers.get('upgrade') === 'websocket')) {
+      return upgrade(request, url, bun) ? undefined : missing();
     }
     if (route) {
       return agent(bun, route, read(await request.text()));
@@ -320,36 +406,26 @@ const server = Bun.serve<string>({
   port: Number(option('port') ?? 8765),
   websocket: {
     close: (socket) => {
+      links.get(socket.data)?.close();
+      links.delete(socket.data);
       watching.delete(socket);
       tabs.delete(socket);
     },
     message: (socket, data) => {
-      const detail = frameOf(String(data));
-      if (detail.name === 'hello' || detail.name === 'inspect') {
-        answered(socket, detail);
+      const link = links.get(socket.data);
+      if (link) {
+        forward(link, data);
         return;
       }
-      const [thread] = matching(detail.name === 'open' ? born(detail) : detail.id);
-      const events = [eventOf(detail)];
-      const { error, lines, receipts } = thread
-        ? apply(thread, { author: 'user', detail, events, name: detail.name })
-        : refused('no such thread');
-      socket.send(error === undefined ? commit(socket, lines, receipts) : JSON.stringify(threads));
+      hear(socket, data);
     },
     open: (socket) => {
-      socket.subscribe(socket.data);
-      if (socket.data === '/__hud/ws') {
-        socket.send(JSON.stringify(threads));
+      const link = links.get(socket.data);
+      if (link) {
+        pipe(socket, link);
         return;
       }
-      watching.add(socket);
-      const lines = unanswered();
-      for (const [, line] of lines) {
-        socket.send(line);
-      }
-      if (lines.length > 0) {
-        commit(socket, [], [...new Set(lines.map(([thread]) => thread))]);
-      }
+      greet(socket);
     },
   },
 });
