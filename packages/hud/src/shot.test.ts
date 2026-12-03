@@ -9,7 +9,7 @@ const page = `<script>1</script><hud-link>layer</hud-link><div id="fixed" style=
 <img src="http://x.test/FAIL.png"><canvas id="good"></canvas><canvas id="bad"></canvas><video></video>
 <div id="scroller" style="overflow:auto">scrolled</div><div id="still">still</div>
 <p id="face" style="background-image:url(http://x.test/bg.png);font-family:Plex, 'Other', Cross">words<!-- c --></p>
-<svg><rect></rect></svg><i>BREAK</i>`;
+<svg><rect></rect></svg><main id="centred" style="margin-left:0px;margin-right:0px">c</main><i>BREAK</i>`;
 const sheets = `@font-face{font-family:Plex;src:url(plex.woff2) format("woff2"),url(plex.ttf)}
 @font-face{font-family:Other;src:url(other.ttf);font-weight:700;font-style:italic}
 @font-face{font-family:Unused;src:url(unused.ttf)}
@@ -101,6 +101,10 @@ beforeAll(() => {
   Object.assign(document.querySelector('#fixed')!, {
     getBoundingClientRect: () => new DOMRect(5, 6, 1, 1),
   });
+  // a Chrome that resolves an auto margin to 0px yet keeps `auto` in Typed OM; the rest have no Typed OM, as Firefox
+  Object.assign(document.querySelector('#centred')!, {
+    computedStyleMap: () => new Map([['margin-left', 'auto']]),
+  });
   Object.assign(document.querySelector('#text')!, { value: 'typed' });
   Object.assign(document.querySelector('#box')!, { checked: true });
   Object.assign(document.querySelector('textarea')!, { value: 'new' });
@@ -156,6 +160,7 @@ test('paint clones the page with its live state into an svg drawn on a canvas an
     '★',
     '<rect',
     'background:rgb(1, 2, 3)',
+    'margin-left:auto;margin-right:0px',
   ]) {
     expect(svg).toContain(part);
   }

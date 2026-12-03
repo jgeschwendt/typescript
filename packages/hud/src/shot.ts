@@ -50,8 +50,32 @@ const applied = async (url: string, apply: (data: string) => void): Promise<void
   }
 };
 
-const styleOf = (computed: CSSStyleDeclaration): string =>
-  [...computed].map((name) => `${name}:${computed.getPropertyValue(name)};`).join('');
+const margins = new Set([
+  'margin-block-end',
+  'margin-block-start',
+  'margin-bottom',
+  'margin-inline-end',
+  'margin-inline-start',
+  'margin-left',
+  'margin-right',
+  'margin-top',
+]);
+
+/**
+`source`'s computed style as declarations; an `auto` margin stays `auto` where Typed OM can tell (not Firefox), since some Chrome builds resolve it to 0px and the clone would lose its centring.
+*/
+const styleOf = (computed: CSSStyleDeclaration, source?: Element): string => {
+  const map = source && 'computedStyleMap' in source ? source.computedStyleMap() : undefined;
+  return [...computed]
+    .map((name) => {
+      const value =
+        margins.has(name) && map?.get(name)?.toString() === 'auto'
+          ? 'auto'
+          : computed.getPropertyValue(name);
+      return `${name}:${value};`;
+    })
+    .join('');
+};
 
 /**
 Fetch `url` into a data URL for `apply`, unless it is one already; a failed fetch leaves the clone as it was.
@@ -167,7 +191,7 @@ const twin = (node: Node, job: Job): Node[] => {
   }
   const computed = getComputedStyle(node);
   const copy = shell(node);
-  copy.setAttribute('style', styleOf(computed) + fixed(node, computed));
+  copy.setAttribute('style', styleOf(computed, node) + fixed(node, computed));
   for (const family of computed.fontFamily.split(',')) {
     job.families.add(family.replaceAll(/["']/gu, '').trim());
   }
