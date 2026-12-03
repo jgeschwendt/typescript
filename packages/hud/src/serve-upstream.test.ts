@@ -5,9 +5,15 @@ const { tmpdir } = process.getBuiltinModule('node:os');
 
 const directory = mkdtempSync(`${tmpdir()}/hud-upstream-`);
 const seen: string[] = [];
+const closed: string[] = [];
 const origin = Bun.serve({
-  fetch: (request) => {
+  fetch: (request, bun) => {
     const { pathname, search } = new URL(request.url);
+    if (request.headers.get('upgrade') === 'websocket') {
+      seen.push(`WS ${pathname}${search}`);
+      bun.upgrade(request);
+      return new Response();
+    }
     seen.push(`${request.method} ${pathname}${search}`);
     const routes: Record<string, () => Response> = {
       '/data.json': () => Response.json({ ok: true }),
@@ -21,6 +27,18 @@ const origin = Bun.serve({
   },
   hostname: '127.0.0.1',
   port: 0,
+  websocket: {
+    close: () => {
+      closed.push('upstream');
+    },
+    message: (socket, data) => {
+      if (data === 'bye') {
+        socket.close();
+        return;
+      }
+      socket.send(data);
+    },
+  },
 });
 Bun.env['XDG_STATE_HOME'] = `${directory}/state`;
 const watched = `${directory}/watched`;
@@ -107,4 +125,54 @@ test('only --watch dirs are watched upstream; a change is a reload frame', async
   await Bun.sleep(150);
   socket.close();
   expect(frames.slice(1)).toEqual(['{"reload":"site.css"}']);
+});
+
+const connect = async (path: string): Promise<WebSocket> => {
+  const socket = new WebSocket(`${base.replace('http', 'ws')}${path}`);
+  socket.binaryType = 'arraybuffer';
+  await new Promise((done) => {
+    socket.addEventListener('open', done);
+  });
+  return socket;
+};
+const next = async (socket: WebSocket): Promise<ArrayBuffer | string> => {
+  const { promise, resolve } = Promise.withResolvers<ArrayBuffer | string>();
+  socket.addEventListener(
+    'message',
+    ({ data }: MessageEvent<ArrayBuffer | string>) => {
+      resolve(data);
+    },
+    { once: true },
+  );
+  return promise;
+};
+
+test('a non-channel WebSocket upgrade is relayed: text, binary, and close both ways', async () => {
+  const socket = await connect('_next/hmr?id=7');
+  const text = next(socket);
+  socket.send('hello');
+  expect(await text).toBe('hello');
+  const binary = next(socket);
+  const bytes = new Uint8Array([1, 2, 3]);
+  socket.send(bytes);
+  expect(await binary).toEqual(bytes.buffer);
+  expect(seen).toContain('WS /_next/hmr?id=7');
+  // the upstream closing closes the tab's socket
+  const ended = new Promise((done) => {
+    socket.addEventListener('close', done);
+  });
+  socket.send('bye');
+  await ended;
+  // the tab closing closes the upstream's socket
+  const before = closed.length;
+  const second = await connect('_next/hmr?id=8');
+  const echo = next(second);
+  second.send('again');
+  expect(await echo).toBe('again');
+  second.close();
+  await Bun.sleep(100);
+  expect(closed.length).toBeGreaterThan(before);
+  // an Upgrade header without a handshake is no upgrade
+  const plain = await get('x/ws', { headers: { upgrade: 'websocket' } });
+  expect(plain.status).toBe(404);
 });
