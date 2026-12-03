@@ -1,0 +1,290 @@
+import { contextOf } from './context.js';
+
+/**
+The tag hud's host answers to: a valid custom element name, so the element can be defined and own its shadow root.
+*/
+const tag = 'hud-link-next';
+
+/**
+The boundary's one leak inward closed: selectors never cross a shadow root, but inherited properties do (a page's font, colour, spacing), so the host resets every property to its initial value and hud starts from nothing. One sheet, shared by every element.
+*/
+const reset = new CSSStyleSheet();
+reset.replaceSync(':host { all: initial; }');
+
+/**
+A thread as the server sends it: whole, keyed by `id`; every other field is the server's.
+*/
+type Thread = Readonly<Record<string, unknown> & { id: string }>;
+
+/**
+Whether a frame's value is a thread: an object with a string `id`.
+*/
+const isThread = (value: unknown): value is Thread =>
+  typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string';
+
+/**
+The first retry's wait, in milliseconds.
+*/
+const first = 250;
+
+/**
+The longest wait between retries, in milliseconds.
+*/
+const longest = 30_000;
+
+/**
+The wait before the next try after `tries` failed ones: doubling from a quarter second, never over thirty.
+*/
+const backoff = (tries: number): number => Math.min(first * 2 ** tries, longest);
+
+/**
+Hold a socket on `url` until `signal` aborts, handing `take` each frame; a closed socket reopens after its backoff, counted from zero again once a socket has opened. A retry due after the abort finds it and stops.
+*/
+const connect = (url: URL, signal: AbortSignal, take: (frame: unknown) => void): void => {
+  const attempt = (tries: number): void => {
+    if (signal.aborted) {
+      return;
+    }
+    const socket = new WebSocket(url);
+    const close = (): void => {
+      socket.close();
+    };
+    let failed = tries;
+    signal.addEventListener('abort', close, { once: true });
+    socket.addEventListener('open', () => {
+      failed = 0;
+    });
+    socket.addEventListener('message', ({ data }: MessageEvent<string>) => {
+      take(JSON.parse(data));
+    });
+    socket.addEventListener('close', () => {
+      signal.removeEventListener('abort', close);
+      setTimeout(() => {
+        attempt(failed + 1);
+      }, backoff(failed));
+    });
+  };
+  attempt(0);
+};
+
+/**
+`<hud-link-next>`, hud's host on the page. It owns an open shadow root, so the page's CSS stays out, and marks each connection with a `signal` that is aborted when the element leaves the document: whatever hud attaches lives exactly one connection. `server` on the element is the URL of the hud server the page talks to, whichever runs it; while connected, the element holds that server's threads for the page.
+*/
+class HudLink extends HTMLElement {
+  public static readonly observedAttributes = ['server'];
+
+  #life = new AbortController();
+  #socket = new AbortController();
+  #threads: ReadonlyMap<string, Thread> = new Map();
+
+  public constructor() {
+    super();
+    // open, so the platform's own shadowRoot is how hud reaches it
+    this.attachShadow({ mode: 'open' }).adoptedStyleSheets = [reset];
+    // out of the document until connected: an upgrade's attributes open no socket before its connect does
+    this.#life.abort();
+  }
+
+  /**
+  Aborted while the element is out of the document; a fresh one on every connection.
+  */
+  public get signal(): AbortSignal {
+    return this.#life.signal;
+  }
+
+  /**
+  The page's threads by id, as the server last sent them; replaced whole, never changed in place, and announced by a `threads` event.
+  */
+  public get threads(): ReadonlyMap<string, Thread> {
+    return this.#threads;
+  }
+
+  /**
+  The hud server's URL, read live from the `server` attribute: resolved against the page, so a relative value is the page's own host and an empty one the page itself; `undefined` with no attribute or one that is no URL.
+  */
+  public get server(): URL | undefined {
+    const value = this.getAttribute('server');
+    return value === null ? undefined : (URL.parse(value, document.baseURI) ?? undefined);
+  }
+
+  /**
+  Move the thread `id` to `point` on `element`, its `left` and `top` each a percent of the box, posting the element's context: the server answers with the thread, whole, on its new anchor.
+  */
+  public async anchor(
+    id: string,
+    element: Element,
+    point: Readonly<{ left: number; top: number }>,
+  ): Promise<void> {
+    await this.#post('anchor', { context: contextOf(element), id, ...point });
+  }
+
+  /**
+  Delete the thread `id`: the server answers with the page's list, which no longer holds it.
+  */
+  public async delete(id: string): Promise<void> {
+    await this.#post('delete', { id });
+  }
+
+  /**
+  Edit the message `message` of the thread `id` to say `text` (the thread's opening message has the thread's id): the server answers with the thread, whole, edited.
+  */
+  public async edit(id: string, message: string, text: string): Promise<void> {
+    await this.#post('edit', { id, message, text });
+  }
+
+  /**
+  Open a thread on `element` with `text`, posting the element's context under an id the page makes, so sending it again opens nothing new. Resolves with the id once the server has taken it; the thread itself arrives over the socket.
+  */
+  public async open(element: Element, text: string): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.#post('open', { context: contextOf(element), id, text });
+    return id;
+  }
+
+  /**
+  Mark the agent's reply on the thread `id` read by the user: the server answers with the thread, whole, its reply read.
+  */
+  public async read(id: string): Promise<void> {
+    await this.#post('read', { id });
+  }
+
+  /**
+  Reopen the resolved thread `id`: the server answers with the thread, whole, open again.
+  */
+  public async reopen(id: string): Promise<void> {
+    await this.#post('reopen', { id });
+  }
+
+  /**
+  Reply on the thread `id` with `text`, under a message id the page makes, so sending it again adds nothing new. Resolves with the message's id once the server has taken it; the thread, whole, arrives over the socket.
+  */
+  public async reply(id: string, text: string): Promise<string> {
+    const message = crypto.randomUUID();
+    await this.#post('reply', { id, message, text });
+    return message;
+  }
+
+  /**
+  Resolve the thread `id`: the server answers with the thread, whole, resolved.
+  */
+  public async resolve(id: string): Promise<void> {
+    await this.#post('resolve', { id });
+  }
+
+  public attributeChangedCallback(): void {
+    if (!this.signal.aborted) {
+      this.#open();
+    }
+  }
+
+  public connectedCallback(): void {
+    this.#life = new AbortController();
+    this.#open();
+  }
+
+  public disconnectedCallback(): void {
+    this.#life.abort();
+    this.#socket.abort();
+  }
+
+  /**
+  Close any socket and, with a server, open one: the page in its URL, the whole list as its first frame, one thread per frame after; a dropped socket retries with backoff until the element leaves or the server changes.
+  */
+  #open(): void {
+    this.#socket.abort();
+    this.#socket = new AbortController();
+    this.#take([]);
+    const url = this.server;
+    if (url === undefined) {
+      return;
+    }
+    url.protocol = url.protocol.replace('http', 'ws');
+    url.searchParams.set('page', location.pathname);
+    connect(url, this.#socket.signal, (frame) => {
+      this.#take(frame);
+    });
+  }
+
+  /**
+  One write: a `POST` of `action` and its fields, with the page, to the server, answered `204` once taken; its result arrives over the socket. Rejects with no server, or with the status the server refused it with.
+  The JSON goes as text, a simple request: a server on another origin answers with `Access-Control-Allow-Origin` and no preflight.
+  */
+  async #post(action: string, fields: Readonly<Record<string, unknown>>): Promise<void> {
+    const url = this.server;
+    if (url === undefined) {
+      throw new Error(`hud: ${action} needs a server`);
+    }
+    url.protocol = url.protocol.replace('ws', 'http');
+    const response = await fetch(url, {
+      body: JSON.stringify({ action, ...fields, page: location.pathname }),
+      method: 'POST',
+      signal: this.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`hud: the server refused the ${action}, ${response.status}`);
+    }
+  }
+
+  /**
+  A list frame replaces every thread; a thread frame replaces the one with its id, or adds it; any other frame is dropped.
+  */
+  #take(frame: unknown): void {
+    if (Array.isArray(frame) && frame.every((each) => isThread(each))) {
+      this.#threads = new Map(frame.map((thread) => [thread.id, thread]));
+    } else if (isThread(frame)) {
+      const threads = new Map(this.#threads);
+      this.#threads = threads.set(frame.id, frame);
+    } else {
+      return;
+    }
+    this.dispatchEvent(new Event('threads'));
+  }
+}
+
+/**
+What `mount` sets on the element: `server` a hud server's URL, `false` to drop it; an option left out leaves the element's attribute as it is.
+*/
+type Options = { server?: string | false | undefined };
+
+/**
+Start hud: define `<hud-link-next>` (a page that loads hud twice keeps the first definition), then mount on the page's own element, or add one to the body when it has none. `server` sets or removes the attribute. Mounting again returns the same element.
+*/
+const mount = ({ server }: Options = {}): HudLink => {
+  if (!customElements.get(tag)) {
+    customElements.define(tag, HudLink);
+  }
+  const element = document.querySelector(tag) ?? document.createElement(tag);
+  if (!element.isConnected) {
+    document.body.append(element);
+  }
+  if (server === false) {
+    element.removeAttribute('server');
+  } else if (server !== undefined) {
+    element.setAttribute('server', server);
+  }
+  return element;
+};
+
+/**
+The `<script type="module" src>` that loaded this file, the one-line install; undefined when it was imported.
+*/
+const ownScript = (): HTMLScriptElement | undefined =>
+  [...document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')].find(
+    ({ src }) => src === import.meta.url,
+  );
+
+// loaded by its own script tag, hud mounts once, its `data-server` the server; imported, it waits for mount()
+const script = ownScript();
+if (script) {
+  const { server } = script.dataset;
+  mount({ server });
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    [tag]: HudLink;
+  }
+}
+
+export type { Context } from './context.js';
+export { HudLink, type Options, type Thread, backoff, mount, tag };

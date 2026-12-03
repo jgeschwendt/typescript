@@ -41,7 +41,7 @@ const gates: readonly Gate[] = [
   {
     command: span(
       'tsc',
-      'bunx tsc -p . && (cd packages/dandori && bunx tsrs -p .) && cd packages/verax && bunx tsc --noEmit',
+      'bunx tsc -p . && (cd packages/dandori && bunx tsrs -p .) && (cd packages/hud-link && bunx tsrs -p .) && cd packages/verax && bunx tsc --noEmit',
     ),
     ms: tscMs,
     name: 'tsc',

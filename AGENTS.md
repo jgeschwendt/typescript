@@ -43,11 +43,11 @@ edges:
 
 ## Map
 
-| node            | kind      | purpose                                                                                                                                                                                            | unfold                                                               |
-| --------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| packages        | container | Three shipped configs, the verax runtime-type library and two private layers. oxlint and oxfmt carry a base ruleset and its guard tests; hud is a browser comment layer; dandori the stamped gate. | `stele unfold packages` · or read `packages/AGENTS.md`               |
-| packages/oxfmt  | container | Canonical oxfmt settings — formatter companion to @jlg/oxlint. oxfmtrc.json holds the opinions; index.js merges it in (oxfmt has no `extends`). Repo-local keys stay in the consumer.              | `stele unfold packages/oxfmt` · or read `packages/oxfmt/AGENTS.md`   |
-| packages/oxlint | container | Shareable oxlint base config. index.js is the whole base; defineConfig() adds overrides per detected bun/next/react/typescript, returns one flat config. Maximalist.                               | `stele unfold packages/oxlint` · or read `packages/oxlint/AGENTS.md` |
+| node            | kind      | purpose                                                                                                                                                                                                  | unfold                                                               |
+| --------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| packages        | container | Three shipped configs, the verax runtime-type library and three private layers. oxlint and oxfmt carry a base ruleset and its guard tests; hud is a comment layer, hud-link its rebuild; dandori a gate. | `stele unfold packages` · or read `packages/AGENTS.md`               |
+| packages/oxfmt  | container | Canonical oxfmt settings — formatter companion to @jlg/oxlint. oxfmtrc.json holds the opinions; index.js merges it in (oxfmt has no `extends`). Repo-local keys stay in the consumer.                    | `stele unfold packages/oxfmt` · or read `packages/oxfmt/AGENTS.md`   |
+| packages/oxlint | container | Shareable oxlint base config. index.js is the whole base; defineConfig() adds overrides per detected bun/next/react/typescript, returns one flat config. Maximalist.                                     | `stele unfold packages/oxlint` · or read `packages/oxlint/AGENTS.md` |
 
 ## Indexes
 
