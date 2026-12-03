@@ -117,6 +117,67 @@ test('serves the dir with the layer injected, nothing cached', async () => {
   ]);
 });
 
+const foreign = 'http://evil.example';
+const own = base.slice(0, -1);
+// Bun's WebSocket takes headers; lib DOM types its constructor without them
+const construct: (target: typeof WebSocket, rest: [string, Bun.WebSocketOptions]) => WebSocket =
+  Reflect.construct;
+const opens = async (path: string, origin: string): Promise<boolean> => {
+  const socket = construct(WebSocket, [
+    `${base.replace('http', 'ws')}${path}`,
+    { headers: { origin } },
+  ]);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  socket.addEventListener('open', () => {
+    resolve(true);
+  });
+  socket.addEventListener('close', () => {
+    resolve(false);
+  });
+  const isOpen = await promise;
+  socket.close();
+  return isOpen;
+};
+const statusOf = async (path: string, init: RequestInit): Promise<number> => {
+  const response = await get(`${base}${path}`, init);
+  return response.status;
+};
+
+test('a foreign Host or Origin is refused 403 on a route and on each channel; its own passes', async () => {
+  const reply = { body: '{"id":"nope","text":"x"}', method: 'POST' };
+  expect(
+    await Promise.all([
+      statusOf('__hud/threads', { headers: { host: 'evil.example' } }),
+      statusOf('__hud/threads', { headers: { host: `evil.example:${server.port}` } }),
+      statusOf('__hud/threads', { headers: { origin: foreign } }),
+      statusOf('__hud/threads', { headers: { origin: 'null' } }),
+      statusOf('__hud/reply', { ...reply, headers: { origin: foreign } }),
+      statusOf('', { headers: { origin: foreign } }),
+      statusOf('__hud/ws', { headers: { origin: foreign, upgrade: 'websocket' } }),
+      statusOf('__hud/watch', { headers: { origin: foreign, upgrade: 'websocket' } }),
+    ]),
+  ).toEqual([403, 403, 403, 403, 403, 403, 403, 403]);
+  expect(
+    await Promise.all([
+      statusOf('__hud/threads', {}),
+      statusOf('__hud/threads', { headers: { origin: own } }),
+      statusOf('__hud/threads', {
+        headers: { host: `LOCALHOST:${server.port}`, origin: `http://localhost:${server.port}` },
+      }),
+      statusOf('__hud/reply', { ...reply, headers: { origin: own } }),
+    ]),
+  ).toEqual([200, 200, 200, 404]);
+  expect(
+    await Promise.all([
+      opens('__hud/ws', foreign),
+      opens('__hud/watch', foreign),
+      opens('__hud/ws', own),
+      opens('__hud/watch', own),
+    ]),
+  ).toEqual([false, false, true, true]);
+  await Bun.sleep(30);
+});
+
 const request = async (query: string): Promise<[number, unknown]> => {
   const response = await get(`${base}__hud/inspect?${query}`);
   return [response.status, await response.json()];
