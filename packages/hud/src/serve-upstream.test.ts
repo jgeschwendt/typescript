@@ -6,13 +6,22 @@ const { tmpdir } = process.getBuiltinModule('node:os');
 const directory = mkdtempSync(`${tmpdir()}/hud-upstream-`);
 const seen: string[] = [];
 const closed: string[] = [];
+const origins: string[] = [];
 const origin = Bun.serve({
-  fetch: (request, bun) => {
+  fetch: async (request, bun) => {
     const { pathname, search } = new URL(request.url);
     if (request.headers.get('upgrade') === 'websocket') {
       seen.push(`WS ${pathname}${search}`);
+      origins.push(request.headers.get('origin') ?? 'none');
       bun.upgrade(request);
       return new Response();
+    }
+    if (pathname === '/echo') {
+      return Response.json({
+        body: await request.text(),
+        origin: request.headers.get('origin') ?? 'none',
+        type: request.headers.get('content-type') ?? 'none',
+      });
     }
     seen.push(`${request.method} ${pathname}${search}`);
     const routes: Record<string, () => Response> = {
@@ -127,11 +136,33 @@ test('only --watch dirs are watched upstream; a change is a reload frame', async
   expect(frames.slice(1)).toEqual(['{"reload":"site.css"}']);
 });
 
-const connect = async (path: string): Promise<WebSocket> => {
-  const socket = new WebSocket(`${base.replace('http', 'ws')}${path}`);
+const foreign = 'http://evil.example';
+const own = base.slice(0, -1);
+
+test('a relayed POST arrives with its body, content-type and the browser Origin', async () => {
+  const [sent, bare] = await Promise.all([
+    get('echo', {
+      body: '{"a":1}',
+      headers: { 'content-type': 'application/json', origin: own },
+      method: 'POST',
+    }),
+    get('echo', { method: 'POST' }),
+  ]);
+  expect([await sent.json(), await bare.json()]).toEqual([
+    { body: '{"a":1}', origin: own, type: 'application/json' },
+    { body: '', origin: 'none', type: 'none' },
+  ]);
+});
+
+// Bun's WebSocket takes headers; lib DOM types its constructor without them
+const construct: (target: typeof WebSocket, rest: [string, Bun.WebSocketOptions]) => WebSocket =
+  Reflect.construct;
+const connect = async (path: string, headers: Record<string, string> = {}): Promise<WebSocket> => {
+  const socket = construct(WebSocket, [`${base.replace('http', 'ws')}${path}`, { headers }]);
   socket.binaryType = 'arraybuffer';
   await new Promise((done) => {
     socket.addEventListener('open', done);
+    socket.addEventListener('close', done);
   });
   return socket;
 };
@@ -146,6 +177,40 @@ const next = async (socket: WebSocket): Promise<ArrayBuffer | string> => {
   );
   return promise;
 };
+
+test('a relayed request or upgrade from a foreign Host or Origin is refused 403, never reaching the upstream', async () => {
+  const refused = await Promise.all([
+    get('data.json', { headers: { host: 'evil.example' } }),
+    get('data.json', { headers: { origin: foreign } }),
+    get('_next/hmr?id=9', { headers: { origin: foreign, upgrade: 'websocket' } }),
+  ]);
+  const socket = await connect('_next/hmr?id=9', { origin: foreign });
+  expect([...refused.map(({ status }) => status), socket.readyState]).toEqual([
+    403,
+    403,
+    403,
+    WebSocket.CLOSED,
+  ]);
+  expect(seen.filter((line) => line.endsWith('id=9') || line === 'GET /data.json')).toEqual([
+    'GET /data.json',
+  ]);
+});
+
+test('a relayed upgrade carries the browser Origin upstream, none when the client sent none', async () => {
+  origins.length = 0;
+  const bare = await connect('_next/hmr?id=1');
+  const browser = await connect('_next/hmr', { origin: own });
+  // an echo back proves each upstream socket is up
+  const echoes = Promise.all([next(bare), next(browser)]);
+  bare.send('a');
+  browser.send('b');
+  expect([await echoes, origins]).toEqual([
+    ['a', 'b'],
+    ['none', own],
+  ]);
+  bare.close();
+  browser.close();
+});
 
 test('a non-channel WebSocket upgrade is relayed: text, binary, and close both ways', async () => {
   const socket = await connect('_next/hmr?id=7');

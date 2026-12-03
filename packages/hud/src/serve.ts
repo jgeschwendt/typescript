@@ -34,6 +34,11 @@ const queued = 'open.waiting.queued';
 const load: (text: string) => Old[] = JSON.parse;
 const read: (text: string) => Detail = JSON.parse;
 const frameOf: (text: string) => Answer | Detail = JSON.parse;
+// Bun's WebSocket takes headers; lib DOM types its constructor without them
+const construct: (
+  target: typeof WebSocket,
+  rest: [URL | string, Bun.WebSocketOptions],
+) => WebSocket = Reflect.construct;
 const option = (name: string): string | undefined =>
   Bun.argv.find((_argument, index, argv) => argv[index - 1] === `--${name}`);
 const options = (name: string): string[] =>
@@ -158,21 +163,45 @@ const inject = (html: string): string =>
     : html.replace('</body>', () => `<hud-link server></hud-link>${client}</body>`);
 
 /**
-Fetch the request's path from the upstream with its method, redirects left to the browser; relay status, content-type and location, the layer injected into HTML.
+The headers of `from` named in `names`, set on `to`.
 */
-const relay = async ({ method }: Request, { pathname, search }: URL): Promise<Response> => {
+const pass = (from: Headers, names: string[], to = new Headers()): Headers => {
+  for (const name of names) {
+    const value = from.get(name);
+    if (value !== null) {
+      to.set(name, value);
+    }
+  }
+  return to;
+};
+
+/**
+Whether a request came to this server from one of its own pages or from no page at all: its Host is the bound address or localhost on the listening port, and its Origin, when it carries one, is the same. Anything else is another site in the browser reaching for the threads.
+*/
+const own = (request: Request, bun: Bun.Server<string>): boolean => {
+  const origins = new Set([bun.url.origin, bun.url.origin.replace('127.0.0.1', 'localhost')]);
+  // a request with no Host has a bare path, no origin: refused
+  return (
+    origins.has(String(URL.parse(request.url)?.origin)) &&
+    origins.has(request.headers.get('origin') ?? bun.url.origin)
+  );
+};
+
+/**
+Fetch the request's path from the upstream with its method, body, content-type and Origin, redirects left to the browser; relay status, content-type and location, the layer injected into HTML.
+*/
+const relay = async (
+  { body, headers: sent, method }: Request,
+  { pathname, search }: URL,
+): Promise<Response> => {
   // dot-relative: a path opening `//` is a path, never a protocol-relative host
   const response = await fetch(new URL(`.${pathname}${search}`, upstream), {
+    body,
+    headers: pass(sent, ['content-type', 'origin']),
     method,
     redirect: 'manual',
   });
-  const relayed = new Headers(headers);
-  for (const name of ['content-type', 'location']) {
-    const value = response.headers.get(name);
-    if (value !== null) {
-      relayed.set(name, value);
-    }
-  }
+  const relayed = pass(response.headers, ['content-type', 'location'], new Headers(headers));
   const html = relayed.get('content-type')?.startsWith('text/html') === true;
   return new Response(html ? inject(await response.text()) : response.body, {
     headers: relayed,
@@ -302,13 +331,16 @@ const born = (detail: Detail): string => {
 const links = new Map<string, WebSocket>();
 
 /**
-Upgrade a hud channel under its path; any other upgrade (an upstream is set) opens the matching socket to the upstream, same path and search, the requested subprotocols forwarded.
+Upgrade a hud channel under its path; any other upgrade (an upstream is set) opens the matching socket to the upstream, same path and search, the requested subprotocols and the Origin forwarded.
 */
 const dial = (request: Request, { pathname, search }: URL): WebSocket => {
-  const link = new WebSocket(
+  const link = construct(WebSocket, [
     new URL(`.${pathname}${search}`, upstream?.href.replace(/^http/u, 'ws')),
-    request.headers.get('sec-websocket-protocol')?.split(/\s*,\s*/u) ?? [],
-  );
+    {
+      headers: pass(request.headers, ['origin']),
+      protocols: request.headers.get('sec-websocket-protocol')?.split(/\s*,\s*/u) ?? [],
+    },
+  ]);
   link.binaryType = 'arraybuffer';
   return link;
 };
@@ -388,6 +420,9 @@ const greet = (socket: Bun.ServerWebSocket<string>): void => {
 
 const server = Bun.serve<string>({
   fetch: async (request, bun) => {
+    if (!own(request, bun)) {
+      return new Response('forbidden', { headers, status: 403 });
+    }
     const url = new URL(request.url);
     const { pathname } = url;
     const route = agents.get(pathname);
