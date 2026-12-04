@@ -258,6 +258,19 @@ const hudVariables = [
   '--hud-line',
   '--hud-muted',
 ];
+// the owner's moves: the events a host sends on, whether the layer dispatched them or a page script did
+const moves = [
+  'anchor',
+  'delete',
+  'edit',
+  'open',
+  'read',
+  'reopen',
+  'reply',
+  'resolve',
+] as const satisfies (keyof HudEvents)[];
+// the events the layer dispatched itself, which a framed page's `<hud-link>` does not pass back to the host
+const told = new WeakSet<Event>();
 const queued = 'open.waiting.queued';
 const shotKey = 'hud:shot:compose';
 const inspectKey = 'hud:inspect:compose';
@@ -277,20 +290,22 @@ const create = <Tag extends keyof HTMLElementTagNameMap>(
 };
 
 /**
+Dispatch the layer's own `type` event on `port`; false when a listener cancelled it.
+*/
+const tell = (port: Element, type: string, detail: unknown): boolean => {
+  const event = new CustomEvent(type, { bubbles: true, cancelable: true, composed: true, detail });
+  told.add(event);
+  return port.dispatchEvent(event);
+};
+
+/**
 Dispatch `hud:<name>` on the host, and on a framed page's own `<hud-link>`; false when either cancelled it, which is how the host says the send failed.
 */
 const emit = <Name extends keyof HudEvents>(
   layer: Layer,
   name: Name,
   detail: HudEvents[Name],
-): boolean =>
-  [...layer.ports]
-    .map((port) =>
-      port.dispatchEvent(
-        new CustomEvent(`hud:${name}`, { bubbles: true, cancelable: true, composed: true, detail }),
-      ),
-    )
-    .every(Boolean);
+): boolean => [...layer.ports].map((port) => tell(port, `hud:${name}`, detail)).every(Boolean);
 
 /**
 The windows a gesture may land in: the layer's own, and the framed page's.
@@ -1827,6 +1842,23 @@ const requests = (layer: Layer, port: Element, signal: AbortSignal): void => {
 };
 
 /**
+The owner's moves a page script dispatches on `port`, a framed page's own `<hud-link>`: each is dispatched once on the host, where the layer's own are, and cancelled on `port` when the host cancels it. What the layer dispatched on `port` itself the host has already heard.
+*/
+const relay = (layer: Layer, port: Element, signal: AbortSignal): void => {
+  for (const name of moves) {
+    port.addEventListener(
+      `hud:${name}`,
+      (event) => {
+        if (!told.has(event) && !tell(layer.host, event.type, event.detail)) {
+          event.preventDefault();
+        }
+      },
+      { signal },
+    );
+  }
+};
+
+/**
 The keys and the pointer, heard in `page`: the layer's own document, or the framed page's.
 */
 const watch = (layer: Layer, page: Document, signal: AbortSignal): void => {
@@ -1908,6 +1940,11 @@ const listen = (layer: Layer, signal: AbortSignal): void => {
   }
   for (const port of layer.ports) {
     requests(layer, port, signal);
+  }
+  // the host needs no relay: what is dispatched on it is already there
+  const framed = layer.ports.difference(new Set([layer.host]));
+  for (const port of framed) {
+    relay(layer, port, signal);
   }
   observe(layer, signal);
 };
@@ -2079,6 +2116,7 @@ export {
   type Link,
   type Message,
   mount,
+  moves,
   type Options,
   pointAt,
   type Thread,

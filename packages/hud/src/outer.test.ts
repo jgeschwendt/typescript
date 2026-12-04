@@ -79,7 +79,7 @@ test('the crossings carry the moves the code makes', async () => {
   const link = await source('link.ts');
   const serve = await source('serve.ts');
   const mount = await source('mount.ts');
-  const list = found(link, /const names = \[(?<list>.*?)\] as const/gsu, 'list').join(' ');
+  const list = found(mount, /const moves = \[(?<list>.*?)\] as const/gsu, 'list').join(' ');
   const names = words(list);
   const routes = found(serve, /\[routes\.(?<route>\w+), \['/gu, 'route');
   const body = found(mount, /type HudEvents = \{(?<body>.*?)\n\};/gsu, 'body').join('\n');

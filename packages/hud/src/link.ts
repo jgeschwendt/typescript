@@ -1,4 +1,5 @@
 import { type Hud, type HudEvents, type Thread, gather, pointAt, resolve } from './index.js';
+import { moves } from './mount.js';
 import { apply, birth, eventOf } from './moves.js';
 import { type Ask, type Detail, type Name, type Push, eventName, routes } from './protocol.js';
 
@@ -10,16 +11,6 @@ const middle = 50;
 const scroll = 'hud:scroll';
 // the browser's own threads, one list for every page of the origin
 const kept = 'hud:local';
-const names = [
-  'anchor',
-  'delete',
-  'edit',
-  'open',
-  'read',
-  'reopen',
-  'reply',
-  'resolve',
-] as const satisfies Name[];
 // what a frame lacks until its event fills it
 const blank = { id: '', page: '', selector: '', text: '', x: 0, y: 0 };
 
@@ -269,7 +260,8 @@ const link = (hud: Hud, host: Element | null, pane?: HTMLIFrameElement): void =>
     live.held = detail.threads;
     store(live.held);
   });
-  for (const name of names) {
+  // heard on the host alone: the layer passes on to it what a page script dispatches on a framed page's own `<hud-link>`
+  for (const name of moves satisfies readonly Name[]) {
     host?.addEventListener(eventName(name), (event) => {
       send(live, name, event);
     });

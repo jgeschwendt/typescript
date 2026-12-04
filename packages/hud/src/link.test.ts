@@ -328,3 +328,51 @@ test('under a shell the page is the frame’s: the tab takes its title and tells
   ]);
   outer!.mockRestore();
 });
+
+/**
+The names of the frames `socket` was sent since the last look.
+*/
+const moves = (socket: Socket): string[] =>
+  socket.sent.splice(0).map((text) => parseNames(text).name);
+/**
+A page script's event on `port`, as plain as a page writes it; false when it was cancelled.
+*/
+const said = (port: Element, name: string, detail: unknown): boolean =>
+  port.dispatchEvent(new CustomEvent(name, { cancelable: true, detail }));
+
+test('an owner’s move a page script dispatches on its <hud-link> is sent once, framed or not, and the layer’s own once', async () => {
+  const open = { selector: '#top', text: 'from the page', x: 1, y: 2 };
+  // no shell: the page's element is the host
+  up(true);
+  sockets[0]!.open();
+  expect([said(host(), 'hud:open', open), moves(sockets[0]!)]).toEqual([true, ['hello', 'open']]);
+  reload();
+  // a shell: the page's element is the frame's own
+  const pane = document.createElement('iframe');
+  const hud = mount({ frame: pane, served: true, shoot: blankShot });
+  mounted.push(hud);
+  link(hud, host(), pane);
+  const socket = sockets.at(-1)!;
+  const page = await turn(pane, sheet);
+  const port = page.querySelector('hud-link')!;
+  // no open socket: the page's move is cancelled where it was dispatched
+  expect([said(port, 'hud:open', open), moves(socket)]).toEqual([false, []]);
+  socket.open();
+  expect([
+    said(port, 'hud:open', open),
+    said(port, 'hud:reply', { id: 'a', text: 'more' }),
+    said(port, 'hud:edit', { id: 'a', index: 0, text: 'else' }),
+    moves(socket),
+  ]).toEqual([true, true, true, ['hello', 'open', 'reply', 'edit']]);
+  // the layer's own move, which it dispatches on both elements, is sent once too
+  const messages = [{ at: '2026-12-01T00:00:00Z', author: 'user', text: open.text }];
+  socket.say(
+    JSON.stringify([
+      { ...open, id: 'a', messages, page: 'srcdoc', state: 'open.waiting.queued', status: 'open' },
+    ]),
+  );
+  const shadow = host().querySelector('div')!.shadowRoot!;
+  shadow.querySelector<HTMLElement>('button[data-status]')!.click();
+  shadow.querySelector<HTMLElement>('[aria-label="Resolve"]')!.click();
+  expect(moves(socket)).toEqual(['resolve']);
+});

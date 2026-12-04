@@ -74,6 +74,29 @@ test('the shell’s client frames the page it was asked for and outlives its rel
   expect(parse(await stored.text())).toMatchObject([
     { context: 'p "first" · under "One"', page: '/', selector: '#lead' },
   ]);
+  // a page script's moves, on the framed page's own <hud-link>, are the owner's: each written once
+  const port = pane.contentDocument!.querySelector('hud-link')!;
+  const threads = async (): Promise<Thread[]> => {
+    const listed = await get(`${base}__hud/threads`);
+    return parse(await listed.text());
+  };
+  port.dispatchEvent(
+    new CustomEvent('hud:open', { detail: { selector: 'h1', text: 'asked', x: 1, y: 2 } }),
+  );
+  await until(() => pins() === 2);
+  const [, asked] = await threads();
+  port.dispatchEvent(new CustomEvent('hud:reply', { detail: { id: asked!.id, text: 'said' } }));
+  const words = async (): Promise<string[][]> => {
+    const listed = await threads();
+    return listed.map(({ messages }) => messages.map(({ text }) => text));
+  };
+  await until(async () => {
+    const [, second] = await words();
+    return second!.length > 1;
+  });
+  // a second send would have landed by now, the socket's frames taken in order
+  await Bun.sleep(50);
+  expect(await words()).toEqual([['here'], ['asked', 'said']]);
   // a watched change: the frame's window is reloaded, the tab's never (happy-dom's frame does not survive a reload, so it is only asked)
   const [inner, whole] = [pane.contentWindow!.location, location].map((place) =>
     spyOn(place, 'reload').mockReturnValue(),
