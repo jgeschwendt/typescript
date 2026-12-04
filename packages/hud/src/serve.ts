@@ -1,7 +1,6 @@
 import type { ThreadEvent } from './machines.js';
 import type { Inspect } from './mount.js';
 import {
-  type Detail,
   type Move,
   type Outcome,
   type Stored,
@@ -13,15 +12,21 @@ import {
   said,
   apply as step,
 } from './moves.js';
+import {
+  type AgentMove,
+  type AgentRequest,
+  type Answer,
+  type Detail,
+  type Push,
+  type Refusal,
+  type WatchLine,
+  routes,
+} from './protocol.js';
 
-// a browser's frames that are not thread events: its page on connect, the state it read for an inspect request (null: no such element)
-type Answer =
-  | { name: 'hello'; page: string }
-  | { name: 'inspect'; request: string; state: Inspect | null };
 type Reply = Inspect | null | undefined;
 type Old = Omit<Stored, 'state'> & { state?: string };
 type AgentType = 'agent.read' | 'agent.reply' | 'agent.resolve' | 'agent.status' | 'delete';
-type Route = [name: string, type: AgentType, reads: boolean];
+type Route = [name: AgentMove, type: AgentType, reads: boolean];
 
 const { mkdirSync, renameSync, rmSync, watch, writeFileSync } = process.getBuiltinModule('node:fs');
 const { dirname, join, resolve } = process.getBuiltinModule('node:path');
@@ -29,10 +34,12 @@ const { dirname, join, resolve } = process.getBuiltinModule('node:path');
 // a burst of file events becomes one frame per path after this many milliseconds
 const debounce = 50;
 const headers = { 'cache-control': 'no-store' };
-const channels = new Set(['/__hud/watch', '/__hud/ws']);
+const channels = new Set<string>([routes.watch, routes.ws]);
 const queued = 'open.waiting.queued';
 const load: (text: string) => Old[] = JSON.parse;
-const read: (text: string) => Detail = JSON.parse;
+const read: (text: string) => AgentRequest = JSON.parse;
+// every frame a browser is sent is one of the protocol's
+const push = (frame: Push): string => JSON.stringify(frame);
 const frameOf: (text: string) => Answer | Detail = JSON.parse;
 // Bun's WebSocket takes headers; lib DOM types its constructor without them
 const construct: (
@@ -55,7 +62,7 @@ mkdirSync(dirname(store), { recursive: true });
 // a box comment's screenshot lives beside the store, one `<thread id>.png` each
 const shots = `${store}.shots`;
 const shotPath = (id: string): string => `${shots}/${id}.png`;
-const shotUrl = /^\/__hud\/shot\/(?<id>[\w-]+)\.png$/u;
+const shotName = /^(?<id>[\w-]+)\.png$/u;
 const pngData = /^data:image\/png;base64,(?<base64>[\w+/=]+)$/u;
 
 /**
@@ -76,17 +83,17 @@ try {
   // missing or unreadable: no threads
 }
 
-const unanswered = (): [Stored, string][] =>
+const unanswered = (): [Stored, WatchLine][] =>
   threads
     .filter(({ status }) => status === 'open')
     .flatMap((thread) =>
       thread.messages
         .slice(thread.messages.findLastIndex(({ author }) => author === 'agent') + 1)
-        .map((message): [Stored, string] => [thread, said(thread, message)]),
+        .map((message): [Stored, WatchLine] => [thread, said(thread, message)]),
     );
 const matching = (id: string): Stored[] => threads.filter((thread) => thread.id.startsWith(id));
 
-// who is listening on /__hud/watch: a user line they were sent is read
+// who is listening on the watch channel: a user line they were sent is read
 const watching = new Set<Bun.ServerWebSocket<string>>();
 
 /**
@@ -106,55 +113,59 @@ Persist, publish the threads to every browser and `lines` to every watcher, and 
 */
 const commit = (
   to: Bun.Server<string> | Bun.ServerWebSocket<string>,
-  lines: string[],
+  lines: WatchLine[],
   receipts: Stored[] = [],
 ): string => {
   const delivered = watching.size > 0 ? receipts : [];
   for (const thread of delivered) {
     apply(thread, reading);
   }
-  const frame = JSON.stringify(threads);
+  const frame = push(threads);
   writeFileSync(`${store}.tmp`, JSON.stringify(threads, undefined, 1));
   renameSync(`${store}.tmp`, store);
-  to.publish('/__hud/ws', frame);
+  to.publish(routes.ws, frame);
   for (const line of lines) {
-    to.publish('/__hud/watch', line);
+    to.publish(routes.watch, line);
   }
   return frame;
 };
 
 // the agent's moves: a reply or a resolve reads a queued comment first
 const agents = new Map<string, Route>([
-  ['/__hud/delete', ['delete', 'delete', false]],
-  ['/__hud/read', ['read', 'agent.read', false]],
-  ['/__hud/reply', ['reply', 'agent.reply', true]],
-  ['/__hud/resolve', ['resolve', 'agent.resolve', true]],
-  ['/__hud/status', ['status', 'agent.status', false]],
+  [routes.delete, ['delete', 'delete', false]],
+  [routes.read, ['read', 'agent.read', false]],
+  [routes.reply, ['reply', 'agent.reply', true]],
+  [routes.resolve, ['resolve', 'agent.resolve', true]],
+  [routes.status, ['status', 'agent.status', false]],
 ]);
 
-const agent = (bun: Bun.Server<string>, [name, type, reads]: Route, detail: Detail): Response => {
+const fail = (status: number, error: string): Response =>
+  Response.json({ error } satisfies Refusal, { headers, status });
+
+const agent = (
+  bun: Bun.Server<string>,
+  [name, type, reads]: Route,
+  detail: AgentRequest,
+): Response => {
   const found = matching(detail.id);
   const [thread] = found;
   if (!thread || found.length > 1) {
-    return Response.json(
-      { error: `${found.length} threads match` },
-      { headers, status: thread ? 409 : 404 },
-    );
+    return fail(thread ? 409 : 404, `${found.length} threads match`);
   }
   const events: ThreadEvent[] = [
     ...(reads && thread.state === queued ? [receipt] : []),
-    type === 'agent.status' ? { text: detail.text, type } : { type },
+    type === 'agent.status' ? { text: detail.text ?? '', type } : { type },
   ];
   const { error, lines } = apply(thread, { author: 'agent', detail, events, name });
   if (error !== undefined) {
-    return Response.json({ error }, { headers, status: 409 });
+    return fail(409, error);
   }
   commit(bun, lines);
   return Response.json(thread, { headers });
 };
 
 const missing = (): Response => new Response('not found', { headers, status: 404 });
-const client = '<script type="module" src="/__hud/client.js"></script>';
+const client = `<script type="module" src="${routes.client}"></script>`;
 // a page that loads hud itself, `<hud-link>` and a `data-hud` script: the server swaps in its own build and marks the host served
 const owned = /<script\b[^>]*\bdata-hud\b[^>]*><\/script>/u;
 const inject = (html: string): string =>
@@ -232,14 +243,16 @@ const stash = (id: string, data = ''): Pick<Stored, 'shot'> => {
   }
   mkdirSync(shots, { recursive: true });
   writeFileSync(shotPath(id), Buffer.from(base64, 'base64'));
-  return { shot: `/__hud/shot/${id}.png` };
+  return { shot: `${routes.shot}${id}.png` };
 };
 
 /**
 A thread's screenshot from disk, 404 for any id that is not a thread's with one; the id's characters cannot name another path. A UUID's file never changes, so it caches for good.
 */
 const shotFile = async (pathname: string): Promise<Response | undefined> => {
-  const id = shotUrl.exec(pathname)?.groups?.['id'];
+  const id = pathname.startsWith(routes.shot)
+    ? shotName.exec(pathname.slice(routes.shot.length))?.groups?.['id']
+    : undefined;
   if (id === undefined) {
     return undefined;
   }
@@ -255,7 +268,7 @@ const shotFile = async (pathname: string): Promise<Response | undefined> => {
     : missing();
 };
 
-// the browsers on /__hud/ws that said their page, oldest first
+// the browsers on the ws channel that said their page, oldest first
 const tabs = new Map<Bun.ServerWebSocket<string>, string>();
 // the inspect requests awaiting their tab's state
 const asks = new Map<string, (state: Reply) => void>();
@@ -286,14 +299,11 @@ const answered = (socket: Bun.ServerWebSocket<string>, frame: Answer): void => {
   }
 };
 
-const fail = (status: number, error: string): Response =>
-  Response.json({ error }, { headers, status });
-
 const number = (query: URLSearchParams, name: string): number | undefined =>
   query.has(name) ? Number(query.get(name)) : undefined;
 
 /**
-`GET /__hud/inspect?selector=&x=&y=&page=`: the live state of the element in the newest tab, on `page` when given.
+`GET <routes.inspect>?selector=&x=&y=&page=`: the live state of the element in the newest tab, on `page` when given.
 */
 const inspecting = async ({ searchParams: query }: URL): Promise<Response> => {
   const page = query.get('page');
@@ -313,9 +323,9 @@ const inspecting = async ({ searchParams: query }: URL): Promise<Response> => {
 };
 
 const pages: Record<string, (url: URL) => Promise<Response> | Response> = {
-  '/__hud/client.js': bundle,
-  '/__hud/inspect': inspecting,
-  '/__hud/threads': () => Response.json(threads, { headers }),
+  [routes.client]: bundle,
+  [routes.inspect]: inspecting,
+  [routes.threads]: () => Response.json(threads, { headers }),
 };
 
 /**
@@ -399,13 +409,13 @@ const hear = (socket: Bun.ServerWebSocket<string>, data: Buffer | string): void 
   const { error, lines, receipts } = thread
     ? apply(thread, { author: 'user', detail, events, name: detail.name })
     : refused('no such thread');
-  socket.send(error === undefined ? commit(socket, lines, receipts) : JSON.stringify(threads));
+  socket.send(error === undefined ? commit(socket, lines, receipts) : push(threads));
 };
 
 const greet = (socket: Bun.ServerWebSocket<string>): void => {
   socket.subscribe(socket.data);
-  if (socket.data === '/__hud/ws') {
-    socket.send(JSON.stringify(threads));
+  if (socket.data === routes.ws) {
+    socket.send(push(threads));
     return;
   }
   watching.add(socket);
@@ -488,13 +498,13 @@ for (const directory of [
     clearTimeout(timer.id);
     timer.id = setTimeout(() => {
       for (const reload of changed) {
-        server.publish('/__hud/ws', JSON.stringify({ reload }));
+        server.publish(routes.ws, push({ reload }));
       }
       changed.clear();
     }, debounce);
   });
 }
 
-console.log(`${server.url.href} · watch ws://${server.hostname}:${server.port}/__hud/watch`);
+console.log(`${server.url.href} · watch ws://${server.hostname}:${server.port}${routes.watch}`);
 
 export { server };

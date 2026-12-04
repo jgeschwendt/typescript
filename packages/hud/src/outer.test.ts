@@ -81,7 +81,7 @@ test('the crossings carry the moves the code makes', async () => {
   const mount = await source('mount.ts');
   const list = found(link, /const names = \[(?<list>.*?)\] as const/gsu, 'list').join(' ');
   const names = words(list);
-  const routes = found(serve, /\['\/__hud\/(?<route>\w+)', \[/gu, 'route');
+  const routes = found(serve, /\[routes\.(?<route>\w+), \['/gu, 'route');
   const body = found(mount, /type HudEvents = \{(?<body>.*?)\n\};/gsu, 'body').join('\n');
   const events = found(body, /^ {2}(?<key>\w+):/gmu, 'key');
   const sending = Object.keys(draft.root.states['sending']?.on ?? {});
@@ -97,7 +97,7 @@ test('the crossings carry the moves the code makes', async () => {
   expect(sorted(moves('agent-http'))).toEqual(sorted(routes));
   const also = crossings.find((item) => item.id === 'agent-http')?.also?.moves ?? [];
   for (const read of also) {
-    expect(serve).toContain(`'/__hud/${read}'`);
+    expect(serve).toContain(`[routes.${read}]:`);
   }
   const drawnEvents = [...moves('page-in'), ...moves('page-out')];
   expect(sorted(drawnEvents)).toEqual(sorted([...new Set(events)]));

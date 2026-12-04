@@ -21,3 +21,17 @@ export {
   pointAt,
   type Thread,
 } from './mount.js';
+export {
+  type AgentMove,
+  type AgentRequest,
+  type AgentResponse,
+  type Answer,
+  type Ask,
+  type Detail,
+  type Name,
+  type Push,
+  type Refusal,
+  type WatchLine,
+  eventName,
+  routes,
+} from './protocol.js';
