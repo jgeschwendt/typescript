@@ -24,12 +24,13 @@ const names = [
 const blank = { id: '', page: '', selector: '', text: '', x: 0, y: 0 };
 
 type Owner = HudEvents[Name];
-// what the link holds: the server's last frame, the browser's own list, whether the socket is wanted (unset until the first look), the socket and its retry
+// what the link holds: the server's last frame, the browser's own list, whether the socket is wanted (unset until the first look), the frame the page is in when a shell holds the layer, the socket and its retry
 type Live = {
   frame: Thread[];
   held: Thread[];
   hud: Hud;
   on?: boolean;
+  pane: HTMLIFrameElement | undefined;
   socket?: WebSocket | undefined;
   timer?: Timer;
 };
@@ -48,7 +49,7 @@ const contextOf = (element: Element): string => {
     element.getAttribute('alt') ??
     element.getAttribute('aria-label') ??
     textOf(element).slice(0, labelLength);
-  const heading = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].findLast(
+  const heading = [...element.ownerDocument.querySelectorAll('h1, h2, h3, h4, h5, h6')].findLast(
     (candidate) => candidate.compareDocumentPosition(element) === Node.DOCUMENT_POSITION_FOLLOWING,
   );
   return `${element.localName} "${label}"${heading ? ` · under "${textOf(heading)}"` : ''}`;
@@ -59,10 +60,16 @@ const shotOf = ({ shot }: Detail): Pick<Detail, 'shot'> => (shot === undefined ?
 const urlOf = ({ href }: HTMLLinkElement): URL => new URL(href);
 
 /**
-Stylesheets re-fetched in place: those whose URL ends with `path`, or all of them when none does.
+The window the page is in: the frame's when a shell holds the layer (and the frame shows a page of this origin), else the tab's own.
 */
-const swap = (path: string): void => {
-  const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')];
+const viewOf = ({ pane }: Live): typeof globalThis =>
+  pane?.contentDocument?.defaultView ?? globalThis;
+
+/**
+The page's stylesheets re-fetched in place: those whose URL ends with `path`, or all of them when none does.
+*/
+const swap = (path: string, page: Document): void => {
+  const links = [...page.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')];
   const hits = links.filter((link) => urlOf(link).pathname.endsWith(`/${path}`));
   const swapped = hits.length > 0 ? hits : links;
   for (const link of swapped) {
@@ -73,22 +80,26 @@ const swap = (path: string): void => {
 };
 
 /**
-A changed `path` under the watched dir: a stylesheet is swapped in place (JS state survives); anything else reloads the whole page, scroll kept.
+A changed `path` under the watched dir: a stylesheet is swapped in place (JS state survives); anything else reloads the page, scroll kept: the frame alone under a shell, whose layer and half-typed words stay as they are.
 */
-const reload = (path: string): void => {
+const reload = (path: string, view: typeof globalThis): void => {
   if (path.endsWith('.css')) {
-    swap(path);
+    swap(path, view.document);
     return;
   }
-  sessionStorage.setItem(scroll, String(scrollY));
-  location.reload();
+  sessionStorage.setItem(scroll, String(view.scrollY));
+  view.location.reload();
 };
 
 /**
-The server's live `inspect` request: a `hud:context` on the element `selector` names, at `x` and `y` percent of its box (the middle by default); the state attached, `{}` for none, or null when nothing matches.
+The server's live `inspect` request: a `hud:context` on the element of `page` that `selector` names, at `x` and `y` percent of its box (the middle by default); the state attached, `{}` for none, or null when nothing matches.
 */
-const inspect = ({ request, selector, x = middle, y = middle }: Ask, socket: WebSocket): void => {
-  const element = resolve(selector);
+const inspect = (
+  { request, selector, x = middle, y = middle }: Ask,
+  socket: WebSocket,
+  page: Document,
+): void => {
+  const element = resolve(selector, page);
   // JSON null: the frame's way to say no element matched
   const state = element
     ? JSON.stringify(gather(element, pointAt(element, { x, y })) ?? {})
@@ -124,12 +135,21 @@ const heard = (live: Live, socket: WebSocket, data: unknown): void => {
   }
   const frame = parse(String(data));
   if ('reload' in frame) {
-    reload(frame.reload);
+    reload(frame.reload, viewOf(live));
   } else if ('inspect' in frame) {
-    inspect(frame.inspect, socket);
+    inspect(frame.inspect, socket, viewOf(live).document);
   } else {
     live.frame = frame;
     live.hud.threads = frame;
+  }
+};
+
+/**
+Tell the server which page the tab is on, once its socket is open: on connect, and as a framed page gives way to the next.
+*/
+const hello = ({ hud, socket }: Live): void => {
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ name: 'hello', page: hud.page }));
   }
 };
 
@@ -137,7 +157,7 @@ const connect = (live: Live): void => {
   const socket = new WebSocket(`ws://${location.host}${routes.ws}`);
   live.socket = socket;
   socket.addEventListener('open', () => {
-    socket.send(JSON.stringify({ name: 'hello', page: live.hud.page }));
+    hello(live);
   });
   socket.addEventListener('message', ({ data }) => {
     heard(live, socket, data);
@@ -194,7 +214,8 @@ The owner's `hud:<name>` event: over the open socket when linked to the server, 
 */
 const send = (live: Live, name: Name, event: CustomEvent<Owner>): void => {
   const { detail } = event;
-  const element = 'selector' in detail ? resolve(detail.selector) : undefined;
+  const element =
+    'selector' in detail ? resolve(detail.selector, viewOf(live).document) : undefined;
   const { hud } = live;
   const frame = { ...detail, context: element && contextOf(element), name, page: hud.page };
   if (hud.link !== 'server') {
@@ -207,14 +228,37 @@ const send = (live: Live, name: Name, event: CustomEvent<Owner>): void => {
 };
 
 /**
-Link `hud` to the page's server, or to this browser alone. Served, the threads are the server's: the owner's moves go over its socket and its frames are drawn. Local (the owner's toggle, or a page no server serves) the socket is closed and not reopened, nothing is sent and nothing taken, and the owner's moves go through the same thread machine in the browser, the threads kept in `localStorage`; the two sets stay apart, so going back to the server shows its threads and local ones are never pushed. The layer's `link` state is the mode, and this follows it.
+The tab follows the page a shell's frame has just loaded: its title (kept as the page changes it), its address, so a reload of the tab lands on the same page, and the page the server is told the tab is on.
 */
-const link = (hud: Hud, host: Element | null): void => {
-  addEventListener('load', () => {
-    scrollTo(0, Number(sessionStorage.getItem(scroll)));
+const track = (live: Live): void => {
+  const { document: page, location: at } = viewOf(live);
+  const name = (): void => {
+    document.title = page.title;
+  };
+  const titles = new MutationObserver(name);
+  for (const title of page.querySelectorAll('title')) {
+    titles.observe(title, { characterData: true, childList: true, subtree: true });
+  }
+  name();
+  // a page with no address of its own (about:blank, a srcdoc) leaves the tab's as it was
+  if (at.origin === location.origin) {
+    history.replaceState(history.state, '', at.href);
+  }
+  hello(live);
+};
+
+/**
+Link `hud` to the page's server, or to this browser alone. Served, the threads are the server's: the owner's moves go over its socket and its frames are drawn. Local (the owner's toggle, or a page no server serves) the socket is closed and not reopened, nothing is sent and nothing taken, and the owner's moves go through the same thread machine in the browser, the threads kept in `localStorage`; the two sets stay apart, so going back to the server shows its threads and local ones are never pushed. The layer's `link` state is the mode, and this follows it. Given the `pane` a shell shows the page in (the frame `hud` was mounted with), the page is the frame's: a reload reloads it alone and the tab tracks it.
+*/
+const link = (hud: Hud, host: Element | null, pane?: HTMLIFrameElement): void => {
+  const live: Live = { frame: [], held: recall(), hud, pane };
+  (pane ?? globalThis).addEventListener('load', () => {
+    viewOf(live).scrollTo(0, Number(sessionStorage.getItem(scroll)));
     sessionStorage.removeItem(scroll);
   });
-  const live: Live = { frame: [], held: recall(), hud };
+  pane?.addEventListener('load', () => {
+    track(live);
+  });
   host?.addEventListener(eventName('state'), () => {
     follow(live);
   });

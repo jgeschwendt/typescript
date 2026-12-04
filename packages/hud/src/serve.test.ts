@@ -117,6 +117,41 @@ test('serves the dir with the layer injected, nothing cached', async () => {
   ]);
 });
 
+/**
+`path` as a browser asks for it: `dest` is its `Sec-Fetch-Dest`, `document` for the tab's own navigation, `iframe` for a frame's.
+*/
+const loaded = async (path: string, destination: string, method = 'GET'): Promise<string> => {
+  const response = await get(`${base}${path}`, {
+    headers: { 'sec-fetch-dest': destination },
+    method,
+  });
+  return `${response.headers.get('cache-control')} ${await response.text()}`;
+};
+
+test('a tab’s navigation gets the shell whatever the path holds, and the frame under it the page with its <hud-link> alone', async () => {
+  const shell = await loaded('', 'document');
+  expect(shell).toStartWith('no-store <!doctype html>');
+  expect(shell).toEndWith(
+    '<body><hud-link server shell></hud-link><script type="module" src="/__hud/client.js"></script></body></html>',
+  );
+  // the same shell for a page that is not there or is no page: the frame shows what the path holds
+  expect([await loaded('nope', 'document'), await loaded('page.css', 'document')]).toEqual([
+    shell,
+    shell,
+  ]);
+  expect(await loaded('', 'iframe')).toEndWith(
+    '+</button><hud-link server></hud-link></body></html>',
+  );
+  expect(await loaded('owned.html', 'iframe')).toBe(
+    'no-store <body><hud-link server id="h"></hud-link></body>',
+  );
+  // hud's own routes are never framed, and a form posted from the tab gets the page, the layer in it
+  expect(await loaded('__hud/threads', 'document')).toBe('no-store []');
+  expect(await loaded('', 'document', 'POST')).toEndWith(
+    '<hud-link server></hud-link><script type="module" src="/__hud/client.js"></script></body></html>',
+  );
+});
+
 const foreign = 'http://evil.example';
 const own = base.slice(0, -1);
 // Bun's WebSocket takes headers; lib DOM types its constructor without them

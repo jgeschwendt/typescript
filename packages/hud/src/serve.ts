@@ -166,12 +166,20 @@ const agent = (
 
 const missing = (): Response => new Response('not found', { headers, status: 404 });
 const client = `<script type="module" src="${routes.client}"></script>`;
-// a page that loads hud itself, `<hud-link>` and a `data-hud` script: the server swaps in its own build and marks the host served
+// what a tab navigating to any page gets: the layer alone, which frames that same URL under itself and outlives its reloads
+const shell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}iframe{border:0;display:block;height:100%;width:100%}</style></head><body><hud-link server shell></hud-link>${client}</body></html>`;
+// a page that loads hud itself, `<hud-link>` and a `data-hud` script: the server marks the host served and puts its own build, or under the shell nothing, in the script's place
 const owned = /<script\b[^>]*\bdata-hud\b[^>]*><\/script>/u;
-const inject = (html: string): string =>
-  owned.test(html)
-    ? html.replace(owned, () => client).replace(/<hud-link(?=[\s>])/u, '<hud-link server')
-    : html.replace('</body>', () => `<hud-link server></hud-link>${client}</body>`);
+
+/**
+The page with its `<hud-link server>`: for the shell's frame the element alone, where the page's scripts meet the layer above them; for a client that does not say what it loads the page for (no `Sec-Fetch-Dest`: curl, an old browser), the layer's script too, the page reloading whole as it did before the shell.
+*/
+const inject = (html: string, { headers: sent }: Request): string => {
+  const script = sent.get('sec-fetch-dest') === 'iframe' ? '' : client;
+  return owned.test(html)
+    ? html.replace(owned, () => script).replace(/<hud-link(?=[\s>])/u, '<hud-link server')
+    : html.replace('</body>', () => `<hud-link server></hud-link>${script}</body>`);
+};
 
 /**
 The headers of `from` named in `names`, set on `to`.
@@ -201,10 +209,8 @@ const own = (request: Request, bun: Bun.Server<string>): boolean => {
 /**
 Fetch the request's path from the upstream with its method, body, content-type and Origin, redirects left to the browser; relay status, content-type and location, the layer injected into HTML.
 */
-const relay = async (
-  { body, headers: sent, method }: Request,
-  { pathname, search }: URL,
-): Promise<Response> => {
+const relay = async (request: Request, { pathname, search }: URL): Promise<Response> => {
+  const { body, headers: sent, method } = request;
   // dot-relative: a path opening `//` is a path, never a protocol-relative host
   const response = await fetch(new URL(`.${pathname}${search}`, upstream), {
     body,
@@ -214,7 +220,7 @@ const relay = async (
   });
   const relayed = pass(response.headers, ['content-type', 'location'], new Headers(headers));
   const html = relayed.get('content-type')?.startsWith('text/html') === true;
-  return new Response(html ? inject(await response.text()) : response.body, {
+  return new Response(html ? inject(await response.text(), request) : response.body, {
     headers: relayed,
     status: response.status,
   });
@@ -224,14 +230,22 @@ const bundle = async (): Promise<Response> => {
   const { outputs } = await Bun.build({ entrypoints: [`${import.meta.dir}/client.ts`] });
   return new Response(outputs[0], { headers });
 };
-const serveFile = async (pathname: string): Promise<Response> => {
+const serveFile = async (request: Request, { pathname }: URL): Promise<Response> => {
   const file = Bun.file(join(root, pathname.endsWith('/') ? `${pathname}index.html` : pathname));
   if (!(await file.exists())) {
     return missing();
   }
-  const body = file.type.startsWith('text/html') ? inject(await file.text()) : file;
+  const body = file.type.startsWith('text/html') ? inject(await file.text(), request) : file;
   return new Response(body, { headers: { ...headers, 'content-type': file.type } });
 };
+
+/**
+The shell, for a tab's own navigation (`Sec-Fetch-Dest: document`, a GET): whatever the path holds, since the frame under it asks for the same URL and is told apart by that header, the upstream seeing one request and the same path.
+*/
+const framing = ({ headers: sent, method }: Request): Response | undefined =>
+  method === 'GET' && sent.get('sec-fetch-dest') === 'document'
+    ? new Response(shell, { headers: { ...headers, 'content-type': 'text/html;charset=utf-8' } })
+    : undefined;
 
 /**
 The screenshot of an `open` frame written beside the store, and its URL; none when the frame has no PNG data URL.
@@ -446,7 +460,8 @@ const server = Bun.serve<string>({
     return (
       (await shotFile(pathname)) ??
       page?.(url) ??
-      (upstream ? relay(request, url) : serveFile(pathname))
+      framing(request) ??
+      (upstream ? relay : serveFile)(request, url)
     );
   },
   hostname: '127.0.0.1',

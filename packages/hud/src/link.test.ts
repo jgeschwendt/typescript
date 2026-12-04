@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 'bun:test';
 import { type Hud, type HudEvents, type Thread, mount } from './index.js';
 import { link } from './link.js';
 
@@ -48,7 +48,11 @@ class Socket {
 }
 
 beforeAll(() => {
-  GlobalRegistrator.register({ url: 'http://localhost/' });
+  // a shell's frame is a real one, its page a srcdoc whose stylesheet is never fetched
+  GlobalRegistrator.register({
+    settings: { enableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true },
+    url: 'http://localhost/',
+  });
   Object.assign(Socket, { OPEN: live });
   Object.assign(globalThis, { WebSocket: Socket });
 });
@@ -261,4 +265,66 @@ test('unusable storage is no threads, and a full one keeps the list for the tab 
   send('open', { selector: '#top', text: 'a', x: 1, y: 2 });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: real });
   expect([hud.threads.length, saved()]).toEqual([1, []]);
+});
+
+const sheet =
+  '<title>One</title><h1 id="top">Top</h1><link rel="stylesheet" href="http://localhost/page.css"><hud-link server></hud-link>';
+
+/**
+Load `html` into `pane` as its next page.
+*/
+const turn = async (pane: HTMLIFrameElement, html: string): Promise<Document> => {
+  const { promise, resolve } = Promise.withResolvers<Event>();
+  pane.addEventListener('load', resolve, { once: true });
+  Object.assign(pane, { srcdoc: html });
+  document.body.append(pane);
+  await promise;
+  return pane.contentDocument!;
+};
+
+test('under a shell the page is the frame’s: the tab takes its title and tells the server its page, a reload reloads the frame alone, css swaps in it', async () => {
+  const pane = document.createElement('iframe');
+  const hud = mount({ frame: pane, served: true, shoot: blankShot });
+  mounted.push(hud);
+  link(hud, host(), pane);
+  const socket = sockets[0]!;
+  // the first page is there before the socket opens: nothing is told yet, and a srcdoc has no address for the tab to take
+  const page = await turn(pane, sheet);
+  expect([socket.sent, document.title, location.href]).toEqual([[], 'One', 'http://localhost/']);
+  socket.open();
+  page.querySelector('title')!.textContent = 'Two';
+  await Bun.sleep(0);
+  expect(document.title).toBe('Two');
+  // the owner's move and the server's inspect both name an element of the frame
+  page.querySelector('h1')!.addEventListener('hud:context', ({ detail }) => {
+    detail.attach({ probe: 1 });
+  });
+  send('open', { selector: '#top', text: 'sent', x: 1, y: 2 });
+  socket.say('{"inspect":{"request":"r","selector":"h1"}}');
+  socket.say('{"reload":"page.css"}');
+  expect(page.querySelector('link')!.href).toContain('page.css?hud=');
+  // anything else reloads the frame, never the tab, its scroll kept for the page that comes back
+  const [inner, outer] = [pane.contentWindow!.location, location].map((place) =>
+    spyOn(place, 'reload').mockReturnValue(),
+  );
+  pane.contentWindow!.scrollTo(0, 42);
+  socket.say('{"reload":"index.html"}');
+  expect([
+    inner!.mock.calls.length,
+    outer!.mock.calls.length,
+    sessionStorage.getItem('hud:scroll'),
+  ]).toEqual([1, 0, '42']);
+  const next = await turn(pane, sheet.replace('One', 'Next'));
+  expect([
+    next.defaultView!.scrollY,
+    sessionStorage.getItem('hud:scroll') ?? 'none',
+    document.title,
+  ]).toEqual([42, 'none', 'Next']);
+  expect(socket.sent.map((text) => parseNames(text))).toMatchObject([
+    { name: 'hello', page: 'srcdoc' },
+    { context: 'h1 "Top"', name: 'open', page: 'srcdoc', selector: '#top' },
+    { name: 'inspect', request: 'r', state: { probe: 1 } },
+    { name: 'hello', page: 'srcdoc' },
+  ]);
+  outer!.mockRestore();
 });
