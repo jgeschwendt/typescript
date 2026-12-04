@@ -1,22 +1,17 @@
 import { type SnapshotFrom, initialTransition, transition } from 'xstate';
 import { type ThreadEvent, dotted, thread as machine, nest } from './machines.js';
 import type { Message, Thread } from './mount.js';
+import type { Detail, WatchLine } from './protocol.js';
 
 type Stored = Thread & { context?: string };
-type Name = 'anchor' | 'delete' | 'edit' | 'open' | 'read' | 'reopen' | 'reply' | 'resolve';
-type Detail = Omit<Stored, 'messages' | 'state' | 'status'> & {
-  index?: number;
-  name: Name;
-  text: string;
-};
 type Author = Message['author'];
-// the words a move leaves in the thread, or false when the thread refuses it
-type Effect = (thread: Stored, detail: Partial<Detail>, author: Author) => string | false;
+// the line a move leaves on the watch channel ('' for none), or false when the thread refuses it
+type Effect = (thread: Stored, detail: Partial<Detail>, author: Author) => WatchLine | '' | false;
 // what happens to a thread: who moves it, by which machine events, and the name of its effect
 type Move = { author: Author; detail?: Partial<Detail>; events: ThreadEvent[]; name: string };
 type Snapshot = SnapshotFrom<typeof machine>;
 // `gone`: the machine deleted the thread, which the caller takes out of its list
-type Outcome = { error?: string; gone?: boolean; lines: string[]; receipts: Stored[] };
+type Outcome = { error?: string; gone?: boolean; lines: WatchLine[]; receipts: Stored[] };
 
 const kinds = {
   delete: 'delete',
@@ -32,8 +27,10 @@ const flat = (text = ''): string => text.replaceAll(/[\n\r]+/gu, ' ');
 // a watch line names a thread by this many characters of its id
 const shortId = 8;
 const short = ({ id }: Stored): string => id.slice(0, shortId);
-const said = (thread: Stored, message: Message): string =>
-  `${message === thread.messages[0] ? `comment ${short(thread)} ${thread.page} ${flat(thread.context)}` : `reply ${short(thread)} ${thread.page}`} | ${flat(message.text)}`;
+const said = (thread: Stored, message: Message): WatchLine =>
+  message === thread.messages[0]
+    ? `comment ${short(thread)} ${thread.page} ${flat(thread.context)} | ${flat(message.text)}`
+    : `reply ${short(thread)} ${thread.page} | ${flat(message.text)}`;
 
 const now = (): string => {
   const date = new Date();
@@ -95,7 +92,7 @@ const run = (snapshot: Snapshot, [event, ...rest]: ThreadEvent[]): Snapshot | st
 /**
 Put `thread` in the state the machine reached; a delete is `gone` for the caller to take out of its list.
 */
-const settle = (thread: Stored, next: Snapshot, words: string): Outcome => {
+const settle = (thread: Stored, next: Snapshot, words: WatchLine | ''): Outcome => {
   const state = dotted(next.value);
   const status = state === 'resolved' ? 'resolved' : 'open';
   const flipped = status !== thread.status;
@@ -104,7 +101,9 @@ const settle = (thread: Stored, next: Snapshot, words: string): Outcome => {
     return { gone: true, lines: [`deleted ${short(thread)}`], receipts: [] };
   }
   return {
-    lines: [words, ...(flipped ? [`status ${short(thread)} ${status}`] : [])].filter(Boolean),
+    lines: [words, ...(flipped ? [`status ${short(thread)} ${status}` as const] : [])].filter(
+      (line) => line !== '',
+    ),
     receipts: words ? [thread] : [],
   };
 };
@@ -159,9 +158,7 @@ const birth = (
 };
 
 export {
-  type Detail,
   type Move,
-  type Name,
   type Outcome,
   type Stored,
   apply,

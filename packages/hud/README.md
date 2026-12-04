@@ -141,6 +141,8 @@ status <id8> <resolved|open>
 deleted <id8>
 ```
 
+A program that talks to the server imports the wire instead of spelling it: `@jlg/hud/protocol` exports `routes` (every path above by name), `eventName` (a `HudEvents` key's `hud:<name>`) and the types of each body, frame and watch line (`AgentRequest`, `AgentResponse`, `Detail`, `Push`, `WatchLine`), and `Bun.resolveSync('@jlg/hud/serve', dir)` is the server's file to run. Both resolve to source, so they need no build; the types come from `dist/`.
+
 ## Demo
 
 `bun run glyphs` regenerates `src/outlines.ts` from the `@ibm/plex-mono` devDependency (SIL Open Font License 1.1); the file is committed, so consumers need no font.

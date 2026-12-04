@@ -1,5 +1,6 @@
 import { type Hud, type HudEvents, type Thread, gather, pointAt, resolve } from './index.js';
-import { type Detail, apply, birth, eventOf } from './moves.js';
+import { apply, birth, eventOf } from './moves.js';
+import { type Ask, type Detail, type Name, type Push, eventName, routes } from './protocol.js';
 
 // a dropped socket retries after this many milliseconds
 const retry = 1000;
@@ -9,13 +10,20 @@ const middle = 50;
 const scroll = 'hud:scroll';
 // the browser's own threads, one list for every page of the origin
 const kept = 'hud:local';
-const names = ['anchor', 'delete', 'edit', 'open', 'read', 'reopen', 'reply', 'resolve'] as const;
+const names = [
+  'anchor',
+  'delete',
+  'edit',
+  'open',
+  'read',
+  'reopen',
+  'reply',
+  'resolve',
+] as const satisfies Name[];
 // what a frame lacks until its event fills it
 const blank = { id: '', page: '', selector: '', text: '', x: 0, y: 0 };
 
-type Name = (typeof names)[number];
 type Owner = HudEvents[Name];
-type Ask = { request: string; selector: string; x?: number; y?: number };
 // what the link holds: the server's last frame, the browser's own list, whether the socket is wanted (unset until the first look), the socket and its retry
 type Live = {
   frame: Thread[];
@@ -25,7 +33,7 @@ type Live = {
   socket?: WebSocket | undefined;
   timer?: Timer;
 };
-const parse: (text: string) => Thread[] | { inspect: Ask } | { reload: string } = JSON.parse;
+const parse: (text: string) => Push = JSON.parse;
 // a missing item reads as the text `null`, which parses to null
 const parseKept: (text: string) => Thread[] | null = JSON.parse;
 const loadKept = (text: string | null): Thread[] => parseKept(text ?? 'null') ?? [];
@@ -126,7 +134,7 @@ const heard = (live: Live, socket: WebSocket, data: unknown): void => {
 };
 
 const connect = (live: Live): void => {
-  const socket = new WebSocket(`ws://${location.host}/__hud/ws`);
+  const socket = new WebSocket(`ws://${location.host}${routes.ws}`);
   live.socket = socket;
   socket.addEventListener('open', () => {
     socket.send(JSON.stringify({ name: 'hello', page: live.hud.page }));
@@ -207,10 +215,10 @@ const link = (hud: Hud, host: Element | null): void => {
     sessionStorage.removeItem(scroll);
   });
   const live: Live = { frame: [], held: recall(), hud };
-  host?.addEventListener('hud:state', () => {
+  host?.addEventListener(eventName('state'), () => {
     follow(live);
   });
-  host?.addEventListener('hud:threads', ({ detail }) => {
+  host?.addEventListener(eventName('threads'), ({ detail }) => {
     if (hud.link === 'server') {
       return;
     }
@@ -218,7 +226,7 @@ const link = (hud: Hud, host: Element | null): void => {
     store(live.held);
   });
   for (const name of names) {
-    host?.addEventListener(`hud:${name}`, (event) => {
+    host?.addEventListener(eventName(name), (event) => {
       send(live, name, event);
     });
   }
