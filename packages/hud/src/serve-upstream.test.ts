@@ -111,6 +111,18 @@ test('relays the upstream: html injected, other types untouched, redirects and 4
   ]);
 });
 
+test('the shell is served without asking the upstream, which sees the frame’s request on the same path', async () => {
+  const before = seen.length;
+  const shell = await get('docs/?a=2', { headers: { 'sec-fetch-dest': 'document' } });
+  expect(await shell.text()).toContain('<hud-link server shell></hud-link>');
+  expect(seen.slice(before)).toEqual([]);
+  const page = await get('docs/?a=2', { headers: { 'sec-fetch-dest': 'iframe' } });
+  expect([await page.text(), seen.slice(before)]).toEqual([
+    '<html><body><p>docs</p><hud-link server></hud-link></body></html>',
+    ['GET /docs/?a=2'],
+  ]);
+});
+
 test('the default store is slugged from the upstream host:port', async () => {
   const socket = new WebSocket(`${base.replace('http', 'ws')}__hud/ws`);
   await new Promise((done) => {

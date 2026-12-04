@@ -20,16 +20,23 @@ const fixture = `<main><h1 id="top">a</h1><p>b</p><p id="dup">c</p><p id="dup">d
   <section><p style="display: none">e</p><input><div contenteditable="true"></div><div style="overflow-x: auto"><b>f</b></div></section><hud-link></hud-link>`;
 
 beforeAll(() => {
-  GlobalRegistrator.register({ url: 'http://localhost/' });
+  // a shell's frame is a real one, its page a srcdoc
+  GlobalRegistrator.register({
+    settings: { enableIframePageLoading: true },
+    url: 'http://localhost/',
+  });
 });
 afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 const mounted: Hud[] = [];
 const painted: Rect[] = [];
+// the window each paint was asked of
+const scenes: unknown[] = [];
 beforeEach(() => {
   sessionStorage.clear();
   painted.length = 0;
+  scenes.length = 0;
   const parser = new DOMParser();
   document.body.replaceChildren(...parser.parseFromString(fixture, 'text/html').body.childNodes);
 });
@@ -79,8 +86,9 @@ const thread = (
 });
 const png = 'data:image/png;base64,iVBORw0KGgo=';
 // happy-dom cannot rasterize: the painter is stubbed at mount's seam
-const shoot = async (rect: Rect): Promise<string> => {
+const shoot = async (rect: Rect, _scale?: number, view?: unknown): Promise<string> => {
   painted.push(rect);
+  scenes.push(view);
   await Bun.sleep(0);
   return png;
 };
@@ -1622,4 +1630,207 @@ test('a served page links to its server, the panel toggle going local only and b
   toggle(back.shadow).click();
   toggle(back.shadow).click();
   expect(back.hud.link).toBe('server');
+});
+
+// ─── a shell: the layer in this document, the page in a frame ────────────────────────────────────
+const sheet = '<h1 id="top">a</h1><p>b</p><hud-link server></hud-link>';
+type Heard = [name: string, detail: unknown];
+
+/**
+Load `html` into `pane` as its next page; `before` meets the document ahead of its load event, as a page's own script does.
+*/
+const turn = async (
+  pane: HTMLIFrameElement,
+  html: string,
+  before?: (page: Document) => void,
+): Promise<Document> => {
+  const { promise, resolve: done } = Promise.withResolvers<Event>();
+  pane.addEventListener('load', done, { once: true });
+  Object.assign(pane, { srcdoc: html });
+  document.body.append(pane);
+  before?.(pane.contentDocument!);
+  await promise;
+  return pane.contentDocument!;
+};
+
+/**
+A layer mounted over a frame, then the frame's first page: what the shell's client does.
+*/
+const framed = async (
+  threads: Thread[] = [],
+  before?: (page: Document) => void,
+): Promise<{ hud: Hud; page: Document; pane: HTMLIFrameElement; shadow: ShadowRoot }> => {
+  const pane = document.createElement('iframe');
+  const hud = mount({ frame: pane, settle: 0, shoot, threads });
+  mounted.push(hud);
+  const page = await turn(pane, sheet, before);
+  return { hud, page, pane, shadow: query('hud-link > div').shadowRoot! };
+};
+const there = (id: string, selector: string, rest: Partial<Thread> = {}): Thread =>
+  thread(id, selector, { page: 'srcdoc', ...rest });
+const hearing = (target: EventTarget, heard: Heard[], names: string[]): void => {
+  for (const name of names) {
+    target.addEventListener(name, (event) => {
+      const detail: unknown = Reflect.get(event, 'detail');
+      heard.push([name, detail]);
+    });
+  }
+};
+
+test('under a shell the page is the frame’s: its path, its elements under the pins, its scroll, its keys and its picker', async () => {
+  const { hud, page, pane, shadow } = await framed([there('a', '#top'), thread('else', '#top')]);
+  const heading = page.querySelector('h1')!;
+  const pins = (): HTMLElement[] => [
+    ...shadow.querySelectorAll<HTMLElement>('button[data-status]'),
+  ];
+  const seen: Heard[] = [];
+  hearing(query('hud-link'), seen, ['hud:open', 'hud:anchor']);
+  expect([hud.page, pins().map((pin) => label(pin))]).toEqual(['srcdoc', ['1']]);
+  // a change in the frame's document, then a scroll of its window, move the pin
+  box(heading, new DOMRect(0, 100, 100, 40));
+  heading.append('!');
+  await frame();
+  expect([pins()[0]!.style.left, pins()[0]!.style.top]).toEqual(['50px', '120px']);
+  box(heading, new DOMRect(0, 60, 100, 40));
+  page.dispatchEvent(new Event('scroll'));
+  await frame();
+  expect(pins()[0]!.style.top).toBe('80px');
+  // `c` pressed in the frame aims there: its cursor, its element outlined, its click the comment
+  heading.addEventListener('hud:context', attaching({ lit: true }));
+  key({ key: 'c' }, page.body);
+  pointer('pointermove', heading);
+  expect([
+    page.documentElement.style.cursor,
+    document.documentElement.style.cursor === 'crosshair',
+    control(shadow, '#box').style.width,
+  ]).toEqual(['crosshair', false, '100px']);
+  clickAt(heading, [25, 70]);
+  type(composeArea(shadow), 'in the frame');
+  key({ key: 'Enter' }, composeArea(shadow));
+  // a box dragged in the frame is painted from the frame's window, and the click after it swallowed there
+  key({ key: 'c' }, page.body);
+  pointer('pointerdown', heading, [10, 70]);
+  pointer('pointermove', heading, [60, 90]);
+  pointer('pointerup', heading, [60, 90]);
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+  expect([heading.dispatchEvent(click), scenes]).toEqual([false, [pane.contentWindow]]);
+  key({ key: 'Escape' }, composeArea(shadow));
+  // a pin dragged off the layer is dropped on the frame's element under the pointer
+  const paragraph = page.querySelector('p')!;
+  box(paragraph, new DOMRect(0, 0, 10, 10));
+  const drop = spyOn(page, 'elementFromPoint').mockReturnValue(paragraph);
+  pointer('pointerdown', pins()[0]!);
+  pointer('pointermove', page.body, 5);
+  pointer('pointerup', page.body, 5);
+  drop.mockRestore();
+  expect(seen).toEqual([
+    [
+      'hud:open',
+      {
+        inspect: { lit: true },
+        selector: '#top',
+        shot: undefined,
+        text: 'in the frame',
+        x: 25,
+        y: 25,
+      },
+    ],
+    ['hud:anchor', { id: 'a', inspect: undefined, selector: 'p', x: 50, y: 50 }],
+  ]);
+  // a thread of another page takes the frame there, not the tab
+  const [go, away] = [pane.contentWindow!.location, location].map((place) =>
+    spyOn(place, 'assign').mockReturnValue(),
+  );
+  hud.select('else');
+  expect([go!.mock.calls, away!.mock.calls]).toEqual([[['/']], []]);
+  // Escape in the frame closes the panel
+  key({ key: 'Escape' }, page.body);
+  expect(shadow.querySelector('aside')!.hidden).toBe(true);
+});
+
+test('a framed page’s own <hud-link> is told what the host is told, and asks as the host is asked', async () => {
+  const told: Heard[] = [];
+  const outbound = ['hud:threads', 'hud:state', 'hud:view', 'hud:select'];
+  const { hud, page, pane, shadow } = await framed([there('a', '#top')], (next) => {
+    hearing(next, told, outbound);
+  });
+  const port = page.querySelector('hud-link')!;
+  const names = (): string[] => told.splice(0).map(([name]) => name);
+  // at its load the page hears what a mount says, whatever it missed before it was there
+  expect(names()).toEqual(['hud:threads', 'hud:state', 'hud:view']);
+  const hosted: Heard[] = [];
+  hearing(query('hud-link'), hosted, outbound);
+  hud.threads = [...hud.threads, there('b', 'p')];
+  expect([told, hosted]).toEqual([
+    [['hud:threads', { threads: hud.threads }]],
+    [['hud:threads', { threads: hud.threads }]],
+  ]);
+  // the page's requests, dispatched on its own element in its own document
+  const request = (name: string, detail: unknown): boolean =>
+    port.dispatchEvent(new CustomEvent(name, { cancelable: true, detail }));
+  request('hud:show', { id: 'b' });
+  expect([names().includes('hud:select'), shadow.querySelector('aside')!.hidden]).toEqual([
+    true,
+    false,
+  ]);
+  expect([
+    request('hud:agent', { id: 'nope', type: 'read' }),
+    request('hud:agent', { id: 'b', text: 'on it', type: 'status' }),
+    hud.threads[1]!.state,
+  ]).toEqual([false, true, 'open.status']);
+  const urls: string[] = [];
+  request('hud:paint', {
+    done: (url: string): void => {
+      urls.push(url);
+    },
+    rect: { height: 9, left: 1, top: 2, width: 8 },
+  });
+  await frame();
+  expect([urls, scenes]).toEqual([[png], [pane.contentWindow]]);
+  request('hud:compose', { target: page.body });
+  expect(composeArea(shadow).placeholder).toBe('comment');
+  // a target that already carries an open thread shows it instead
+  key({ key: 'Escape' }, composeArea(shadow));
+  request('hud:compose', { target: page.querySelector('h1')! });
+  expect(shadow.querySelector<HTMLElement>('[data-on="true"]')!.dataset['id']).toBe('a');
+});
+
+test('each load of the frame is the next page: the last is let go and lost threads looked for again, the layer and a half-typed comment staying', async () => {
+  const lost = there('o', '#gone', { context: 'p "b"' });
+  const { hud, page, pane, shadow } = await framed([lost, thread('home', '#top')]);
+  const anchors: unknown[] = [];
+  query('hud-link').addEventListener('hud:anchor', ({ detail }) => {
+    anchors.push(detail.selector);
+  });
+  await frame();
+  expect(anchors).toEqual(['p']);
+  key({ key: 'c' }, page.body);
+  clickAt(page.querySelector('h1')!, [0, 0]);
+  const area = composeArea(shadow);
+  type(area, 'half');
+  // the reload: a new document in the same frame
+  const told: Heard[] = [];
+  const next = await turn(pane, `<h2>new</h2>${sheet}`, (fresh) => {
+    hearing(fresh, told, ['hud:threads']);
+  });
+  expect([composeArea(shadow), area.value, next === page]).toEqual([area, 'half', false]);
+  expect(told).toEqual([['hud:threads', { threads: hud.threads }]]);
+  // the page gets its time to draw again, and its lost thread is looked for again
+  await frame();
+  expect(anchors).toEqual(['p', 'p']);
+  // the old document's keys are no longer the layer's; the new one's are
+  key({ key: 'Escape' }, area);
+  key({ key: 'c' }, page.body);
+  expect(next.documentElement.style.cursor).toBe('');
+  key({ key: 'c' }, next.body);
+  expect(next.documentElement.style.cursor).toBe('crosshair');
+  key({ key: 'c' }, next.body);
+  // a page with no <hud-link> of its own (an image, a drawing) is still pinned; only the host hears
+  const bare = await turn(pane, '<p id="gone">bare</p>');
+  expect([hud.page, shadow.querySelectorAll('button[data-status]').length]).toEqual(['srcdoc', 1]);
+  expect(bare.querySelector('hud-link')).toBeNull();
+  // a frame with no document to show (another origin's) leaves the layer on its own, the tab's path the page
+  pane.remove();
+  pane.dispatchEvent(new Event('load'));
+  expect([hud.page, label(shadow.querySelector('button[data-status]')!)]).toEqual(['/', '1']);
 });

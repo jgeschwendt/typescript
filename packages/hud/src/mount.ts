@@ -32,7 +32,7 @@ import {
   nest,
   thread as threadMachine,
 } from './machines.js';
-import { type Rect, paint } from './shot.js';
+import { type Rect, type View, paint } from './shot.js';
 import { css } from './style.js';
 
 type Message = {
@@ -162,11 +162,13 @@ type Hud = {
 };
 
 /**
-Paints the viewport `rect` as a PNG data URL; the layer's default is the page painter, a test's a stub.
+Paints the viewport `rect` of the page in `view` as a PNG data URL; the layer's default is the page painter, a test's a stub.
 */
-type Shoot = (rect: Rect, scale?: number) => Promise<string>;
+type Shoot = (rect: Rect, scale?: number, view?: View) => Promise<string>;
 
 type Options = {
+  // the page lives in this same-origin frame and the layer in the document around it: every load of the frame is a new page for the layer, which outlives it
+  frame?: HTMLIFrameElement | undefined;
   host?: Element | null;
   page?: string;
   // a hud server serves the page: the layer may link to it, and shows the toggle that goes local; without one the threads are the browser's alone
@@ -209,15 +211,21 @@ type Layer = {
   placed: Map<HTMLElement, Aimed>;
   // the pop-out control's click: floats the panel, or docks it
   pop: () => void;
+  // where the events go out and a page script's requests come in: the host, and a framed page's own `<hud-link>`
+  ports: Set<Element>;
   // set once the page has settled
   ready: boolean;
   refresh: () => void;
   shadow: ShadowRoot;
   shoot: Shoot;
   shot?: string | undefined;
+  // ends what listens to the page the layer is on, when the frame loads the next
+  stop: AbortController;
   threads: Thread[];
   // the last `hud:view` sent, so only a change sends another
   view?: string;
+  // the window the page is in: the layer's own, or the frame's
+  window: View;
 };
 
 type Mode = 'boxing' | 'composing' | 'dragging' | 'idle' | 'marking' | 'picking' | 'pressing';
@@ -269,16 +277,30 @@ const create = <Tag extends keyof HTMLElementTagNameMap>(
 };
 
 /**
-Dispatch `hud:<name>`; false when the host cancelled it, which is how it says the send failed.
+Dispatch `hud:<name>` on the host, and on a framed page's own `<hud-link>`; false when either cancelled it, which is how the host says the send failed.
 */
 const emit = <Name extends keyof HudEvents>(
   layer: Layer,
   name: Name,
   detail: HudEvents[Name],
 ): boolean =>
-  layer.host.dispatchEvent(
-    new CustomEvent(`hud:${name}`, { bubbles: true, cancelable: true, composed: true, detail }),
-  );
+  [...layer.ports]
+    .map((port) =>
+      port.dispatchEvent(
+        new CustomEvent(`hud:${name}`, { bubbles: true, cancelable: true, composed: true, detail }),
+      ),
+    )
+    .every(Boolean);
+
+/**
+The windows a gesture may land in: the layer's own, and the framed page's.
+*/
+const views = (layer: Layer): View[] => [...new Set([globalThis, layer.window])];
+
+const documents = (layer: Layer): Document[] => views(layer).map((view) => view.document);
+
+const locate = (layer: Layer, selector: string): Element | undefined =>
+  resolve(selector, layer.window.document);
 
 /**
 Ask the page what it knows of `target` at `point`: a `hud:context` on the element, whose listeners `attach` state, merged; nothing when none does.
@@ -479,8 +501,12 @@ The pin of a point is the point, the pin of a box its far corner.
 */
 const corner = ({ height = 0, width = 0, x, y }: Aimed): Pin => ({ x: x + width, y: y + height });
 
-const placePin = ([pin, anchor]: [HTMLElement, Aimed], { left, top }: Offset): void => {
-  const element = resolve(anchor.selector);
+const placePin = (
+  [pin, anchor]: [HTMLElement, Aimed],
+  { left, top }: Offset,
+  page: Document,
+): void => {
+  const element = resolve(anchor.selector, page);
   const at = element && visible(element) ? placeOf(element, corner(anchor)) : undefined;
   pin.hidden = !at || clipped(element, at);
   if (!element || !at || pin.hidden) {
@@ -516,7 +542,7 @@ const follow = ({ compose, ghost, shot }: Layer): void => {
 const place = (layer: Layer): void => {
   const offset = origin(layer);
   for (const entry of layer.placed) {
-    placePin(entry, offset);
+    placePin(entry, offset, layer.window.document);
   }
   follow(layer);
 };
@@ -525,39 +551,38 @@ const drag = (layer: Layer, down: PointerEvent, [pin, thread]: [HTMLElement, Thr
   const controller = new AbortController();
   const { signal } = controller;
   let hasMoved = false;
-  document.addEventListener(
-    'pointermove',
-    (event) => {
-      const travel = Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY);
-      if (!hasMoved && travel > dragSlop) {
-        hasMoved = true;
-        layer.actor.send({ type: 'move' });
-      }
-      pin.dataset['drag'] = String(hasMoved);
-      const { left, top } = origin(layer);
-      moveTo(pin, event.clientX + scrollX - left, event.clientY + scrollY - top);
-    },
-    { signal },
-  );
-  document.addEventListener(
-    'pointerup',
-    (event) => {
-      const target = hasMoved ? document.elementFromPoint(event.clientX, event.clientY) : undefined;
-      controller.abort();
-      layer.actor.send({ type: 'release' });
-      pin.dataset['drag'] = 'false';
-      if (target && !layer.host.contains(target)) {
-        emit(layer, 'anchor', {
-          id: thread.id,
-          inspect: gather(target, { x: event.clientX, y: event.clientY }),
-          selector: selectorFor(target),
-          ...pinOf(target, event.clientX, event.clientY),
-        });
-      }
-      place(layer);
-    },
-    { signal },
-  );
+  const move = (event: PointerEvent): void => {
+    const travel = Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY);
+    if (!hasMoved && travel > dragSlop) {
+      hasMoved = true;
+      layer.actor.send({ type: 'move' });
+    }
+    pin.dataset['drag'] = String(hasMoved);
+    const { left, top } = origin(layer);
+    moveTo(pin, event.clientX + scrollX - left, event.clientY + scrollY - top);
+  };
+  const drop = (event: PointerEvent): void => {
+    const target = hasMoved
+      ? layer.window.document.elementFromPoint(event.clientX, event.clientY)
+      : undefined;
+    controller.abort();
+    layer.actor.send({ type: 'release' });
+    pin.dataset['drag'] = 'false';
+    if (target && !layer.host.contains(target)) {
+      emit(layer, 'anchor', {
+        id: thread.id,
+        inspect: gather(target, { x: event.clientX, y: event.clientY }),
+        selector: selectorFor(target),
+        ...pinOf(target, event.clientX, event.clientY),
+      });
+    }
+    place(layer);
+  };
+  // a framed page hears the pointer once it leaves the pin
+  for (const page of documents(layer)) {
+    page.addEventListener('pointermove', move, { signal });
+    page.addEventListener('pointerup', drop, { signal });
+  }
 };
 
 const unread = (thread: Thread): boolean => thread.state === 'open.yours.unread';
@@ -1059,11 +1084,11 @@ const rehome = (layer: Layer): void => {
       layer.ready &&
       thread.page === layer.page &&
       !layer.homed.has(thread.id) &&
-      !resolve(thread.selector),
+      !locate(layer, thread.selector),
   );
   for (const { context, height, id, width, x, y } of lost) {
     layer.homed.add(id);
-    const target = context === undefined ? undefined : nearest(context);
+    const target = context === undefined ? undefined : nearest(context, layer.window.document);
     if (target) {
       emit(layer, 'anchor', {
         ...(width !== undefined && { height, width }),
@@ -1119,11 +1144,11 @@ const select = (layer: Layer, id: string): void => {
   const target = layer.threads.find((thread) => thread.id === id);
   if (target && target.page !== layer.page) {
     // the tab's snapshot already holds the selection: the next page restores it
-    location.assign(target.page);
+    layer.window.location.assign(target.page);
     return;
   }
   // the anchor, not the pin: pins sit in a fixed layer, and the anchor may sit in a scrolled frame
-  resolve(target?.selector ?? '')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  locate(layer, target?.selector ?? '')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 };
 
 /**
@@ -1211,7 +1236,9 @@ const composeAt = (
   }
   const held = layer.threads.find(
     (thread) =>
-      thread.status === 'open' && thread.page === layer.page && resolve(thread.selector) === target,
+      thread.status === 'open' &&
+      thread.page === layer.page &&
+      locate(layer, thread.selector) === target,
   );
   if (held) {
     show(layer, held.id);
@@ -1226,9 +1253,7 @@ const composeAt = (
 const pickable = (layer: Layer, event: Event): Element | undefined => {
   const { target } = event;
   const inside = event.composedPath().includes(layer.host);
-  return !inside && target instanceof Element && inMode(layer, 'picking', 'marking')
-    ? target
-    : undefined;
+  return !inside && isElement(target) && inMode(layer, 'picking', 'marking') ? target : undefined;
 };
 
 /**
@@ -1385,7 +1410,7 @@ const landed = async (pending: Promise<string>): Promise<string | undefined> => 
 Paint the dragged `span` now, as the page looks as the button lets go; its picture joins the compose box when it lands.
 */
 const capture = async (layer: Layer, rect: Rect): Promise<void> => {
-  const pending = layer.shoot(rect);
+  const pending = layer.shoot(rect, undefined, layer.window);
   layer.pending = pending;
   const url = await landed(pending);
   if (url !== undefined && layer.pending === pending) {
@@ -1396,9 +1421,9 @@ const capture = async (layer: Layer, rect: Rect): Promise<void> => {
 /**
 The click that follows a release is swallowed, once.
 */
-const swallowClick = (): void => {
+const swallowClick = (page: Document): void => {
   const swallow = new AbortController();
-  document.addEventListener(
+  page.addEventListener(
     'click',
     (click) => {
       click.preventDefault();
@@ -1421,7 +1446,7 @@ const onRelease = (layer: Layer, event: PointerEvent): void => {
   }
   const span = spanOf(layer.down, event);
   const holder = holding(layer.down.target, span);
-  swallowClick();
+  swallowClick(layer.window.document);
   const rect = {
     height: span.bottom - span.top,
     left: span.left,
@@ -1508,7 +1533,7 @@ const openCompose = (layer: Layer, aim: Aimed): void => {
 };
 
 const cross = (layer: Layer): void => {
-  const { style } = document.documentElement;
+  const { style } = layer.window.document.documentElement;
   layer.cursor ??= style.cursor;
   Object.assign(style, { cursor: 'crosshair', userSelect: 'none' });
 };
@@ -1520,7 +1545,10 @@ const uncross = (layer: Layer): void => {
   if (layer.cursor === undefined) {
     return;
   }
-  Object.assign(document.documentElement.style, { cursor: layer.cursor, userSelect: '' });
+  Object.assign(layer.window.document.documentElement.style, {
+    cursor: layer.cursor,
+    userSelect: '',
+  });
   layer.cursor = undefined;
   layer.box.hidden = true;
 };
@@ -1721,14 +1749,16 @@ const repop = (layer: Layer, signal: AbortSignal): void => {
       touch(layer, { type: 'dock' });
     }
   };
-  for (const type of ['keydown', 'pointerdown']) {
-    document.addEventListener(
-      type,
-      () => {
-        void gesture();
-      },
-      { capture: true, signal: once.signal },
-    );
+  for (const page of documents(layer)) {
+    for (const type of ['keydown', 'pointerdown']) {
+      page.addEventListener(
+        type,
+        () => {
+          void gesture();
+        },
+        { capture: true, signal: once.signal },
+      );
+    }
   }
 };
 
@@ -1757,28 +1787,28 @@ const remember = (layer: Layer): void => {
 A page script's `hud:paint`: the page is cloned at the dispatch, and `done` gets the PNG data URL, or '' when the paint failed.
 */
 const answer = async (layer: Layer, { done, rect, scale }: HudEvents['paint']): Promise<void> => {
-  done((await landed(layer.shoot(rect, scale))) ?? '');
+  done((await landed(layer.shoot(rect, scale, layer.window))) ?? '');
 };
 
 /**
-The requests a page script dispatches on the host.
+The requests a page script dispatches on `port`: the host, or a framed page's own `<hud-link>`.
 */
-const requests = (layer: Layer, signal: AbortSignal): void => {
-  layer.host.addEventListener(
+const requests = (layer: Layer, port: Element, signal: AbortSignal): void => {
+  port.addEventListener(
     'hud:paint',
     (event) => {
       void answer(layer, event.detail);
     },
     { signal },
   );
-  layer.host.addEventListener(
+  port.addEventListener(
     'hud:compose',
     (event) => {
       composeAt(layer, event.detail);
     },
     { signal },
   );
-  layer.host.addEventListener(
+  port.addEventListener(
     'hud:agent',
     (event) => {
       if (!act(layer, event.detail)) {
@@ -1787,7 +1817,7 @@ const requests = (layer: Layer, signal: AbortSignal): void => {
     },
     { signal },
   );
-  layer.host.addEventListener(
+  port.addEventListener(
     'hud:show',
     (event) => {
       show(layer, event.detail.id);
@@ -1796,37 +1826,40 @@ const requests = (layer: Layer, signal: AbortSignal): void => {
   );
 };
 
-const listen = (layer: Layer, signal: AbortSignal): void => {
+/**
+The keys and the pointer, heard in `page`: the layer's own document, or the framed page's.
+*/
+const watch = (layer: Layer, page: Document, signal: AbortSignal): void => {
   const options = { capture: true, signal };
-  document.addEventListener(
+  page.addEventListener(
     'keydown',
     (event) => {
       onKey(layer, event);
     },
     options,
   );
-  document.addEventListener(
+  page.addEventListener(
     'pointermove',
     (event) => {
       onHover(layer, event);
     },
     options,
   );
-  document.addEventListener(
+  page.addEventListener(
     'pointerdown',
     (event) => {
       onPress(layer, event);
     },
     options,
   );
-  document.addEventListener(
+  page.addEventListener(
     'pointerup',
     (event) => {
       onRelease(layer, event);
     },
     options,
   );
-  document.addEventListener(
+  page.addEventListener(
     'click',
     (event) => {
       onPick(layer, event);
@@ -1834,10 +1867,6 @@ const listen = (layer: Layer, signal: AbortSignal): void => {
     },
     options,
   );
-  layer.shadow.addEventListener('click', (event) => {
-    onSelect(layer, event);
-  });
-  requests(layer, signal);
 };
 
 const observe = (layer: Layer, signal: AbortSignal): void => {
@@ -1849,26 +1878,44 @@ const observe = (layer: Layer, signal: AbortSignal): void => {
   };
   const resize = new ResizeObserver(schedule);
   const mutation = new MutationObserver(schedule);
-  resize.observe(document.documentElement);
-  mutation.observe(document.body, {
-    attributes: true,
-    characterData: true,
-    childList: true,
-    subtree: true,
-  });
-  addEventListener('scroll', schedule, { capture: true, signal });
-  addEventListener('resize', schedule, { signal });
+  for (const view of views(layer)) {
+    resize.observe(view.document.documentElement);
+    // the root, not the body: a framed image or drawing has none
+    mutation.observe(view.document.documentElement, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    view.addEventListener('scroll', schedule, { capture: true, signal });
+    view.addEventListener('resize', schedule, { signal });
+  }
   signal.addEventListener('abort', () => {
     resize.disconnect();
     mutation.disconnect();
     cancelAnimationFrame(layer.frame);
+    // the next page's first change asks for a frame of its own
+    layer.frame = 0;
   });
+};
+
+/**
+Hear the page the layer is on, until `signal`: its gestures, its requests, its changes.
+*/
+const listen = (layer: Layer, signal: AbortSignal): void => {
+  for (const page of documents(layer)) {
+    watch(layer, page, signal);
+  }
+  for (const port of layer.ports) {
+    requests(layer, port, signal);
+  }
+  observe(layer, signal);
 };
 
 const createLayer = (
   host: Element,
   shadow: ShadowRoot,
-  { page, shoot, threads }: Required<Omit<Options, 'host' | 'served' | 'settle'>>,
+  { page, shoot, threads }: Required<Pick<Options, 'page' | 'shoot' | 'threads'>>,
 ): Layer => {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(css);
@@ -1888,15 +1935,21 @@ const createLayer = (
     pop: (): void => {
       void toggleFloat(layer);
     },
+    ports: new Set([host]),
     ready: false,
     refresh: (): void => {
       render(layer);
     },
     shadow,
     shoot,
+    stop: new AbortController(),
     threads,
+    window: globalThis,
   };
   shadow.append(layer.pins, layer.box, layer.panel);
+  shadow.addEventListener('click', (event) => {
+    onSelect(layer, event);
+  });
   return layer;
 };
 
@@ -1914,29 +1967,48 @@ const settleAfter = (layer: Layer, signal: AbortSignal, settle: number): void =>
 };
 
 /**
+Put the layer on the page in `view`, whose `<hud-link>` is `port`: the tab's own at mount, a frame's on each of its loads. What listened to the last page stops, the page gets `settle` milliseconds to draw, and it is told the threads, the state and the view, as a mount tells them.
+*/
+const attach = (layer: Layer, [view, port]: [View, Element], settle: number): void => {
+  layer.stop.abort();
+  layer.homed.clear();
+  Object.assign(layer, {
+    announced: undefined,
+    ports: new Set([layer.host, port]),
+    ready: false,
+    stop: new AbortController(),
+    view: undefined,
+    window: view,
+  });
+  const { signal } = layer.stop;
+  settleAfter(layer, signal, settle);
+  repop(layer, signal);
+  render(layer);
+  remember(layer);
+  listen(layer, signal);
+};
+
+/**
 Start the layer machine from its saved snapshot, `restore` the tab, and keep saving it.
 */
-const start = (layer: Layer, signal: AbortSignal, served: boolean): void => {
+const start = (layer: Layer, served: boolean): void => {
   layer.actor.start();
   layer.actor.send({ type: 'restore' });
   // a persisted `local` survives a served page, never an unserved one
   layer.actor.send({ type: served ? 'link.server' : 'link.static' });
-  repop(layer, signal);
   layer.actor.subscribe(() => {
     remember(layer);
     float(layer);
   });
-  render(layer);
-  remember(layer);
-  listen(layer, signal);
-  observe(layer, signal);
 };
 
 /**
 Render the layer into `host` (default: the page's `<hud-link>`) and return its handle. The layer's machine and every
-comment box are restored from sessionStorage, so a reload leaves the tab as it was.
+comment box are restored from sessionStorage, so a reload leaves the tab as it was. Given a `frame`, the page is the
+frame's document and the layer stays in this one: each load of the frame is the next page, `page` its path.
 */
 const mount = ({
+  frame,
   host = document.querySelector('hud-link'),
   page = location.pathname,
   served = false,
@@ -1951,11 +2023,22 @@ const mount = ({
   host.append(root);
   const layer = createLayer(host, root.attachShadow({ mode: 'open' }), { page, shoot, threads });
   const controller = new AbortController();
-  settleAfter(layer, controller.signal, settle);
-  start(layer, controller.signal, served);
+  start(layer, served);
+  attach(layer, [globalThis, host], settle);
+  frame?.addEventListener(
+    'load',
+    () => {
+      // a frame gone to another origin shows no document: the layer falls back on its own, where nothing is pinned
+      const view = frame.contentDocument?.defaultView ?? globalThis;
+      layer.page = view.location.pathname;
+      attach(layer, [view, view.document.querySelector('hud-link') ?? host], settle);
+    },
+    { signal: controller.signal },
+  );
   return {
     destroy: (): void => {
       controller.abort();
+      layer.stop.abort();
       layer.pip?.stop.abort();
       layer.pip?.win.close();
       layer.actor.stop();

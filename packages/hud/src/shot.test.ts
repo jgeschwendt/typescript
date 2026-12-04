@@ -76,7 +76,10 @@ const grid = (rule: string): CSSStyleSheet => {
 };
 
 beforeAll(() => {
-  GlobalRegistrator.register({ url: 'http://x.test/' });
+  GlobalRegistrator.register({
+    settings: { enableIframePageLoading: true },
+    url: 'http://x.test/',
+  });
   const parser = new DOMParser();
   document.body.replaceChildren(...parser.parseFromString(page, 'text/html').body.childNodes);
   document.body.style.background = 'rgb(1, 2, 3)';
@@ -175,4 +178,30 @@ test('a clone the browser cannot draw rejects, and a transparent page paints on 
   fate.broken = true;
   expect(await failure(paint({ height: 1, left: 0, top: 0, width: 1 }))).toBe('error');
   expect(loaded[0]).toContain('background:#fff');
+});
+
+test('a page in a frame is painted from the frame’s window: its document, its live state, its scroll', async () => {
+  const pane = Object.assign(document.createElement('iframe'), {
+    srcdoc: '<p style="position:fixed">framed</p><input>',
+  });
+  document.body.append(pane);
+  const inner = pane.contentDocument!.defaultView!;
+  Object.assign(inner, { getComputedStyle: view });
+  Object.assign(inner.document.querySelector('input')!, { value: 'in the frame' });
+  inner.scrollTo(3, 7);
+  loaded.length = 0;
+  fate.broken = false;
+  await paint({ height: 10, left: 1, top: 2, width: 10 }, 1, inner);
+  pane.remove();
+  const [svg = ''] = loaded;
+  for (const part of [
+    'viewBox="4 9 10 10"',
+    'framed',
+    'value="in the frame"',
+    'left:3px;top:7px',
+  ]) {
+    expect(svg).toContain(part);
+  }
+  // nothing of the document around the frame
+  expect(svg).not.toContain('words');
 });
