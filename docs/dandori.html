@@ -19,7 +19,7 @@
       }
       .drawing svg {
         display: block;
-        min-width: 920px;
+        min-width: 57.5rem;
         width: 100%;
       }
       .drawing .arrow {
@@ -429,11 +429,8 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
         </p>
         <p class="docs-note">
           A stamped gate is a lookup, never run, so it has no span: on an unchanged tree the trace
-          holds
-          <code class="code">check</code> and the unstamped <code class="code">stele</code> gate
-          only, which is what the 1.3 s covers (dandori's start, the stamp lookups, then
-          <code class="code">stele check</code> and <code class="code">stele emit --check</code>).
-          The gates cost their cold time only after an edit.
+          holds <code class="code">check</code> and the unstamped <code class="code">stele</code>
+          gate only.
         </p>
       </section>
 
