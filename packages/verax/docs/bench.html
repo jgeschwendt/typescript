@@ -166,8 +166,8 @@
       <header class="stack">
         <p class="eyebrow">verax · bench/run.ts</p>
         <p class="lead docs-lead">
-          How fast verax checks data, how that is measured, and every change measured on 2026-11-23:
-          the one kept, the ones dropped and the ones still open.
+          How fast verax checks data, how that is measured, and each measured change: kept, dropped
+          or open.
         </p>
         <nav class="row docs-toc" aria-label="sections">
           <a class="pill" href="#run">run</a>
@@ -175,6 +175,7 @@
           <a class="pill" href="#result">result</a>
           <a class="pill" href="#dropped">dropped</a>
           <a class="pill" href="#lint">lint rewrites</a>
+          <a class="pill" href="#tuple">tuple</a>
           <a class="pill" href="#open">open options</a>
           <a class="pill" href="#add">add a case</a>
         </nav>
@@ -187,9 +188,9 @@
           <code class="code">--base</code> it measures the working copy alone; with it, a second
           copy of <code class="code">src</code> against the working copy.
         </p>
-        <pre class="snippet"><code>mise x -C . -- bun packages/verax/bench/run.ts
-mise x -C . -- node packages/verax/bench/run.ts --filter list --time 3000
-mise x -C . -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --json out.json</code></pre>
+        <pre class="snippet"><code>mise x -- bun packages/verax/bench/run.ts
+mise x -- node packages/verax/bench/run.ts --filter list --time 3000
+mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --json out.json</code></pre>
         <table data-table>
           <thead>
             <tr>
@@ -217,10 +218,10 @@ mise x -C . -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/s
           </tbody>
         </table>
         <p class="docs-note">
-          A case is <code class="code">group.verb.input</code>: eleven schema groups, each through
+          A case is <code class="code">group.verb.input</code>: each schema group through
           <code class="code">is</code>, <code class="code">parse</code> and
-          <code class="code">validate</code> on a valid and an invalid input, 66 in all. The
-          columns, in nanoseconds per call:
+          <code class="code">validate</code> on a valid and an invalid input. The columns, in
+          nanoseconds per call:
         </p>
         <table data-table>
           <thead>
@@ -321,9 +322,9 @@ mise x -C . -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/s
           Kept: each built-in leaf (<code class="code">boolean</code>,
           <code class="code">float</code>, <code class="code">int</code>,
           <code class="code">string</code> and <code class="code">id</code>) walks a list in its own
-          loop with its check inline. Every list schema used to share one loop, so its per-item call
-          site went megamorphic once a program held a few list schemas. Custom scalars, enums,
-          literals and wrapped leaves keep the shared loop.
+          loop with its check inline, since a shared loop's per-item call site goes megamorphic once
+          a program holds a few list schemas. Custom scalars, enums, literals and wrapped leaves
+          keep the shared loop.
         </p>
         <p class="docs-note">
           The A/B below is the source on main before the bench (7bbcd0a) against the merged
@@ -343,8 +344,8 @@ mise x -C . -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/s
             bar for base → work.
           </figcaption>
         </figure>
-        <div data-results="2026-11-23-bun.json" data-title="all 66 cases, bun"></div>
-        <div data-results="2026-11-23-node.json" data-title="all 66 cases, node"></div>
+        <div data-results="2026-11-23-bun.json" data-title="every case, bun"></div>
+        <div data-results="2026-11-23-node.json" data-title="every case, node"></div>
         <p class="docs-note">
           Two choices inside the kept change were measured too. Sharing one Int and one Float test
           function between the loops made bun
@@ -489,10 +490,10 @@ mise x -C . -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/s
       <section class="docs-section" id="tuple">
         <header><h2 class="h2">Tuple</h2></header>
         <p class="docs-note">
-          Adding <code class="code">tuple</code> left the 66 existing cases where they were: against
-          the source before it, the mean Δ is +0.07 % on bun and −0.22 % on node, and the few rows
-          past ± go both ways, within what noise gives across 66 cases. Default
-          <code class="code">--time</code>, bun 1.4.5 and node 24, 2026-11-25.
+          <code class="code">tuple</code> leaves the existing cases where they were: against the
+          source before it, the mean Δ is +0.07 % on bun and −0.22 % on node, and the few rows past
+          ± go both ways, within what noise gives. Default <code class="code">--time</code>, bun
+          1.4.5 and node 24, 2026-11-25.
         </p>
         <p class="docs-note">
           Its own groups: <code class="code">tuple</code> holds the six leaves of
@@ -520,10 +521,10 @@ mise x -C . -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/s
         </p>
         <h3 class="h3">A stack trace that starts at the caller</h3>
         <p class="docs-note">
-          Built and removed: <code class="code">Error.captureStackTrace(error, verb)</code> on the
-          failure path of <code class="code">parse</code> and <code class="code">assert</code>, so a
-          failed assertion points at the test. Plain, it made every failed parse 10–75 % slower on
-          node and up to 28.5 % on bun. Capturing once under
+          <code class="code">Error.captureStackTrace(error, verb)</code> on the failure path of
+          <code class="code">parse</code> and <code class="code">assert</code>, so a failed
+          assertion points at the test. Plain, it makes every failed parse 10–75 % slower on node
+          and up to 28.5 % on bun. Capturing once under
           <code class="code">Error.stackTraceLimit = 0</code> brought it to about +80 ns on bun and
           +200 ns on node (+16 % on the cheapest schemas), but it assigns a global property: under a
           frozen <code class="code">Error</code>, parse and assert threw
@@ -558,8 +559,8 @@ mise x -C . -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/s
           To measure a change, snapshot the source before it and A/B on both runtimes:
         </p>
         <pre class="snippet"><code>git archive &lt;sha&gt; packages/verax/src | tar -x -C /tmp/base
-mise x -C . -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --time 3000
-mise x -C . -- node packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --time 3000</code></pre>
+mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --time 3000
+mise x -- node packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --time 3000</code></pre>
         <p class="docs-note">
           Keep a perf change with its before/after run: write it with
           <code class="code">--json</code> to

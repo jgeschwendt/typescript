@@ -72,7 +72,6 @@
         <nav class="row docs-toc" aria-label="sections">
           <a class="pill" href="#limits">guarantees and limits</a>
           <a class="pill" href="#semantics">semantics</a>
-          <a class="pill" href="#recursive">recursive schemas</a>
         </nav>
       </header>
       <section class="docs-section" id="limits">
@@ -272,30 +271,14 @@
             its own <code class="code">~standard.types</code>; <code class="code">refine</code>,
             <code class="code">coerce</code> and <code class="code">sdl()</code> need verax's own.
           </li>
+          <li>
+            <strong>Recursive schemas</strong> (<a class="link" href="./#objects">a getter field</a
+            >) annotate their type: a bare <code class="code">Schema</code> infers
+            <code class="code">unknown</code>. The shape is read once, on first use: its getters run
+            then, <code class="code">def.shape</code> is a frozen copy, and later changes to the
+            object passed in have no effect.
+          </li>
         </ul>
-      </section>
-      <section class="docs-section" id="recursive">
-        <header><h2 class="h2">Recursive schemas</h2></header>
-        <p class="docs-note">
-          Make the field a getter and annotate the schema with its type, which TypeScript cannot
-          infer through a cycle — a bare <code class="code">Schema</code> infers
-          <code class="code">unknown</code>. The shape is read once, on first use: its getters run
-          then, <code class="code">def.shape</code> is a frozen copy, and later changes to the
-          object passed in have no effect.
-        </p>
-        <pre class="snippet"><code>import type { Schema } from 'verax';
-
-type Node = {
-  next: Node | null;
-  note?: string | undefined;
-};
-
-const Node: Schema&lt;Node&gt; = object('Node', {
-  get next() {
-    return nullable(Node);
-  },
-  note: optional(string()),
-});</code></pre>
       </section>
       <nav class="row link-row" aria-label="links">
         <a class="pill" href="./">docs</a>
