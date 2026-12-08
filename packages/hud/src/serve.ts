@@ -494,9 +494,9 @@ const server = Bun.serve<string>({
 });
 
 // a change under a watched dir reaches every browser as `{"reload": <path under that dir>}`
-// file → path under its dir; a path's mtime at its last frame (-1 gone): macOS echoes a write ~50 ms on, past the debounce, and an event leaving the file there is no change
+// file → path under its dir; a path's mtime and size at its last frame (both undefined gone): macOS echoes a write ~50 ms on, past the debounce, and an event leaving the file there is no change
 const changed = new Map<string, string>();
-const sent = new Map<string, number>();
+const sent = new Map<string, string>();
 const timer: { id?: Timer } = {};
 const ignored = (directory: string, path: string): boolean =>
   path.split('/').some((part) => part.startsWith('.') || part === 'node_modules') ||
@@ -516,7 +516,8 @@ for (const directory of [
     clearTimeout(timer.id);
     timer.id = setTimeout(() => {
       for (const [file, reload] of changed) {
-        const stamp = statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? -1;
+        const found = statSync(file, { throwIfNoEntry: false });
+        const stamp = `${found?.mtimeMs}:${found?.size}`;
         if (sent.get(file) === stamp) {
           continue;
         }

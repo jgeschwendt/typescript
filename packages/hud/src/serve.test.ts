@@ -422,6 +422,24 @@ test('a changed file reaches the browser as a reload frame; the client swaps css
   await Bun.write(`${pages}/mark.css`, 'p {}');
   await until(() => frames.includes('{"reload":"mark.css"}'));
   expect(frames.slice(2)).toEqual(['{"reload":"mark.css"}']);
+  // a delete sends one frame, an event that finds the file still gone none, its return one
+  const gone = `${pages}/gone.css`;
+  await Bun.write(gone, 'p {}');
+  await until(() => frames.length === 4);
+  await Bun.file(gone).delete();
+  await until(() => frames.length === 5);
+  await Bun.write(gone, 'p {}');
+  await Bun.file(gone).delete();
+  await Bun.write(`${pages}/mark.css`, 'p { }');
+  await until(() => frames.length === 6);
+  await Bun.write(gone, 'p {}');
+  await until(() => frames.length === 7);
+  expect(frames.slice(3)).toEqual([
+    '{"reload":"gone.css"}',
+    '{"reload":"gone.css"}',
+    '{"reload":"mark.css"}',
+    '{"reload":"gone.css"}',
+  ]);
 
   const [first, second, icon] = [
     ['stylesheet', '/page.css'],
