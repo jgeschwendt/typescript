@@ -4,7 +4,7 @@ import type { Thread } from './index.js';
 
 type Stored = Thread & { context?: string };
 
-const { mkdtempSync } = process.getBuiltinModule('node:fs');
+const { chmodSync, mkdtempSync, statSync } = process.getBuiltinModule('node:fs');
 const { tmpdir } = process.getBuiltinModule('node:os');
 
 const bunResponse = Response;
@@ -417,6 +417,11 @@ test('a changed file reaches the browser as a reload frame; the client swaps css
   await until(() => frames.length === 2);
   await Bun.sleep(100);
   expect(frames).toEqual(['{"reload":"sub/page.css"}', '{"reload":"new.html"}']);
+  // an event that leaves a file as its last frame found it (a write's late echo, a chmod) sends none
+  chmodSync(`${pages}/new.html`, statSync(`${pages}/new.html`).mode);
+  await Bun.write(`${pages}/mark.css`, 'p {}');
+  await until(() => frames.includes('{"reload":"mark.css"}'));
+  expect(frames.slice(2)).toEqual(['{"reload":"mark.css"}']);
 
   const [first, second, icon] = [
     ['stylesheet', '/page.css'],

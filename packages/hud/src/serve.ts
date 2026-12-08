@@ -28,7 +28,8 @@ type Old = Omit<Stored, 'state'> & { state?: string };
 type AgentType = 'agent.read' | 'agent.reply' | 'agent.resolve' | 'agent.status' | 'delete';
 type Route = [name: AgentMove, type: AgentType, reads: boolean];
 
-const { mkdirSync, renameSync, rmSync, watch, writeFileSync } = process.getBuiltinModule('node:fs');
+const { mkdirSync, renameSync, rmSync, statSync, watch, writeFileSync } =
+  process.getBuiltinModule('node:fs');
 const { dirname, join, resolve } = process.getBuiltinModule('node:path');
 
 // a burst of file events becomes one frame per path after this many milliseconds
@@ -493,7 +494,9 @@ const server = Bun.serve<string>({
 });
 
 // a change under a watched dir reaches every browser as `{"reload": <path under that dir>}`
-const changed = new Set<string>();
+// file → path under its dir; a path's mtime at its last frame (-1 gone): macOS echoes a write ~50 ms on, past the debounce, and an event leaving the file there is no change
+const changed = new Map<string, string>();
+const sent = new Map<string, number>();
 const timer: { id?: Timer } = {};
 const ignored = (directory: string, path: string): boolean =>
   path.split('/').some((part) => part.startsWith('.') || part === 'node_modules') ||
@@ -509,10 +512,16 @@ for (const directory of [
       return;
     }
 
-    changed.add(path);
+    changed.set(join(directory, path), path);
     clearTimeout(timer.id);
     timer.id = setTimeout(() => {
-      for (const reload of changed) {
+      for (const [file, reload] of changed) {
+        const stamp = statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? -1;
+        if (sent.get(file) === stamp) {
+          continue;
+        }
+
+        sent.set(file, stamp);
         server.publish(routes.ws, push({ reload }));
       }
       changed.clear();
