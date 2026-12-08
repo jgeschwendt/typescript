@@ -521,13 +521,13 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
         </p>
         <h3 class="h3">A stack trace that starts at the caller</h3>
         <p class="docs-note">
-          <code class="code">Error.captureStackTrace(error, verb)</code> on the failure path of
-          <code class="code">parse</code> and <code class="code">assert</code>, so a failed
-          assertion points at the test. Plain, it makes every failed parse 10–75 % slower on node
-          and up to 28.5 % on bun. Capturing once under
-          <code class="code">Error.stackTraceLimit = 0</code> brought it to about +80 ns on bun and
+          Calling <code class="code">Error.captureStackTrace(error, verb)</code> on the failure path
+          of <code class="code">parse</code> and <code class="code">assert</code> would make a
+          failed assertion point at the test. Plain, it would make every failed parse 10–75 % slower
+          on node and up to 28.5 % on bun. Capturing once under
+          <code class="code">Error.stackTraceLimit = 0</code> would cost about +80 ns on bun and
           +200 ns on node (+16 % on the cheapest schemas), but it assigns a global property: under a
-          frozen <code class="code">Error</code>, parse and assert threw
+          frozen <code class="code">Error</code>, parse and assert would throw
           <code class="code">TypeError: Attempted to assign to readonly property</code> in place of
           the VeraxError. Values from the printed tables, rounded.
         </p>
