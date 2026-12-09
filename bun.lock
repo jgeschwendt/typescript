@@ -35,6 +35,7 @@
       "name": "@jlg/hud",
       "version": "0.0.0",
       "dependencies": {
+        "@jlg/hud-link": "workspace:*",
         "xstate": "^5.33.4",
       },
       "devDependencies": {

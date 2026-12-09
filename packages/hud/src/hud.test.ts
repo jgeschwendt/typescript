@@ -851,7 +851,7 @@ test('hud:state carries the draft anchor while composing, none after cancel or s
   expect(drafts).toContainEqual(anchor);
 });
 
-test('a reload while composing keeps the draft in hud:state and in the tab snapshot the figure reads', () => {
+test('a reload while composing keeps the draft in hud:state and in the tab snapshot', () => {
   const first = setup();
   box(query('h1'), new DOMRect(0, 0, 100, 40));
   first.hud.pick();

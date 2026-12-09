@@ -114,7 +114,7 @@
     {
       "at": 940,
       "by": "server",
-      "detail": "watch: one text line per unanswered owner message of an open thread, on connect and as it happens, and a line when a thread's status flips or it is deleted",
+      "detail": "watch: one text line per unanswered owner message of an open thread, on connect and as it happens, and a line when a thread's status flips or it is deleted; a line sent to a watcher reads its thread",
       "from": "thread",
       "id": "agent-watch",
       "label": { "anchor": "end", "dy": 36, "left": 928, "wrap": 36 },
@@ -218,14 +218,11 @@
       ],
       "machine": "thread",
       "place": "tab",
-      "states": [
-        "open.waiting.queued",
-        "open.waiting.read",
-        "open.status",
-        "open.yours.unread",
-        "open.yours.read",
-        "resolved",
-        "deleted"
+      "regions": [
+        { "name": "waiting on agent", "states": ["unread", "read"] },
+        { "name": "waiting on user", "states": ["unread", "read"] },
+        { "name": "", "states": ["resolved", "deleted"] },
+        { "name": "work", "states": ["idle", "status"] }
       ]
     },
     {
@@ -233,17 +230,15 @@
       "column": "right",
       "id": "thread",
       "label": "thread",
+      "lines": ["hud-link's table, run by moves.ts"],
       "machine": "thread",
       "note": "one per thread",
       "place": "server",
-      "states": [
-        "open.waiting.queued",
-        "open.waiting.read",
-        "open.status",
-        "open.yours.unread",
-        "open.yours.read",
-        "resolved",
-        "deleted"
+      "regions": [
+        { "name": "waiting on agent", "states": ["unread", "read"] },
+        { "name": "waiting on user", "states": ["unread", "read"] },
+        { "name": "", "states": ["resolved", "deleted"] },
+        { "name": "work", "states": ["idle", "status"] }
       ]
     },
     {

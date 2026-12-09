@@ -1,144 +1,15 @@
-import { type StateValue, assign, createMachine, setup } from 'xstate';
+import { assign, createMachine, setup } from 'xstate';
 import type { Thread } from './mount.js';
 
 /**
-A dotted state id, `open.waiting.queued`, as the machine's state value, and back.
+Where a comment is aimed: the element it is pinned to, and a place in that element, in percent of it: a point, or with `width` and `height` a box dragged out from that corner.
 */
-const nest = ([head = '', ...rest]: string[]): StateValue =>
-  rest.length === 0 ? head : { [head]: nest(rest) };
-const dotted = (value: StateValue): string =>
-  typeof value === 'string'
-    ? value
-    : Object.entries(value)
-        .map(([key, inner]) => `${key}.${dotted(inner ?? '')}`)
-        .join('.');
-
-/**
-Where a thread sits: the page's path, the element it is pinned to, and a place in that element, in percent of
-it: a point, or with `width` and `height` a box dragged out from that corner.
-*/
-type Anchor = Pick<Thread, 'page' | 'selector' | 'x' | 'y'> & { height?: number; width?: number };
-type Aim = Omit<Anchor, 'page'>;
-
-/**
-What the agent says it is at while in `open.status`, in its own word: `thinking`, `planning`, `reading the diff`; `on it` when it says nothing.
-*/
-type Context = Anchor & { activity?: string | undefined };
-
-type ThreadEvent =
-  | ({ type: 'user.anchor' } & Aim)
-  | { text: string; type: 'agent.status' }
-  | {
-      type:
-        | 'agent.read'
-        | 'agent.reply'
-        | 'agent.resolve'
-        | 'delete'
-        | 'reopen'
-        | 'user.edit'
-        | 'user.read'
-        | 'user.reply'
-        | 'user.resolve';
-    };
+type Aim = Pick<Thread, 'selector' | 'x' | 'y'> & { height?: number; width?: number };
 
 /**
 A value standing in for its type, unnarrowed, where xstate's `setup` reads only the type.
 */
 const witness = <Type>(value: Type): Type => value;
-
-const activityOf = (text = ''): string => (text.trim() === '' ? 'on it' : text.trim());
-
-const answerable = {
-  'agent.reply': '#thread.open.yours.unread',
-  'agent.resolve': '#thread.resolved',
-  'agent.status': { actions: 'say', target: '#thread.open.status' },
-} as const;
-
-/**
-A thread's life, the turn inside it: `waiting` on the agent, `status` by the agent's own word, or `yours`.
-The owner adds one by pinning a first comment to a spot or a box on a page, its anchor, which starts it queued; a drag re-pins it anywhere in its life without changing whose move it is.
-Receipts both ways: the owner's comment waits `queued` until the agent reads it, the agent's answer `unread`
-until the owner does; each then `read`. The owner may speak again from anywhere in `open`, an edit queueing like
-a new comment; a queued comment leaves the agent one move, reading it, and only then may it post status, answer or
-resolve. The agent's turn: read, one or more statuses, then a reply or resolve, which clears the status.
-*/
-const thread = setup({
-  actions: {
-    clear: assign({ activity: undefined }),
-    pin: assign(({ event }) =>
-      event.type === 'user.anchor'
-        ? {
-            height: event.height,
-            selector: event.selector,
-            width: event.width,
-            x: event.x,
-            y: event.y,
-          }
-        : {},
-    ),
-    // the agent's status, kept only while in `open.status`: its exit clears it
-    say: assign(({ event }) =>
-      event.type === 'agent.status' ? { activity: activityOf(event.text) } : {},
-    ),
-  },
-  types: {
-    context: witness<Context>({ page: '', selector: '', x: 0, y: 0 }),
-    events: witness<ThreadEvent>({ type: 'delete' }),
-    input: witness<Anchor>({ page: '', selector: '', x: 0, y: 0 }),
-  },
-}).createMachine({
-  context: ({ input }) => input,
-  id: 'thread',
-  initial: 'open',
-  on: { 'user.anchor': { actions: 'pin' } },
-  states: {
-    deleted: { type: 'final' },
-    open: {
-      initial: 'waiting',
-      on: {
-        delete: 'deleted',
-        'user.edit': '.waiting.queued',
-        'user.reply': '.waiting.queued',
-        'user.resolve': 'resolved',
-      },
-      states: {
-        // the owner speaking mid-status keeps it: only the agent's reply or resolve ends a status;
-        // a self target, not a targetless one, which `can` reports as not taken
-        status: {
-          exit: 'clear',
-          on: {
-            ...answerable,
-            'user.edit': '#thread.open.status',
-            'user.reply': '#thread.open.status',
-          },
-        },
-        waiting: {
-          initial: 'queued',
-          states: {
-            queued: { on: { 'agent.read': 'read' } },
-            read: { on: answerable },
-          },
-        },
-        yours: {
-          initial: 'unread',
-          on: answerable,
-          states: {
-            read: {},
-            unread: { on: { 'user.read': 'read' } },
-          },
-        },
-      },
-    },
-    resolved: {
-      on: {
-        delete: 'deleted',
-        reopen: 'open.yours',
-        'user.edit': 'open.waiting.queued',
-        'user.reply': 'open.waiting.queued',
-      },
-    },
-  },
-});
 
 type LayerEvent =
   | { aim?: Aim; type: 'release' }
@@ -336,4 +207,4 @@ const socket = createMachine({
   },
 });
 
-export { dotted, draft, layer, nest, socket, thread, type ThreadEvent };
+export { draft, layer, socket };

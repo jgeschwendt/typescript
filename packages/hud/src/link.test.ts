@@ -123,7 +123,7 @@ test('with no server a page is local at once: moves run through the thread machi
     status: 'open',
   });
   const id = pick(hud);
-  // the agent's page-side moves, as the figure's panel sends them
+  // the agent's page-side moves, as a page script sends them
   for (const detail of [
     { id, type: 'read' },
     { id, text: 'planning it', type: 'status' },
@@ -143,9 +143,10 @@ test('with no server a page is local at once: moves run through the thread machi
   // a refused move changes nothing: the agent's message is not the owner's to edit
   send('edit', { id, index: 1, text: 'x' });
   send('reply', { id: 'unknown', text: 'x' });
+  // opening a resolved thread hands it to the agent, unread
   send('resolve', { id });
   send('reopen', { id });
-  expect(view(hud)).toEqual([[36, 'open.yours.unread', ['first, edited', 'done', 'more']]]);
+  expect(view(hud)).toEqual([[36, 'open.waiting.queued', ['first, edited', 'done', 'more']]]);
   expect(announced.at(-1)).toBe(1);
   // a reload restores the browser's own threads
   reload();

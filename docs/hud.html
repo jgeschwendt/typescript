@@ -8,16 +8,6 @@
     <link rel="stylesheet" href="https://gigantic.dev/ui/docs.css" />
     <script src="https://gigantic.dev/ui/theme.js"></script>
     <link rel="stylesheet" href="charts/chart.css" />
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
-    <script type="importmap">
-      {
-        "imports": {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
-        }
-      }
-    </script>
-    <script type="module" src="charts/stack.js"></script>
     <script type="module" src="build/hud.js" data-hud></script>
   </head>
   <body data-page="docs">
@@ -59,22 +49,11 @@
           <button class="btn btn-primary" type="button" id="try-hud">open a thread</button>
         </div>
         <p class="docs-note">
-          With no agent wired this page runs hud locally: threads stay in this browser and the panel
-          below plays the agent. Served by hud's server, the panel's link button goes local only,
-          sending the server nothing and taking nothing from it, and back shows the server's threads
-          again.
+          With no agent wired this page runs hud locally: threads stay in this browser. Served by
+          hud's server, the panel's link button goes local only, sending the server nothing and
+          taking nothing from it, and back shows the server's threads again. A thread whose element
+          is gone is moved onto the nearest live one under its heading.
         </p>
-        <figure class="figure">
-          <div class="chart" id="thread-stack">
-            <noscript><p class="docs-note">The figure needs JavaScript.</p></noscript>
-          </div>
-          <figcaption>
-            Click a card or a pin to open that thread in hud's panel; selecting one there lights its
-            card. A dashed coin marks a new thread's point or box here until it is sent or
-            cancelled. A thread whose element is gone is moved onto the nearest live one under its
-            heading.
-          </figcaption>
-        </figure>
       </section>
 
       <section class="docs-section" id="thread">
@@ -83,13 +62,14 @@
           A thread is one state machine,
           <a class="link" href="hud-machines.html#machines">kept on the server</a> or, with none, in
           the browser. While <code>open</code> it records whose move it is: the owner has spoken and
-          it is <code>waiting</code> on the agent, the agent has answered and it is
-          <code>yours</code>, or the agent has posted a <code>status</code>. The agent's turn runs
-          read, then one or more statuses, then a reply or a resolve, which clears the status; the
-          owner speaking meanwhile leaves it standing. Read receipts go both ways: the owner's
-          comment is <code>queued</code> until an agent reads it, and the agent's answer
-          <code>unread</code> until the owner does; each then turns <code>read</code>. The owner
-          speaking on a <code>resolved</code> thread reopens it, queued for the agent.
+          it is <code>waiting</code> on the agent, or the agent has answered and it is
+          <code>yours</code>. Beside the turn, a <code>status</code> is the agent's work in flight,
+          moving no turn. The agent's turn runs read, then any statuses, then a reply or a resolve,
+          which ends the status; the owner speaking meanwhile leaves it standing. Read receipts go
+          both ways: the owner's comment is <code>queued</code> until an agent reads it, and the
+          agent's answer <code>unread</code> until the owner does; each then turns
+          <code>read</code>. Opening a <code>resolved</code> thread, by a word or the button, queues
+          it for the agent.
         </p>
       </section>
 

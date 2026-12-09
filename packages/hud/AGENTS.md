@@ -2,7 +2,7 @@
 
 ```stele
 kind: container
-purpose: "@jlg/hud — xstate comment layer: mount() renders pins, a picker and a thread panel into <hud-link>, layer and drafts kept in the tab; serve.ts hosts a dir for review and runs each thread's machine."
+purpose: "@jlg/hud — comment layer: mount() renders pins, a picker and a thread panel into <hud-link>, layer and drafts kept in the tab; serve.ts hosts a dir for review and runs hud-link's thread machine."
 commands:
   demo: bun run --filter '@jlg/hud' demo
   glyphs: bun run --filter '@jlg/hud' glyphs
@@ -12,13 +12,13 @@ edges:
   depends: [packages/oxlint]
 ```
 
-hud runs its machines on xstate for now; once they settle it swaps in its own interpreter, pinned to xstate by a test.
+hud runs its layer, draft and socket machines on xstate for now; once they settle it swaps in its own interpreter, pinned to xstate by a test. The thread machine is hud-link's, written by hand (`@jlg/hud-link/thread`): `moves.ts` runs it for the server and the local link alike, the store holds its fields, and the old wire's `state` is derived from them by `stateOf`, to go when that wire closes.
 
 <!-- @stele -->
 <!-- @end -->
 
 hud is not released from this repo and is likely moving to gigantic-code/hud: its changes carry no changeset.
 
-A status is at most four words: hud's panel shows four, the docs figure the first.
+A status is at most four words, all hud's panel shows.
 
 A status marks work in flight, never news: every status ends in a reply or resolve (the owner speaking mid-status leaves it standing), and a result goes in the reply, never in a closing status.

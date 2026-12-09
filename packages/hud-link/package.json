@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./thread": "./src/thread.ts"
+  },
   "scripts": {
     "build": "bun build src/link.ts --target browser --minify --outdir docs/build && bun test --reporter=junit --reporter-outfile=docs/build/spec.xml",
     "test": "bun test",

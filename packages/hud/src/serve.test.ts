@@ -281,10 +281,11 @@ test('the store starts empty under XDG_STATE_HOME; watch replays exactly the una
   }
   await until(() => frames.length === 4);
   const [answered, waiting, closed] = await ids();
+  await post('read', { id: answered });
   await post('reply', { id: answered, text: 'answered' });
   emit('reply', { id: waiting, text: 'again' });
   emit('resolve', { id: closed });
-  await until(() => frames.length === 7);
+  await until(() => frames.length === 8);
   socket.close();
   backlog.push(
     `comment ${waiting!.slice(0, 8)} / img "a" | first line`,
@@ -372,7 +373,20 @@ test('browser events persist, broadcast and stream; agent replies land live', as
     { status: 'resolved' },
   ]);
   await until(() => frames.at(-1) === `status ${backlog[1]!.split(' ', 2)[1]} resolved`);
-  expect(parse(await text('__hud/threads'))).toEqual(await saved());
+  // the old wire is the store and, derived from it, each thread's `state`, which the store never holds
+  const served = parse(await text('__hud/threads'));
+  const stored = await saved();
+  expect(served.map((thread) => ({ ...thread, state: '' }))).toEqual(
+    stored.map((thread) => ({ ...thread, state: '' })),
+  );
+  expect(stored.some((thread) => 'state' in thread)).toBe(false);
+  expect(served.map(({ state }) => state)).toEqual([
+    'open.yours.unread',
+    'resolved',
+    'resolved',
+    'open.waiting.read',
+    'open.waiting.read',
+  ]);
   // the client's socket, then two watches: the dropped client reconnects as the fourth
   sockets[0]!.close();
   await until(() => sockets[3]?.readyState === WebSocket.OPEN);
@@ -488,8 +502,25 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
 
   const id = await open();
   expect(states(id)).toEqual(['open.waiting.queued', 'open']);
+  expect(latest(id)).toMatchObject({ read: false, turn: 'agent' });
+  // the agent's first move on an unread thread is its read: a reply does not read for it
+  expect(await agent('reply', id)).toEqual([
+    409,
+    { error: 'agent.reply not taken in open.waiting.queued' },
+  ]);
+  await agent('read', id);
+  expect(states(id)[0]).toBe('open.waiting.read');
   await agent('reply', id);
   expect(states(id)).toEqual(['open.yours.unread', 'open']);
+  expect(latest(id)).toMatchObject({ read: false, turn: 'user' });
+  expect(latest(id)).not.toHaveProperty('seen');
+  // a status is work beside the turn: on the user's turn it moves no receipt, which shows through until read
+  await agent('status', id, 'one more thing');
+  expect([states(id)[0], latest(id).activity]).toEqual(['open.yours.unread', 'one more thing']);
+  await move('read', { id });
+  expect([states(id)[0], latest(id).turn]).toEqual(['open.status', 'user']);
+  await agent('reply', id, 'and this');
+  expect([states(id)[0], latest(id).activity]).toEqual(['open.yours.unread', undefined]);
   await move('read', { id });
   expect(states(id)[0]).toBe('open.yours.read');
   await move('reply', { id, text: 'more' });
@@ -510,15 +541,22 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
   await move('read', { id: 'nope' });
   expect(frames.at(-1)).toBe(frames.at(-2));
 
-  // the owner editing mid-status leaves the agent's status standing
+  // the owner editing mid-status leaves the agent's status standing and hands the agent the turn, unread
   await move('edit', { id, index: 0, text: 'hello' });
-  expect(states(id)[0]).toBe('open.status');
+  expect(states(id)[0]).toBe('open.waiting.queued');
   expect(latest(id).activity).toBe('on it');
+  await agent('read', id);
+  expect(states(id)[0]).toBe('open.status');
   expect(latest(id).messages[0]).toMatchObject({ text: 'hello' });
   expect(latest(id).messages[0]?.edited).toBeDefined();
   await move('edit', { id, index: 1, text: 'no' });
   await move('edit', { id, index: 9, text: 'no' });
-  expect(latest(id).messages.map((message) => message.text)).toEqual(['hello', 'agent', 'more']);
+  expect(latest(id).messages.map((message) => message.text)).toEqual([
+    'hello',
+    'agent',
+    'and this',
+    'more',
+  ]);
 
   await move('anchor', { context: 'p "a"', height: 30, id, selector: 'p', width: 20, x: 5, y: 6 });
   expect(latest(id)).toMatchObject({ context: 'p "a"', height: 30, selector: 'p', width: 20 });
@@ -526,27 +564,33 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
   expect(latest(id)).toMatchObject({ selector: 'h1', x: 7, y: 8 });
   expect(latest(id)).not.toHaveProperty('height');
 
+  // leaving open ends the status with the work it marked
   await move('resolve', { id });
   expect(states(id)).toEqual(['resolved', 'resolved']);
+  expect(latest(id).activity).toBeUndefined();
   expect(await agent('reply', id)).toEqual([409, { error: 'agent.reply not taken in resolved' }]);
   await move('reply', { id, text: 'again' });
   expect(states(id)).toEqual(['open.waiting.queued', 'open']);
+  // opening a resolved thread hands it to the agent, unread, whoever spoke last
+  await agent('read', id);
+  await agent('reply', id);
   await move('resolve', { id });
   await move('reopen', { id });
-  expect(states(id)).toEqual(['open.yours.unread', 'open']);
+  expect(states(id)).toEqual(['open.waiting.queued', 'open']);
   await move('delete', { id });
   expect(parse(frames.at(-1)!).some((found) => found.id === id)).toBe(false);
 
-  // the agent's resolve reads a queued comment first; a status does not
+  // on an unread thread the agent's status and resolve wait for its read
   const asked = await open();
-  expect(await agent('status', asked)).toEqual([
-    409,
-    { error: 'agent.status not taken in open.waiting.queued' },
+  expect([await agent('status', asked), await agent('resolve', asked)]).toEqual([
+    [409, { error: 'agent.status not taken in open.waiting.queued' }],
+    [409, { error: 'agent.resolve not taken in open.waiting.queued' }],
   ]);
+  await agent('read', asked);
   await agent('resolve', asked);
   expect(states(asked)).toEqual(['resolved', 'resolved']);
-  // the agent may delete too: the either-side event
-  await agent('delete', asked);
+  // the agent may delete too, answered with the thread it deleted
+  expect(await agent('delete', asked)).toMatchObject([200, { id: asked, state: 'deleted' }]);
   expect(parse(frames.at(-1)!).some((found) => found.id === asked)).toBe(false);
   socket.close();
 });
@@ -562,17 +606,36 @@ test('a user line delivered to a watcher is read; with none watching it stays qu
     await until(() => frames.length > count);
     return parse(frames.at(-1)!).at(-1)!.id;
   };
+  const move = async (name: string, id: string): Promise<void> => {
+    const count = frames.length;
+    socket.send(JSON.stringify({ id, name }));
+    await until(() => frames.length > count);
+  };
   const alone = await open('nobody listens');
   expect(latest(alone).state).toBe('open.waiting.queued');
+  // a resolved thread opened again with nobody watching waits on the agent, unread, with no new word
+  const roused = await open('opened again');
+  await post('read', { id: roused });
+  await post('reply', { id: roused, text: 'done' });
+  await move('resolve', roused);
+  await move('reopen', roused);
+  expect(latest(roused).state).toBe('open.waiting.queued');
   const watcher = await listen('watch');
   // the open handler replays the backlog, and each thread it was sent is read
   await until(() => latest(alone).state === 'open.waiting.read');
+  expect(watcher.frames).toContain(`status ${roused.slice(0, 8)} open`);
+  expect(latest(roused).state).toBe('open.waiting.read');
   const watched = await open('somebody listens');
   expect(latest(watched).state).toBe('open.waiting.read');
   const count = frames.length;
   socket.send(JSON.stringify({ id: watched, index: 0, name: 'edit', text: 'edited words' }));
   await until(() => frames.length > count);
   expect(watcher.frames.at(-1)).toEndWith('| edited words');
+  // opened again while watched: the line that says so is delivered, and the thread read
+  await move('resolve', watched);
+  await move('reopen', watched);
+  expect(watcher.frames.at(-1)).toBe(`status ${watched.slice(0, 8)} open`);
+  expect(latest(watched).state).toBe('open.waiting.read');
   watcher.socket.close();
   await Bun.sleep(50);
   const last = await open('left');
