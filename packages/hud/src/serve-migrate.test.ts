@@ -43,13 +43,6 @@ const old = JSON.stringify([
     width: 3,
   },
   { ...legacy('unspoken', 'open', 'user'), context: 'a figure', read: false, turn: 'agent' },
-  // words stored as no string, from before the ways in checked them
-  {
-    ...legacy('numbered', 'open'),
-    messages: [{ ...message('user'), text: 5 }],
-    read: false,
-    turn: 'agent',
-  },
 ]);
 // a thread already in the store's shape, each message under an id
 const shaped: Stored = {
@@ -116,7 +109,6 @@ test("an old store's threads take the thread machine's fields from their state, 
     ['one', 'user', false, undefined],
     ['spoken', 'agent', false, undefined],
     ['unspoken', 'agent', false, undefined],
-    ['numbered', 'agent', false, undefined],
   ]);
   // the store holds the machine's fields alone: the old `state` is derived for the wire, never kept, and the one
   // receipt, never a `seen` beside it
@@ -265,11 +257,10 @@ test('the old wire still carries a state, derived from the fields', async () => 
     ['one', 'open.yours.unread'],
     ['spoken', 'open.waiting.queued'],
     ['unspoken', 'open.waiting.queued'],
-    ['numbered', 'open.waiting.queued'],
   ]);
 });
 
-test('a watch connects to a migrated store and is sent its backlog, a thread with no message as open and words stored as no string spelled', async () => {
+test('a watch connects to a migrated store and is sent its backlog: each thread waiting on the agent’s read as open, the store holding no line of theirs', async () => {
   const socket = new WebSocket(`${server.url.href.replace('http', 'ws')}__hud/watch`);
   const lines: string[] = [];
   socket.addEventListener('message', ({ data }) => {
@@ -281,13 +272,12 @@ test('a watch connects to a migrated store and is sent its backlog, a thread wit
   await Bun.sleep(50);
   socket.close();
   expect(lines).toEqual([
-    'reply asked / | x',
+    'status asked open',
     'status empty open',
-    'comment odd /  | x',
-    'comment two queu /  | x',
-    'reply spoken / | x',
-    'comment unspoken / a figure | x',
-    'comment numbered /  | 5',
+    'status odd open',
+    'status two queu open',
+    'status spoken open',
+    'status unspoken open',
   ]);
   // the server still answers
   const response = await fetch(`${server.url.href}__hud/threads`);

@@ -302,7 +302,7 @@ test('/__hud/inspect asks one tab over the socket: the newest, or the one on `pa
   await Bun.sleep(30);
 });
 
-test('the store starts empty under XDG_STATE_HOME; a watch is sent one line per open thread waiting on the agent’s read, its latest word', async () => {
+test('the store starts empty under XDG_STATE_HOME; a watch is sent one line per open thread waiting on the agent’s read, the line that left it unread', async () => {
   const { frames, socket } = await listen('ws');
   const emit = (name: string, detail: object): void => {
     socket.send(JSON.stringify({ ...detail, name }));
@@ -318,7 +318,8 @@ test('the store starts empty under XDG_STATE_HOME; a watch is sent one line per 
   emit('resolve', { id: closed });
   await until(() => frames.length === 8);
   socket.close();
-  backlog.push(`reply ${waiting!.slice(0, 8)} / | again`);
+  // the line that left it unread, as stored: a later word on a thread still unread leaves it standing
+  backlog.push(`comment ${waiting!.slice(0, 8)} / img "a" | first line`);
   expect([frames[0], await watch()]).toEqual(['[]', backlog]);
   // a line sent to a watch reads nothing: the thread waits on the agent's own read
   expect(parse(await text('__hud/threads')).map(({ state }) => state)).toEqual([
@@ -411,7 +412,11 @@ test('browser events persist, broadcast and stream; agent replies land live', as
     [200, { messages: [{}, { author: 'user' }, { author: 'agent', text: 'agent says' }] }],
   ]);
   await until(() => shadow.textContent.includes('agent says'));
-  expect(await watch()).toEqual([...backlog, `comment ${zoom} / h1 "Docs" | on button`]);
+  // the stored line is the one sent, as it was sent: before the re-pin
+  expect(await watch()).toEqual([
+    ...backlog,
+    `comment ${zoom} / button "Zoom" · under "Data root" | on button`,
+  ]);
   await send('reply', { id: img, text: 'after' });
   expect(await watch()).toContain(`reply ${image} / | after`);
   const [, waited] = backlog[0]!.split(' ', 2);
@@ -956,6 +961,22 @@ test("the new element's socket is its page's alone: the page's state on connect,
     [409, ''],
     [409, ''],
   ]);
+  // a write whose page is not its thread's is 404, a thread that page does not hold: nothing changes, whatever the
+  // action, an `open` under the thread's id included
+  const held = await store.text();
+  const elsewhere = [
+    { action: 'resolve', id },
+    { action: 'delete', id },
+    { action: 'read', id },
+    { action: 'reply', id, message: crypto.randomUUID(), text: 'from afar' },
+    { action: 'edit', id, message: id, text: 'from afar' },
+    { action: 'anchor', context: figure, id, left: 1, top: 2 },
+    { action: 'open', context: figure, id, text: 'from afar' },
+  ];
+  expect(
+    await Promise.all(elsewhere.map(async (body) => write({ ...body, page: '/elsewhere' }))),
+  ).toEqual(elsewhere.map(() => [404, '']));
+  expect(await store.text()).toBe(held);
   // a malformed body is 400 and stores nothing: not JSON, not an object, or without a field its action uses, each of
   // its type: `action`, `id` and `page` strings, an `open`'s or an `anchor`'s whole `context`, an `anchor`'s point
   // finite numbers, an `edit`'s or a `reply`'s `message` and `text` strings
@@ -1159,11 +1180,24 @@ test('a watch hears the user’s news alone, from any way in: a thread opened, a
   await Bun.sleep(50);
 });
 
-test('a watch’s backlog is one line per open thread waiting on the agent’s read: its latest word since the agent’s last message, or with none that it is open; observer or actor, the lines read nothing', async () => {
+test('a watch’s backlog is one line per open thread waiting on the agent’s read: the line that left it unread, stored until the agent’s read, or with none that it is open; observer or actor, the lines read nothing', async () => {
   const before = await watch();
-  // waiting on the agent, unread, two words in: the latest alone
+  // waiting on the agent, unread, two words in: the line that left it unread, the first
   const wordy = await begun('one');
   await said({ action: 'reply', id: wordy, message: crypto.randomUUID(), text: 'two' });
+  // an edit of a message older than the agent's last: its own line, as it was heard
+  const edited = await begun('old');
+  await post('read', { id: edited });
+  await post('reply', { id: edited, text: 'seen' });
+  await said({ action: 'edit', id: edited, message: edited, text: 'old, edited' });
+  // read, then spoken to again: the new line replaces the read one's
+  const again = await begun('once');
+  await post('read', { id: again });
+  await said({ action: 'reply', id: again, message: crypto.randomUUID(), text: 'twice' });
+  // resolved by the user while unread, then opened by the agent: the line it was resolved under is gone
+  const stale = await begun('resolved unread');
+  await said({ action: 'resolve', id: stale });
+  await post('open', { id: stale });
   // resolved and opened again after the agent's last word: no word to send
   const roused = await begun('roused');
   await post('read', { id: roused });
@@ -1178,7 +1212,7 @@ test('a watch’s backlog is one line per open thread waiting on the agent’s r
   await post('reply', { id: answered, text: 'yes' });
   const closed = await begun('closed');
   await said({ action: 'resolve', id: closed });
-  // opened by the agent: waiting on its own read, the user's last word its line
+  // opened by the agent: waiting on its own read, no line of the user's left it so
   const reopened = await begun('agent opens');
   await post('read', { id: reopened });
   await post('resolve', { id: reopened });
@@ -1192,9 +1226,12 @@ test('a watch’s backlog is one line per open thread waiting on the agent’s r
     [200, { id: reopened, state: 'open.waiting.queued', status: 'open' }],
   ]);
   const lines = [
-    `reply ${wordy.slice(0, 8)} /n | two`,
+    `comment ${wordy.slice(0, 8)} /n ${spoken} | one`,
+    `comment ${edited.slice(0, 8)} /n ${spoken} | old, edited`,
+    `reply ${again.slice(0, 8)} /n | twice`,
+    `status ${stale.slice(0, 8)} open`,
     `status ${roused.slice(0, 8)} open`,
-    `comment ${reopened.slice(0, 8)} /n ${spoken} | agent opens`,
+    `status ${reopened.slice(0, 8)} open`,
   ];
   const observer = await listen('watch');
   const actor = await listen('watch?token=backlog');
@@ -1206,8 +1243,17 @@ test('a watch’s backlog is one line per open thread waiting on the agent’s r
   expect(
     [wordy, roused, reopened].map((id) => stored.find((found) => found.id === id)?.read),
   ).toEqual([false, false, false]);
+  // the line is stored on the thread, and the agent's read clears it
+  const newsOf = async (): Promise<unknown[]> => {
+    const threads: { id: string; news?: string }[] = await saved();
+    return [wordy, read].map((id) => threads.find((found) => found.id === id)?.news);
+  };
+  expect(await newsOf()).toEqual([lines[0], undefined]);
+  await post('read', { id: wordy }, 'backlog');
+  expect(await newsOf()).toEqual([undefined, undefined]);
+  expect(await watch()).toEqual([...before, ...lines.slice(1)]);
   await Promise.all(
-    [wordy, roused, read, answered, closed, reopened].map(async (id) =>
+    [wordy, edited, again, stale, roused, read, answered, closed, reopened].map(async (id) =>
       post('delete', { id }, 'backlog'),
     ),
   );

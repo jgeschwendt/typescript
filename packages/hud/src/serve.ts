@@ -14,7 +14,6 @@ import {
   pinned,
   queued,
   refused,
-  said,
   stale,
   stateOf,
   apply as step,
@@ -107,15 +106,12 @@ if (isOld) {
 }
 
 /**
-What a watch is sent on connect, one line per open thread waiting on the agent, unread: the user's latest word since the agent's last message, or with none (a resolved thread opened again) the line that says so.
+What a watch is sent on connect, one line per open thread waiting on the agent, unread: the line that left it so, as stored, or with none (the agent opened it again, or a store from before the line was kept) that it is open.
 */
 const backlog = (): WatchLine[] =>
   threads
     .filter((thread) => stateOf(thread) === queued)
-    .map((thread) => {
-      const last = thread.messages.at(-1);
-      return last?.author === 'user' ? said(thread, last) : opened(thread);
-    });
+    .map((thread) => thread.news ?? opened(thread));
 const matching = (id: string): Stored[] => threads.filter((thread) => thread.id.startsWith(id));
 
 /**
@@ -254,7 +250,7 @@ const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
 };
 
 /**
-A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing.
+A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
 */
 const door = (bun: Bun.Server<string>, body: string): Response => {
   const write = parsed(body);
@@ -265,7 +261,7 @@ const door = (bun: Bun.Server<string>, body: string): Response => {
   const held = threads.find((thread) => thread.id === id);
   const thread = held ?? birth({ context, id, page });
   const index = thread.messages.findIndex((found) => found.id === message);
-  const status = unasked(action, held !== undefined, index);
+  const status = thread.page === page ? unasked(action, held !== undefined, index) : 404;
   return answer(status ?? taken(bun, thread, moveOf(write, index)));
 };
 
