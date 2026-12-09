@@ -250,16 +250,16 @@ const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
 };
 
 /**
-A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
+A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it, pinned at the point or the box it carries; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
 */
 const door = (bun: Bun.Server<string>, body: string): Response => {
   const write = parsed(body);
   if (!isWrite(write)) {
     return answer(400);
   }
-  const { action, context, id, message, page } = write;
+  const { action, context, height, id, left, message, page, top, width } = write;
   const held = threads.find((thread) => thread.id === id);
-  const thread = held ?? birth({ context, id, page });
+  const thread = held ?? birth({ context, height, id, left, page, top, width });
   const index = thread.messages.findIndex((found) => found.id === message);
   const status = thread.page === page ? unasked(action, held !== undefined, index) : 404;
   return answer(status ?? taken(bun, thread, moveOf(write, index)));

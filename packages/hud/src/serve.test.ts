@@ -979,7 +979,7 @@ test("the new element's socket is its page's alone: the page's state on connect,
   expect(await store.text()).toBe(held);
   // a malformed body is 400 and stores nothing: not JSON, not an object, or without a field its action uses, each of
   // its type: `action`, `id` and `page` strings, an `open`'s or an `anchor`'s whole `context`, an `anchor`'s point
-  // finite numbers, an `edit`'s or a `reply`'s `message` and `text` strings
+  // and an `open`'s point or box finite numbers, an `edit`'s or a `reply`'s `message` and `text` strings
   const fresh = crypto.randomUUID();
   const untouched = await store.text();
   const reply = { action: 'reply', id, message: crypto.randomUUID(), page: '/door', text: 'x' };
@@ -992,6 +992,7 @@ test("the new element's socket is its page's alone: the page's state on connect,
     '"open"',
     '[{"action":"read"}]',
     `{"action":"anchor","context":${JSON.stringify(figure)},"id":"${id}","left":1e999,"page":"/door","top":2}`,
+    `{"action":"open","context":${JSON.stringify(figure)},"id":"${fresh}","page":"/door","text":"x","width":1e999}`,
     ...[
       { ...open, context: undefined },
       { ...open, context: 'img' },
@@ -1002,6 +1003,10 @@ test("the new element's socket is its page's alone: the page's state on connect,
       { ...open, text: undefined },
       { ...open, id: [fresh] },
       { ...open, page: undefined },
+      { ...open, left: '1' },
+      { ...open, top: { percent: 2 } },
+      { ...open, width: [4] },
+      { ...open, height: '3' },
       { ...anchor, context: undefined },
       { ...anchor, left: '1' },
       { ...anchor, top: [2] },
@@ -1075,8 +1080,16 @@ test("the new element's socket is its page's alone: the page's state on connect,
   // a write is the user's move, as the old socket's is: its watch line, which reads nothing
   const watcher = await listen('watch');
   const second = crypto.randomUUID();
-  const watched = await taken({ action: 'open', context: figure, id: second, text: 'hi\nthere' });
-  expect(watched.read).toBe(false);
+  // an open carries the point it was aimed at, or the box: stored on the thread as sent
+  const aim = { height: 3.5, left: 10, top: 20, width: 4 };
+  const watched = await taken({
+    action: 'open',
+    context: figure,
+    id: second,
+    text: 'hi\nthere',
+    ...aim,
+  });
+  expect(watched).toMatchObject({ ...aim, read: false });
   const resolved = await taken({ action: 'resolve', id });
   expect(resolved.status).toBe('resolved');
   expect(await taken({ action: 'reopen', id })).toMatchObject({

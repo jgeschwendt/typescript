@@ -1,5 +1,6 @@
-import type { Point } from './anchor.js';
+import type { Aim, Point } from './anchor.js';
 import { contextOf } from './context.js';
+import { picker } from './picker.js';
 import { pins } from './pins.js';
 import { css } from './style.js';
 
@@ -84,6 +85,8 @@ class HudLink extends HTMLElement {
 
   #hovered: string | undefined;
   #life = new AbortController();
+  // this connection's picker, none while the element is out of the document
+  #picker: ReturnType<typeof picker> | undefined;
   #resolved = false;
   // open, so the platform's own shadowRoot is how hud reaches it
   readonly #root = this.attachShadow({ mode: 'open' });
@@ -173,6 +176,13 @@ class HudLink extends HTMLElement {
   }
 
   /**
+  Aim a point comment at `element`, at `point` on it, each side a percent of its box, the centre without one, and open compose there, as a click while picking would; where an open thread of the page is already anchored on that element, that thread is `selected` instead. An element of hud's own or out of the document is ignored, as is any while the element itself is out of the document, a press is held or a comment is being composed.
+  */
+  public compose(element: Element, point?: Readonly<Point>): void {
+    this.#picker?.compose(element, point);
+  }
+
+  /**
   Delete the thread `id`: the server answers with the page's state, which no longer holds it.
   */
   public async delete(id: string): Promise<void> {
@@ -187,12 +197,19 @@ class HudLink extends HTMLElement {
   }
 
   /**
-  Open a thread on `element` with `text`, posting the element's context under an id the page makes, so sending it again opens nothing new. Resolves with the id once the server has taken it; the thread itself arrives over the socket.
+  Open a thread on `element` with `text`, posting the element's context under an id the page makes, so sending it again opens nothing new, and with it the `aim`, when there is one: the point on the element, each side a percent of its box, or with a `width` and a `height` the box that starts there. Resolves with the id once the server has taken it; the thread itself arrives over the socket.
   */
-  public async open(element: Element, text: string): Promise<string> {
+  public async open(element: Element, text: string, aim?: Readonly<Aim>): Promise<string> {
     const id = crypto.randomUUID();
-    await this.#post('open', { context: contextOf(element), id, text });
+    await this.#post('open', { ...aim, context: contextOf(element), id, text });
     return id;
+  }
+
+  /**
+  Enter the picker, as `c` does: the next click on the page aims a point comment, a drag a box. Already picking, it stays; out of the document, there is none to enter.
+  */
+  public pick(): void {
+    this.#picker?.pick();
   }
 
   /**
@@ -234,11 +251,13 @@ class HudLink extends HTMLElement {
   public connectedCallback(): void {
     this.#life = new AbortController();
     pins(this, this.#root);
+    this.#picker = picker(this, this.#root);
     this.#open();
   }
 
   public disconnectedCallback(): void {
     this.#life.abort();
+    this.#picker = undefined;
     this.#socket.abort();
   }
 
@@ -341,7 +360,8 @@ declare global {
   }
 }
 
-export type { Point } from './anchor.js';
+export type { Aim, Point, Span } from './anchor.js';
 export type { Context } from './context.js';
+export type { Mode } from './picker.js';
 export type { Look } from './pins.js';
 export { HudLink, type Options, type Thread, backoff, mount, tag };

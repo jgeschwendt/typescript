@@ -325,6 +325,7 @@
           <a class="pill" href="#install">install</a>
           <a class="pill" href="#element">element</a>
           <a class="pill" href="#pins">pins</a>
+          <a class="pill" href="#picker">picker</a>
           <a class="pill" href="#server">server</a>
           <a class="pill" href="#spec">spec</a>
         </nav>
@@ -428,12 +429,32 @@
                 </td>
               </tr>
               <tr>
-                <td><code class="code">open(element, text)</code></td>
+                <td><code class="code">open(element, text, aim?)</code></td>
                 <td>
                   opens a thread on <code class="code">element</code>: resolves with the thread's id
                   once the server has taken it, and the thread arrives in
                   <code class="code">threads</code>; rejects with no server or with the status it
-                  was refused with
+                  was refused with. <code class="code">aim</code> is where on the element,
+                  <code class="code">{ left, top, width?, height? }</code>, each a percent of its
+                  box: a point, or with a size the box that starts there
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">pick()</code></td>
+                <td>
+                  enters the picker, as <code class="code">c</code> does (<a href="#picker"
+                    >Picker</a
+                  >); already picking, it stays
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">compose(element, point?)</code></td>
+                <td>
+                  aims a point comment at <code class="code">element</code>, at
+                  <code class="code">{ left, top }</code> percent of its box, the centre without
+                  one, and opens compose there; where an open thread of the page is already anchored
+                  on that element, that thread is <code class="code">selected</code> instead. An
+                  element of hud's own or out of the document is ignored
                 </td>
               </tr>
               <tr>
@@ -560,6 +581,94 @@
           </label>
         </p>
         <pre class="snippet" id="pins-live"><code>loading…</code></pre>
+      </section>
+
+      <section class="docs-section" id="picker">
+        <header><h2 class="h2">Picker</h2></header>
+        <p class="docs-note">
+          <code class="code">c</code>, with no modifier and outside a field, turns the picker on,
+          and <code class="code">c</code> or Escape off again; <code class="code">pick()</code>
+          enters it from a script. While it is on the page has a crosshair cursor and no text
+          selection, both given back after, and the element under the pointer is outlined, drawn by
+          hud over it. A click aims a point comment at its place on the element; a press dragged
+          more than three pixels draws a box, aimed on release at the smallest element that holds
+          it. Either is hud's alone: the page never sees the click, nor a held press. hud's own pins
+          and popover are never picked.
+        </p>
+        <div class="table-wrap">
+          <table data-table>
+            <thead>
+              <tr>
+                <th>mode</th>
+                <th>what moves it on</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code class="code">idle</code></td>
+                <td>
+                  <code class="code">c</code> or <code class="code">pick()</code>: picking;
+                  <code class="code">compose()</code>: composing
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">picking</code></td>
+                <td>
+                  a press: marking; <code class="code">c</code> or Escape: idle;
+                  <code class="code">compose()</code>: composing
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">marking</code></td>
+                <td>the click: composing, on a point; past the slop: boxing</td>
+              </tr>
+              <tr>
+                <td><code class="code">boxing</code></td>
+                <td>the release: composing, on a box</td>
+              </tr>
+              <tr>
+                <td><code class="code">composing</code></td>
+                <td>
+                  a send the server takes, Escape, or a press outside a compose with no words: idle;
+                  <code class="code">c</code> outside its box or <code class="code">pick()</code>:
+                  picking
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="docs-note">
+          Compose is a hollow pin, numbered as the next open thread, at the point, or at a box's far
+          corner with the box framed in dashes, and beside it a popover holding the focus: right of
+          the pin, left where the right has no room, always inside the viewport, following the page
+          as pins do. Enter sends with <code class="code">open</code>, the aim posted with the
+          words; Shift+Enter is a new line. Taken, the popover closes and the hollow pin stays until
+          the thread of the returned id arrives in <code class="code">threads</code>; refused, the
+          words stay in the box, marked.
+        </p>
+        <p class="docs-note">
+          The draft survives a reload: its aim (the element's selector, the point, a box's size) and
+          its words are kept in <code class="code">sessionStorage</code> by the page's path, and
+          when the element connects compose opens again with them, if the selector still names an
+          element.
+        </p>
+        <p class="docs-note">
+          Live, on this page's own element and the server the page fakes: press
+          <code class="code">c</code> or the button, then click a row or drag a box across the
+          figure. A comment sent becomes a thread, and its pin takes the hollow one's place.
+        </p>
+        <div class="pins-stage" id="picker-stage">
+          <p id="picker-row">a row to click</p>
+          <p id="picker-figure">a figure to drag a box across<br /><br /><br /></p>
+          <p id="picker-held">a row for <code class="code">compose()</code></p>
+        </div>
+        <p class="docs-note row">
+          <button class="btn btn-outline btn-sm" id="picker-pick" type="button">pick()</button>
+          <button class="btn btn-outline btn-sm" id="picker-compose" type="button">
+            compose(row)
+          </button>
+        </p>
+        <pre class="snippet" id="picker-live"><code>loading…</code></pre>
       </section>
 
       <section class="docs-section" id="server">
@@ -1302,9 +1411,8 @@
             the reload socket, <code>/__hud/reload</code>, sends the changed path as plain text
           </li>
           <li>
-            ⑯ until the picker sends a point, a thread the door opened shows at its element's centre
-            on the old way in, and an old context string that will not parse is kept whole as its
-            label
+            ⑯ a thread the door opened with no point shows at its element's centre on the old way
+            in, and an old context string that will not parse is kept whole as its label
           </li>
           <li>
             ⑰ threads are shared by path across the allowed origins, which name one site's hosts; a
@@ -1321,8 +1429,8 @@
           </li>
           <li>
             ⑳ the UI grows on this element in this order: pins (built: <a href="#pins">Pins</a>),
-            the picker and compose, the panel, the box shot and <code>hud:context</code>, frames,
-            the pop-out
+            the picker and compose (built: <a href="#picker">Picker</a>), the panel, the box shot
+            and <code>hud:context</code>, frames, the pop-out
           </li>
           <li>㉑ the UI's state is hand tables, as <code>thread.ts</code>, never xstate</li>
           <li>
@@ -1428,6 +1536,7 @@
       );
       const sockets = new Set();
       let wrote = 'none';
+      let opened = 'none';
       class PinSocket extends EventTarget {
         constructor() {
           super();
@@ -1454,7 +1563,18 @@
       globalThis.fetch = async (input, init) => {
         if (URL.parse(String(input.url ?? input), location.href)?.hostname !== host)
           return realFetch(input, init);
-        const { action, context, id, left, top } = JSON.parse(init.body);
+        const { action, context, id, left, top, ...more } = JSON.parse(init.body);
+        if (action === 'open') {
+          // the picker's send: a thread under the id the page made, at the point or the box it was aimed at
+          const { height, text, width } = more;
+          const messages = [{ at: new Date().toISOString(), author: 'user', id, text }];
+          stored.set(id, { ...agent, context, height, id, left, messages, top, width });
+          const size = width === undefined ? '' : `, ${width}% × ${height}%`;
+          opened = `open on ${context.selector} at ${left}%, ${top}%${size} “${text}”`;
+          for (const socket of sockets) socket.send(stored.get(id));
+          showPicker();
+          return new Response(null, { status: 204 });
+        }
         if (action !== 'anchor' || !stored.has(id)) return new Response(null, { status: 404 });
         stored.set(id, { ...stored.get(id), context, left, top });
         wrote = `anchor ${id} to ${context.selector} at ${left}%, ${top}%`;
@@ -1477,8 +1597,29 @@
       resolved.addEventListener('change', () => {
         link.resolved = resolved.checked;
       });
+      /* the Picker section: the same element and fake server. `pick()` and `compose()` are the element's own; the
+         readout shows the draft the tab keeps and the last `open` the picker posted. */
+      const draftOf = () => sessionStorage.getItem(`hud:compose:${location.pathname}`) ?? 'none';
+      const showPicker = () => {
+        document.querySelector('#picker-live > code').textContent = [
+          `picking   ${document.documentElement.style.cursor === 'crosshair'}`,
+          `draft     ${draftOf()}`,
+          `wrote     ${opened}`,
+        ].join('\n');
+      };
+      document.querySelector('#picker-pick').addEventListener('click', () => {
+        link.pick();
+      });
+      document.querySelector('#picker-compose').addEventListener('click', () => {
+        link.compose(document.querySelector('#picker-held'));
+      });
+      // after hud's own listeners have moved the picker: each key and pointer step shows
+      for (const name of ['click', 'input', 'keydown', 'pointerup'])
+        addEventListener(name, () => queueMicrotask(showPicker));
+      link.addEventListener('threads', showPicker);
       link.setAttribute('server', `wss://${host}/hud`);
       show();
+      showPicker();
     </script>
     <script type="module">
       /* show the element link.js left, again on each of its frames */

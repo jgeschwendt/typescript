@@ -56,7 +56,6 @@ One connection's pins: the box they sit in, a button per thread shown, the outli
 type Layer = {
   box: HTMLElement;
   buttons: Map<string, HTMLButtonElement>;
-  frame: number;
   grip: Grip;
   homed: Set<string>;
   link: HudLink;
@@ -139,9 +138,9 @@ const repin = async (
 };
 
 /**
-Move `node` to the viewport place `at`, on whole pixels so a glyph's box lands on the device grid.
+Move `node`, a child of the layer's `box`, to the viewport place `at`, on whole pixels so a glyph's box lands on the device grid.
 */
-const moveTo = ({ box }: Layer, node: HTMLElement, at: Point): void => {
+const moveTo = ({ box }: Readonly<{ box: HTMLElement }>, node: HTMLElement, at: Point): void => {
   const origin = box.getBoundingClientRect();
   Object.assign(node.style, {
     left: `${Math.round(at.left - origin.left)}px`,
@@ -346,13 +345,14 @@ const ringOf = (name: Ring): HTMLElement => {
 };
 
 /**
-Place the pins again a frame after the page scrolls, resizes or changes, until `signal` aborts.
+Run `again` a frame after the page scrolls, resizes or changes, once however many changes there were, until `signal` aborts: how the pins, and whatever else stands on the page, follow its layout.
 */
-const follow = (layer: Layer, signal: AbortSignal): void => {
+const follow = (signal: AbortSignal, again: () => void): void => {
+  const layer = { frame: 0 };
   const schedule = (): void => {
     layer.frame ||= requestAnimationFrame(() => {
       layer.frame = 0;
-      place(layer);
+      again();
     });
   };
   const resize = new ResizeObserver(schedule);
@@ -401,7 +401,6 @@ const pins = (link: HudLink, root: ShadowRoot): void => {
   const layer: Layer = {
     box: document.createElement('div'),
     buttons: new Map(),
-    frame: 0,
     grip: 'idle',
     homed: new Set(),
     link,
@@ -413,9 +412,11 @@ const pins = (link: HudLink, root: ShadowRoot): void => {
   layer.box.id = 'pins';
   layer.box.append(layer.rings.hovered, layer.rings.selected);
   root.append(layer.box);
-  follow(layer, link.signal);
+  follow(link.signal, () => {
+    place(layer);
+  });
   listen(layer, link.signal);
   render(layer);
 };
 
-export { type Look, dragSlop, grips, looks, pins, settleTime };
+export { type Look, dragSlop, follow, grips, isContext, looks, moveTo, pins, settleTime };

@@ -5,9 +5,10 @@ import type { AgentRequest, Answer, Detail, Name } from './protocol.js';
 
 type Check = (value: unknown) => boolean;
 type Fields = Record<string, unknown>;
-// a write of `<hud-link-next>`, the body of its `POST`: the action and the thread's id, with `context` (and `text`)
-// for an `open`, `context`, `left` and `top` for an `anchor`, `message` and `text` for an `edit` or a `reply`
-type Write = Pick<Pin, 'context' | 'left' | 'top'> & {
+// a write of `<hud-link-next>`, the body of its `POST`: the action and the thread's id, with `context`, `text` and
+// maybe a point or a box (`left`, `top`, `width`, `height`) for an `open`, `context`, `left` and `top` for an
+// `anchor`, `message` and `text` for an `edit` or a `reply`
+type Write = Pick<Pin, 'context' | 'height' | 'left' | 'top' | 'width'> & {
   action: Name;
   id: string;
   message?: string;
@@ -45,18 +46,20 @@ const has =
 // an element's context, whole: what `wire` and a watch line spell
 const context = has({ heading: maybe(words), label: words, selector: words, tag: words });
 const point = { left: maybe(finite), top: maybe(finite) };
+// a point, or with a size the box it starts
+const box = { ...point, height: maybe(finite), width: maybe(finite) };
 
 const write = { action: words, id: words, page: words };
 const worded = has({ ...write, message: words, text: words });
 const writes = new Map<string, Check>([
   ['anchor', has({ ...write, ...point, context })],
   ['edit', worded],
-  ['open', has({ ...write, context, text: words })],
+  ['open', has({ ...write, ...box, context, text: words })],
   ['reply', worded],
 ]);
 
 /**
-Whether a door body is a write: its `action`, `id` and `page` strings, and what its action uses: an `open`'s `context` and `text`, an `anchor`'s `context` and its point (finite numbers, or none: the element itself), an `edit`'s or a `reply`'s `message` and `text`.
+Whether a door body is a write: its `action`, `id` and `page` strings, and what its action uses: an `open`'s `context` and `text` and its point or box (`left`, `top`, `width`, `height`: finite numbers, or none), an `anchor`'s `context` and its point (finite numbers, or none: the element itself), an `edit`'s or a `reply`'s `message` and `text`.
 */
 const isWrite = (value: unknown): value is Write =>
   isRecord(value) && (writes.get(String(value['action'])) ?? has(write))(value);
