@@ -99,8 +99,8 @@
             <strong><code class="code">Too deep</code>.</strong> Nesting past 512 objects, records
             and lists, the same on every engine, counted on through validations nested in callbacks.
             Inside a union it fails the member that met it; later members are still tried. A cyclic
-            value is walked like any other, only as far as the schema goes: a schema that follows
-            the cycle meets <code class="code">Too deep</code>, one that stops before it accepts.
+            value is walked only as far as the schema goes: a schema that follows the cycle meets
+            <code class="code">Too deep</code>, one that stops before it accepts.
           </li>
           <li>
             <strong>Stack.</strong> A stack exhausted anyway (a deep caller, or a dozen or more
@@ -212,9 +212,9 @@
             <code class="code">RangeError</code> about the call stack), which fails the whole check.
           </li>
           <li>
-            <strong>Lookup.</strong> A discriminated union finds its member by lookup: when every
-            member is a verax <code class="code">object</code> (not refined or coerced) holding a
-            defined <code class="code">literal</code> at one key, a distinct value in each (<code
+            <strong>Lookup.</strong> A discriminated union looks its member up: when every member is
+            a verax <code class="code">object</code> (not refined or coerced) holding a defined
+            <code class="code">literal</code> at one key, a distinct value in each (<code
               class="code"
               >0</code
             >

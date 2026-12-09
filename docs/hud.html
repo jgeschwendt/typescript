@@ -73,16 +73,16 @@
         <header><h2 class="h2">Try right here:</h2></header>
         <div class="row">
           <p class="docs-note">
-            Press <kbd class="kbd">c</kbd> then click or drag open a box to start a thread—or click
-            this button to
+            Press <kbd class="kbd">c</kbd> then click an element or drag open a box on it to start a
+            thread—or click this button to
           </p>
           <button class="btn btn-primary" type="button" id="try-hud">open a thread</button>
         </div>
         <p class="docs-note">
           With no agent wired this page runs hud locally: threads stay in this browser and the panel
           below plays the agent. Served by hud's server, the panel's link button goes local only,
-          sending nothing to the server and taking nothing from it, and back shows the server's
-          threads again.
+          sending the server nothing and taking nothing from it, and back shows the server's threads
+          again.
         </p>
         <figure class="figure">
           <div class="chart" id="thread-stack">
@@ -90,9 +90,9 @@
           </div>
           <figcaption>
             Click a card or a pin to open that thread in hud's panel; selecting one there lights its
-            card. Press c to pin a point or a box on an element and add a thread; a dashed coin
-            marks it here until it is sent or cancelled. A thread whose element is gone is moved
-            onto the nearest live one under its heading.
+            card. A dashed coin marks a new thread's point or box here until it is sent or
+            cancelled. A thread whose element is gone is moved onto the nearest live one under its
+            heading.
           </figcaption>
         </figure>
       </section>
@@ -100,15 +100,15 @@
       <section class="docs-section" id="thread">
         <header><h2 class="h2">Thread</h2></header>
         <p class="docs-note">
-          A thread is one state machine, kept on the server and sent to every page (with no server,
-          in the browser). While it is
-          <code class="code">open</code> it also records whose move it is: the owner has spoken and
-          it is <code class="code">waiting</code> on the agent, the agent has answered and it is
-          <code class="code">yours</code>, or the agent has posted a
+          A thread is one state machine,
+          <a class="link" href="hud-machines.html#machines">kept on the server</a> or, with none, in
+          the browser. While <code class="code">open</code> it records whose move it is: the owner
+          has spoken and it is <code class="code">waiting</code> on the agent, the agent has
+          answered and it is <code class="code">yours</code>, or the agent has posted a
           <code class="code">status</code>. The agent's turn runs read, then one or more statuses,
           then a reply or a resolve, which clears the status; the owner speaking meanwhile leaves it
-          standing. Read receipts go both ways: a comment the owner posts enters the queue as
-          <code class="code">queued</code> until an agent reads it, and the agent's answer stays
+          standing. Read receipts go both ways: the owner's comment is
+          <code class="code">queued</code> until an agent reads it, and the agent's answer
           <code class="code">unread</code> until the owner does; each then turns
           <code class="code">read</code>. The owner speaking on a
           <code class="code">resolved</code> thread reopens it, queued for the agent.
