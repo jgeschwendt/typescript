@@ -93,7 +93,7 @@ const text = async (path: string): Promise<string> => {
   return response.text();
 };
 // an agent's move, carrying the watch's token when it is `sent` one
-const post = async (path: string, body: object, sent?: string): Promise<[number, unknown]> => {
+const post = async (path: string, body: unknown, sent?: string): Promise<[number, unknown]> => {
   const response = await get(`${base}__hud/${path}`, {
     body: JSON.stringify(body),
     headers: sent === undefined ? {} : { 'x-hud-token': sent },
@@ -607,6 +607,41 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
   expect(frames.at(-1)).toBe(frames.at(-2));
   await move('read', { id: 'nope' });
   expect(frames.at(-1)).toBe(frames.at(-2));
+  // and so does a malformed frame: not JSON, not an object, a name the wire does not have, or a field of the move
+  // missing or of another type
+  const held = frames.at(-1);
+  const count = frames.length;
+  const pin = { page: '/m', selector: 'h1', text: 'x', x: 1, y: 2 };
+  const malformed = [
+    'not json',
+    'null',
+    '[]',
+    '{"name":"open","page":"/m","selector":"h1","text":"x","x":1e999,"y":2}',
+    ...[
+      { id },
+      { id, name: 'unheard of' },
+      { id, name: ['read'] },
+      { id: [id], name: 'read' },
+      { id, name: 'reply', text: 5 },
+      { id, name: 'reply' },
+      { id, index: '0', name: 'edit', text: 'x' },
+      { id, name: 'anchor', selector: 'h1', x: 1 },
+      { context: {}, id, name: 'anchor', selector: 'h1', x: 1, y: 2 },
+      { id, inspect: 'camera', name: 'anchor', selector: 'h1', x: 1, y: 2 },
+      { ...pin, name: 'open', selector: undefined },
+      { ...pin, name: 'open', page: undefined },
+      { ...pin, name: 'open', text: undefined },
+      { ...pin, height: '3', name: 'open' },
+      { ...pin, name: 'open', shot: 5 },
+      { name: 'hello' },
+      { name: 'inspect', state: {} },
+    ].map((frame) => JSON.stringify(frame)),
+  ];
+  for (const frame of malformed) {
+    socket.send(frame);
+  }
+  await until(() => frames.length === count + malformed.length);
+  expect(frames.slice(count)).toEqual(malformed.map(() => held!));
 
   // the owner editing mid-status leaves the agent's status standing and hands the agent the turn, unread
   await move('edit', { id, index: 0, text: 'hello' });
@@ -908,7 +943,6 @@ test("the new element's socket is its page's alone: the page's state on connect,
         { action: 'resolve', id: 'nope' },
         { action: 'resolve', id: id.slice(0, 8) },
         { action: 'edit', id, message: 'nope', text: 'x' },
-        { action: 'edit', id, text: 'x' },
         { action: 'edit', id, message: answered.messages[2]?.id, text: 'x' },
         { action: 'read', id },
         { action: 'unheard of', id },
@@ -918,29 +952,56 @@ test("the new element's socket is its page's alone: the page's state on connect,
     [404, ''],
     [404, ''],
     [404, ''],
-    [404, ''],
     [409, ''],
     [409, ''],
     [409, ''],
   ]);
-  // a malformed body is 400 and stores nothing: not JSON, not an object, or an `open` with no `context` object
+  // a malformed body is 400 and stores nothing: not JSON, not an object, or without a field its action uses, each of
+  // its type: `action`, `id` and `page` strings, an `open`'s or an `anchor`'s whole `context`, an `anchor`'s point
+  // finite numbers, an `edit`'s or a `reply`'s `message` and `text` strings
+  const fresh = crypto.randomUUID();
+  const untouched = await store.text();
+  const reply = { action: 'reply', id, message: crypto.randomUUID(), page: '/door', text: 'x' };
+  const open = { action: 'open', context: figure, id: fresh, page: '/door', text: 'x' };
+  const anchor = { action: 'anchor', context: figure, id, left: 1, page: '/door', top: 2 };
+  const bodies = [
+    'not json',
+    '',
+    'null',
+    '"open"',
+    '[{"action":"read"}]',
+    `{"action":"anchor","context":${JSON.stringify(figure)},"id":"${id}","left":1e999,"page":"/door","top":2}`,
+    ...[
+      { ...open, context: undefined },
+      { ...open, context: 'img' },
+      { ...open, context: [figure] },
+      { ...open, context: {} },
+      { ...open, context: { ...figure, selector: undefined } },
+      { ...open, context: { ...figure, heading: 5 } },
+      { ...open, text: undefined },
+      { ...open, id: [fresh] },
+      { ...open, page: undefined },
+      { ...anchor, context: undefined },
+      { ...anchor, left: '1' },
+      { ...anchor, top: [2] },
+      { ...reply, text: 5 },
+      { ...reply, message: undefined },
+      { ...reply, action: 'edit', message: 5 },
+      { ...reply, action: 'edit', text: undefined },
+      { action: 'read', id: [id], page: '/door' },
+      { action: 'read', id },
+      { action: ['read'], id, page: '/door' },
+      { id, page: '/door' },
+    ].map((body) => JSON.stringify(body)),
+  ];
   const malformed = await Promise.all(
-    [
-      'not json',
-      '',
-      'null',
-      '"open"',
-      '[{"action":"read"}]',
-      JSON.stringify({ action: 'open', id: crypto.randomUUID(), page: '/door', text: 'x' }),
-      JSON.stringify({ action: 'open', context: 'img', id: crypto.randomUUID(), page: '/door' }),
-      JSON.stringify({ action: 'open', context: [figure], id: crypto.randomUUID(), page: '/door' }),
-    ].map(async (body) => {
+    bodies.map(async (body) => {
       const response = await get(`${base}__hud/link`, { body, method: 'POST' });
       return [response.status, await response.text()];
     }),
   );
-  expect(malformed).toEqual(Array.from({ length: 8 }, () => [400, '']));
-  expect(await ids()).toEqual(stored.map((found) => found.id));
+  expect(malformed).toEqual(bodies.map(() => [400, '']));
+  expect(await store.text()).toBe(untouched);
   await Bun.sleep(30);
   expect(page.frames.length).toBe(count + 5);
 
@@ -1003,6 +1064,7 @@ test("the new element's socket is its page's alone: the page's state on connect,
     turn: 'agent',
   });
   await taken({ action: 'reply', id, message: crypto.randomUUID(), text: 'last' });
+  await until(() => watcher.frames.at(-1) === `status ${id.slice(0, 8)} open`);
   expect(watcher.frames.slice(-2)).toEqual([
     `comment ${second.slice(0, 8)} /door img "Five stations" · under "Data root" | hi there`,
     `status ${id.slice(0, 8)} open`,
@@ -1164,6 +1226,8 @@ test('a re-pin by the user, from either way in, is `moved` until the agent’s n
     const stored = await saved();
     return stored.find((found) => found.id === id)!;
   };
+  // the thread's own line lands before the count the rest is read from
+  await until(() => watcher.frames.at(-1)?.endsWith('| pin me') === true);
   const start = watcher.frames.length;
   expect(await kept()).not.toHaveProperty('moved');
   await said({ action: 'anchor', context: figure, id, left: 12, top: 34 });
@@ -1195,29 +1259,39 @@ test('a re-pin by the user, from either way in, is `moved` until the agent’s n
   await until(() => page.frames.at(-1)!.includes('"left":70'));
   expect(await kept()).toMatchObject({ context: heading, left: 70, top: 80 });
   expect(await kept()).not.toHaveProperty('moved');
-  // without a context it is refused, as on a resolved thread or one the store does not hold
+  // a resolved thread takes no move, nor does one the store does not hold
   await post('resolve', { id });
   expect([
-    await post('move', { id, left: 1, top: 2 }),
-    await post('move', { context: 'h2', id, left: 1, top: 2 }),
+    await post('move', { context: heading, id, left: 1, top: 2 }),
     await post('move', { context: heading, id: 'nope' }),
   ]).toEqual([
-    [409, { error: 'agent.move not taken in resolved' }],
     [409, { error: 'agent.move not taken in resolved' }],
     [404, { error: '0 threads match' }],
   ]);
   await post('open', { id });
-  expect([
-    await post('move', { id, left: 1, top: 2 }),
-    await post('move', { context: 'h2', id, left: 1, top: 2 }),
-    await post('move', { context: {}, id }),
-  ]).toEqual([
-    [409, { error: 'move refused' }],
-    [409, { error: 'move refused' }],
-    [409, { error: 'move refused' }],
-  ]);
-  expect(await kept()).toMatchObject({ context: heading, left: 70, top: 80 });
+  // a malformed body is 400 and moves nothing: not JSON, not an object, no `id` string, `text` or a point of another
+  // type, and a move without its whole context
+  const bodies = [
+    ['move', { id, left: 1, top: 2 }],
+    ['move', { context: 'h2', id, left: 1, top: 2 }],
+    ['move', { context: {}, id }],
+    ['move', { context: { ...heading, tag: 5 }, id }],
+    ['move', { context: heading, id, left: '1' }],
+    ['read', { context: {}, id }],
+    ['read', { id: [id] }],
+    ['read', {}],
+    ['read', [id]],
+    ['reply', { id, text: 5 }],
+    ['status', 'on it'],
+  ] as const;
+  const malformed = await Promise.all(bodies.map(async ([path, sent]) => post(path, sent)));
+  const raw = await get(`${base}__hud/read`, { body: 'not json', method: 'POST' });
+  expect([...malformed, [raw.status, await raw.json()]]).toEqual(
+    Array.from({ length: bodies.length + 1 }, () => [400, { error: 'malformed body' }]),
+  );
+  expect(await kept()).toMatchObject({ context: heading, left: 70, read: false, top: 80 });
   // none of it is news
+  await until(() => watcher.frames.length === start + 2);
   expect(watcher.frames.slice(start)).toEqual([
     `reply ${id.slice(0, 8)} /n | see?`,
     `reply ${id.slice(0, 8)} /n | nothing moved`,

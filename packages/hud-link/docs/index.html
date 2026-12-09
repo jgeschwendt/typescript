@@ -1148,8 +1148,9 @@
             <code>top</code>) and the old way in derives its own; each stored message gets an id
             once, the opening one the thread's and the rest a random UUID; a refusal is its status
             with an empty body, an edit of a message the thread lacks is <code>404</code>, and a
-            malformed body (not JSON, not an object, an <code>open</code> with no
-            <code>context</code> object) is <code>400</code>
+            malformed body (not JSON, not an object, or without a field its action uses, each of its
+            type) is <code>400</code> and stores nothing, as a malformed agent body is, and a
+            malformed frame on the old socket is refused
           </li>
           <li>
             ⑫ the watcher makes its own token, in its watch URL, and the actor's writes send it back
