@@ -6,6 +6,7 @@
     <title>verax — benchmarks</title>
     <link rel="stylesheet" href="https://gigantic.dev/ui/ui.css" />
     <link rel="stylesheet" href="https://gigantic.dev/ui/docs.css" />
+    <script src="https://gigantic.dev/ui/theme.js"></script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23345c7a'/%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
@@ -113,22 +114,6 @@
   </head>
   <body data-page="docs">
     <svg xmlns="http://www.w3.org/2000/svg" style="display: none" aria-hidden="true">
-      <!-- Phosphor Icons (regular), MIT (c) 2023 Phosphor Icons — via jgeschwendt/ui icons/ -->
-      <symbol id="ph-circle-half" viewBox="0 0 256 256" fill="currentColor">
-        <path
-          d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm8,16.37a86.4,86.4,0,0,1,16,3V212.67a86.4,86.4,0,0,1-16,3Zm32,9.26a87.81,87.81,0,0,1,16,10.54V195.83a87.81,87.81,0,0,1-16,10.54ZM40,128a88.11,88.11,0,0,1,80-87.63V215.63A88.11,88.11,0,0,1,40,128Zm160,50.54V77.46a87.82,87.82,0,0,1,0,101.08Z"
-        />
-      </symbol>
-      <symbol id="ph-moon" viewBox="0 0 256 256" fill="currentColor">
-        <path
-          d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"
-        />
-      </symbol>
-      <symbol id="ph-sun" viewBox="0 0 256 256" fill="currentColor">
-        <path
-          d="M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z"
-        />
-      </symbol>
       <symbol
         id="verax-check"
         viewBox="0 0 256 256"
@@ -149,17 +134,6 @@
         verax <small>· benchmarks</small>
       </h1>
       <span class="spacer"></span>
-      <div class="segmented" role="group" aria-label="theme">
-        <button type="button" data-theme-set="light" aria-pressed="false" title="light">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-sun" /></svg>light
-        </button>
-        <button type="button" data-theme-set="auto" aria-pressed="true" title="follow the system">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-circle-half" /></svg>auto
-        </button>
-        <button type="button" data-theme-set="dark" aria-pressed="false" title="dark">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-moon" /></svg>dark
-        </button>
-      </div>
     </header>
 
     <main class="docs-shell" data-container>
@@ -181,7 +155,7 @@
         <header><h2 class="h2">Run</h2></header>
         <p class="docs-note">
           From the repo root, under the pinned runtimes. Without
-          <code class="code">--base</code> it measures the working copy alone.
+          <code>--base</code> it measures the working copy alone.
         </p>
         <pre class="snippet"><code>mise x -- bun packages/verax/bench/run.ts
 mise x -- node packages/verax/bench/run.ts --filter list --time 3000
@@ -195,28 +169,27 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
           </thead>
           <tbody>
             <tr>
-              <td><code class="code">--base &lt;dir&gt;</code></td>
-              <td>A/B against the copy whose <code class="code">index.ts</code> is in the dir</td>
+              <td><code>--base &lt;dir&gt;</code></td>
+              <td>A/B against the copy whose <code>index.ts</code> is in the dir</td>
             </tr>
             <tr>
-              <td><code class="code">--filter &lt;text&gt;</code></td>
+              <td><code>--filter &lt;text&gt;</code></td>
               <td>only cases whose name contains the text</td>
             </tr>
             <tr>
-              <td><code class="code">--json &lt;path&gt;</code></td>
+              <td><code>--json &lt;path&gt;</code></td>
               <td>also write the rows as JSON, the format of the files under bench/results</td>
             </tr>
             <tr>
-              <td><code class="code">--time &lt;ms&gt;</code></td>
+              <td><code>--time &lt;ms&gt;</code></td>
               <td>sampling budget per case, all processes together; default 1000</td>
             </tr>
           </tbody>
         </table>
         <p class="docs-note">
-          A case is <code class="code">group.verb.input</code>: each schema group through
-          <code class="code">is</code>, <code class="code">parse</code> and
-          <code class="code">validate</code> on a valid and an invalid input. The columns, in
-          nanoseconds per call:
+          A case is <code>group.verb.input</code>: each schema group through <code>is</code>,
+          <code>parse</code> and <code>validate</code> on a valid and an invalid input. The columns,
+          in nanoseconds per call:
         </p>
         <table data-table>
           <thead>
@@ -227,23 +200,23 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
           </thead>
           <tbody>
             <tr>
-              <td><code class="code">base</code> · <code class="code">work</code></td>
+              <td><code>base</code> · <code>work</code></td>
               <td>interquartile mean of the per-process means, for each copy</td>
             </tr>
             <tr>
-              <td><code class="code">ns/op</code></td>
+              <td><code>ns/op</code></td>
               <td>the same, with no base</td>
             </tr>
             <tr>
-              <td><code class="code">min</code></td>
+              <td><code>min</code></td>
               <td>the fastest single sample of the working copy</td>
             </tr>
             <tr>
-              <td><code class="code">Δ</code></td>
-              <td><code class="code">work / base − 1</code>; negative is faster</td>
+              <td><code>Δ</code></td>
+              <td><code>work / base − 1</code>; negative is faster</td>
             </tr>
             <tr>
-              <td><code class="code">±</code></td>
+              <td><code>±</code></td>
               <td>
                 twice the standard error (of the ratio, in A/B): a Δ inside it is noise, and a later
                 run outside it differs
@@ -262,18 +235,17 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
           goes first each round, so drift lands on both. Two copies in one process measured apart on
           identical code, the later-compiled slower (the run.ts header records up to 35 %), and a
           process lands a case in one of a few JIT modes, so more time buys more processes, not
-          longer ones: 42 per side and case at <code class="code">--time 2000</code>.
+          longer ones: 42 per side and case at <code>--time 2000</code>.
         </p>
         <h3 class="h3">Every schema warmed through every verb</h3>
         <p class="docs-note">
           A real program holds many schemas, so the engine sees many shapes at each call site.
-          Before timing, every schema runs <code class="code">is</code>,
-          <code class="code">validate</code> and <code class="code">parse</code> twenty times on
-          both inputs, beside lists and records of five more leaves. A case measured alone flatters
-          itself: a 1 000-item <code class="code">list(int())</code> ran
-          <code class="code">is</code> in 287 ns on bun and 262 ns on node as the only list schema,
-          and in 1 530 and 4 189 ns once five others had run (probe, 2026-11-23). Adding the warm-up
-          moved <code class="code">list-int</code>, ns per call:
+          Before timing, every schema runs <code>is</code>, <code>validate</code> and
+          <code>parse</code> twenty times on both inputs, beside lists and records of five more
+          leaves. A case measured alone flatters itself: a 1 000-item <code>list(int())</code> ran
+          <code>is</code> in 287 ns on bun and 262 ns on node as the only list schema, and in 1 530
+          and 4 189 ns once five others had run (probe, 2026-11-23). Adding the warm-up moved
+          <code>list-int</code>, ns per call:
         </p>
         <div class="scroll">
           <table data-table>
@@ -314,20 +286,18 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
       <section class="docs-section" id="result">
         <header><h2 class="h2">Result</h2></header>
         <p class="docs-note">
-          Kept: each built-in leaf (<code class="code">boolean</code>,
-          <code class="code">float</code>, <code class="code">int</code>,
-          <code class="code">string</code> and <code class="code">id</code>) walks a list in its own
-          loop with its check inline, since a shared loop's per-item call site goes megamorphic once
-          a program holds a few list schemas. Custom scalars, enums, literals and wrapped leaves
-          keep the shared loop.
+          Kept: each built-in leaf (<code>boolean</code>,
+          <code>float</code>, <code>int</code>, <code>string</code> and <code>id</code>) walks a
+          list in its own loop with its check inline, since a shared loop's per-item call site goes
+          megamorphic once a program holds a few list schemas. Custom scalars, enums, literals and
+          wrapped leaves keep the shared loop.
         </p>
         <p class="docs-note">
           The A/B below is main before the bench (7bbcd0a) against the merged verax-publish branch,
-          <code class="code">--time 2000</code>, bun 1.4.4 and node 24, one Apple-silicon Mac,
-          2026-11-23. Lists of scalars run 31–71 % faster on bun and 46–81 % on node (node
-          <code class="code">list-int.is.valid</code> 4 327 → 834 ns). Every other row is within
-          −2.5 % to +3.3 %; the worst slowdown is <code class="code">coerce.is.valid</code>, +1.9 %
-          on bun and +3.3 % on node.
+          <code>--time 2000</code>, bun 1.4.4 and node 24, one Apple-silicon Mac, 2026-11-23. Lists
+          of scalars run 31–71 % faster on bun and 46–81 % on node (node
+          <code>list-int.is.valid</code> 4 327 → 834 ns). Every other row is within −2.5 % to +3.3
+          %; the worst slowdown is <code>coerce.is.valid</code>, +1.9 % on bun and +3.3 % on node.
         </p>
         <figure>
           <div class="chart" id="chart"></div>
@@ -343,29 +313,27 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
         <div data-results="2026-11-23-node.json" data-title="every case, node"></div>
         <p class="docs-note">
           Sharing one Int and one Float test function between the loops made bun
-          <code class="code">recursive.validate.invalid</code> 3.8–4.9 % slower in repeated runs, so
-          each leaf keeps its own. The rejection path sizes its output array up front for the leaf
-          loops only: growing it cut node's <code class="code">list-int.validate.invalid</code>
+          <code>recursive.validate.invalid</code> 3.8–4.9 % slower in repeated runs, so each leaf
+          keeps its own. The rejection path sizes its output array up front for the leaf loops only:
+          growing it cut node's <code>list-int.validate.invalid</code>
           gain from −68.0 % to −51.2 %, and sizing it for lists of non-leaf items cost node
-          <code class="code">coerce.validate.invalid</code> +2.0 %.
+          <code>coerce.validate.invalid</code> +2.0 %.
         </p>
       </section>
 
       <section class="docs-section" id="tuple">
         <header><h2 class="h2">Tuple</h2></header>
         <p class="docs-note">
-          <code class="code">tuple</code> leaves the existing cases where they were: against the
-          source before it, the mean Δ is +0.07 % on bun and −0.22 % on node, and the few rows past
-          ± go both ways, within noise. Default <code class="code">--time</code>, bun 1.4.5 and node
-          24, 2026-11-25.
+          <code>tuple</code> leaves the existing cases where they were: against the source before
+          it, the mean Δ is +0.07 % on bun and −0.22 % on node, and the few rows past ± go both
+          ways, within noise. Default <code>--time</code>, bun 1.4.5 and node 24, 2026-11-25.
         </p>
         <p class="docs-note">
-          Its own groups: <code class="code">tuple</code> holds the six leaves of
-          <code class="code">flat</code> by position, and validates in about a third of the time —
-          bun <code class="code">is</code> 24 ns and <code class="code">parse</code> 34 ns against
-          70 and 93, node 43 and 67 against 133 and 203. <code class="code">tuple-rows</code> is a
-          list of 100 <code class="code">[id, [float, float]]</code>: bun 1.8 µs
-          <code class="code">is</code>, 2.7 µs <code class="code">parse</code>; node 3.3 and 4.9.
+          Its own groups: <code>tuple</code> holds the six leaves of <code>flat</code> by position,
+          and validates in about a third of the time — bun <code>is</code> 24 ns and
+          <code>parse</code> 34 ns against 70 and 93, node 43 and 67 against 133 and 203.
+          <code>tuple-rows</code> is a list of 100 <code>[id, [float, float]]</code>: bun 1.8 µs
+          <code>is</code>, 2.7 µs <code>parse</code>; node 3.3 and 4.9.
         </p>
         <div data-results="2026-11-25-tuple-bun.json" data-title="adding tuple, bun"></div>
         <div data-results="2026-11-25-tuple-node.json" data-title="adding tuple, node"></div>
@@ -374,19 +342,19 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
       <section class="docs-section" id="add">
         <header><h2 class="h2">Add a case, compare a change</h2></header>
         <p class="docs-note">
-          A case group is one entry in <code class="code">groups</code> inside
-          <code class="code">cases()</code>: a name, a schema built from the copy being measured, a
-          valid input and an input that fails only at its end. It yields six cases and joins the
-          warm-up by itself; the harness throws if the valid input fails or the invalid one passes.
-          To measure a change, snapshot the source before it and A/B on both runtimes:
+          A case group is one entry in <code>groups</code> inside <code>cases()</code>: a name, a
+          schema built from the copy being measured, a valid input and an input that fails only at
+          its end. It yields six cases and joins the warm-up by itself; the harness throws if the
+          valid input fails or the invalid one passes. To measure a change, snapshot the source
+          before it and A/B on both runtimes:
         </p>
         <pre class="snippet"><code>git archive &lt;sha&gt; packages/verax/src | tar -x -C /tmp/base
 mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --time 3000
 mise x -- node packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --time 3000</code></pre>
         <p class="docs-note">
           Keep a perf change with its before/after run: write it with
-          <code class="code">--json</code> to
-          <code class="code">bench/results/&lt;date&gt;-&lt;change&gt;-&lt;runtime&gt;.json</code>
+          <code>--json</code> to
+          <code>bench/results/&lt;date&gt;-&lt;change&gt;-&lt;runtime&gt;.json</code>
           and add it here.
         </p>
       </section>
@@ -542,28 +510,6 @@ mise x -- node packages/verax/bench/run.ts --base /tmp/base/packages/verax/src -
       for (const slot of document.querySelectorAll('[data-results]')) {
         slot.replaceWith(table(await load(slot.dataset.results), slot.dataset.title));
       }
-    </script>
-    <script>
-      /* The theme contract of jgeschwendt/ui theme.js — same localStorage key, so a
-   theme chosen on the ui pages is the theme this one opens in. */
-      const THEME_KEY = 'ui-theme';
-      function applyTheme(mode) {
-        const root = document.documentElement;
-        if (mode === 'auto') {
-          root.removeAttribute('data-theme');
-          localStorage.removeItem(THEME_KEY);
-        } else {
-          root.dataset.theme = mode;
-          localStorage.setItem(THEME_KEY, mode);
-        }
-        for (const b of document.querySelectorAll('[data-theme-set]')) {
-          b.setAttribute('aria-pressed', String(b.dataset.themeSet === mode));
-        }
-      }
-      for (const b of document.querySelectorAll('[data-theme-set]')) {
-        b.addEventListener('click', () => applyTheme(b.dataset.themeSet));
-      }
-      applyTheme(localStorage.getItem(THEME_KEY) || 'auto');
     </script>
   </body>
 </html>

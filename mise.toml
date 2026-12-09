@@ -1,8 +1,12 @@
 [env]
 _.file = ".env"
 
-# every run is one floodgate trace: `check` wraps `check:steps`, and each gate dandori runs is a
-# span (.mise/tasks/span, called from dandori.config.ts)
+# every run is one OpenTelemetry trace through `floodgate span`: `check` wraps `check:steps`, and
+# each gate dandori runs is a span nested under it (bun.test, oxfmt, oxlint, stele, tsc), wrapped by
+# dandori.config.ts as `mise run span -- <name> -- sh -c '<command>'` (.mise/tasks/span), so
+# floodgate's page shows which gate costs the time and memory. Without floodgate on PATH the shim
+# runs the command plain. A stamped gate never runs, so it has no span: on an unchanged tree the
+# trace holds `check` and the unstamped stele gate only. A bare `check:steps` is time no span explains.
 [tasks.check]
 description = "dandori in verify mode: never writes the tree (docs/dandori.html)"
 run = "mise run span -- check -- mise run check:steps"
