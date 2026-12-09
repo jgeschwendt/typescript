@@ -1140,12 +1140,12 @@ test('hud re-anchors a thread whose element is gone, once, after the page settle
   const hud = mount({
     settle: 0,
     threads: [
-      thread('o', '#gone', { context: 'p "b"' }),
-      thread('b', '#gone', { context: 'p "b"', height: 20, width: 10 }),
+      thread('o', 'main > s', { context: 'p "b"' }),
+      thread('b', 'main > s', { context: 'p "b"', height: 20, width: 10 }),
       thread('k', '#top', { context: 'p "b"' }),
-      thread('p', '#gone', { context: 'p "b"', page: '/other' }),
-      thread('n', '#gone'),
-      thread('m', '#gone', { context: 'p "nowhere"' }),
+      thread('p', 'main > s', { context: 'p "b"', page: '/other' }),
+      thread('n', 'main > s'),
+      thread('m', 'main > s', { context: 'p "nowhere"' }),
     ],
   });
   mounted.push(hud);
@@ -1163,8 +1163,37 @@ test('hud re-anchors a thread whose element is gone, once, after the page settle
   expect(seen).toHaveLength(2);
 });
 
+test('a tab never re-anchors a thread born after its page loaded, nor one pinned to an element id: both stay unplaced', async () => {
+  // a stale tab: its page lacks the elements another tab anchored these threads to
+  const hud = mount({
+    settle: 0,
+    threads: [
+      thread('after', 'main > s', {
+        context: 'p "b"',
+        messages: [{ at: ago(-60), author: 'user', text: 'new' }],
+      }),
+      thread('id', '#gone', { context: 'p "b"' }),
+      thread('under', '#gone > s', { context: 'p "b"' }),
+    ],
+  });
+  mounted.push(hud);
+  const seen: unknown[] = [];
+  query('hud-link').addEventListener('hud:anchor', (event) => {
+    seen.push(event.detail.id);
+  });
+  await frame();
+  hud.threads = [...hud.threads];
+  // an older thread on a path under an id is still looked for
+  expect(seen).toEqual(['under']);
+  expect(
+    [...query('hud-link > div').shadowRoot!.querySelectorAll<HTMLElement>('#pins button')].map(
+      (pin) => pin.hidden,
+    ),
+  ).toEqual([true, true, true]);
+});
+
 test('hud leaves a lost thread alone until the page has settled', async () => {
-  const hud = mount({ threads: [thread('o', '#gone', { context: 'p "b"' })] });
+  const hud = mount({ threads: [thread('o', 'main > s', { context: 'p "b"' })] });
   mounted.push(hud);
   const seen: unknown[] = [];
   query('hud-link').addEventListener('hud:anchor', (event) => {
@@ -1281,7 +1310,7 @@ test('a re-pin asks the new element and sends its state with the anchor', () => 
 });
 
 test('hud re-anchoring a lost thread asks the element it lands on', async () => {
-  const hud = mount({ settle: 0, threads: [thread('o', '#gone', { context: 'p "b"' })] });
+  const hud = mount({ settle: 0, threads: [thread('o', 'main > s', { context: 'p "b"' })] });
   mounted.push(hud);
   const asked: unknown[] = [];
   query('main p').addEventListener('hud:context', attaching({ homed: true }, asked));
@@ -1796,7 +1825,7 @@ test('a framed page’s own <hud-link> is told what the host is told, and asks a
 });
 
 test('each load of the frame is the next page: the last is let go and lost threads looked for again, the layer and a half-typed comment staying', async () => {
-  const lost = there('o', '#gone', { context: 'p "b"' });
+  const lost = there('o', 'body > s', { context: 'p "b"' });
   const { hud, page, pane, shadow } = await framed([lost, thread('home', '#top')]);
   const anchors: unknown[] = [];
   query('hud-link').addEventListener('hud:anchor', ({ detail }) => {
