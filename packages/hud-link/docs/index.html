@@ -1184,6 +1184,10 @@
             observes; the backlog replays the line that made each thread unread, stored until the
             agent's read
           </li>
+          <li>
+            ⑲ a tab never re-anchors a thread born after its page loaded, nor one pinned to an
+            element's id: either was anchored by a tab that had the element
+          </li>
         </ol>
         <p class="docs-note">
           Reads ride the socket; each write is one <code class="code">POST</code> to the same URL,
@@ -1224,8 +1228,8 @@
           An agent that changes a pinned element re-pins its thread with
           <code class="code">anchor</code>, sending the whole context it knows, since it has no page
           to measure; the same write refreshes a label its edit made stale. A thread whose selector
-          still matches nothing is re-pinned by the page from that context once it has drawn, as hud
-          does today and hud-link does not yet.
+          still matches nothing is re-pinned by the page from that context once it has drawn, within
+          ⑲, as hud does today and hud-link does not yet.
         </p>
       </section>
 

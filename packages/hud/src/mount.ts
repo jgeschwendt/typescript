@@ -217,6 +217,8 @@ type Layer = {
   shadow: ShadowRoot;
   shoot: Shoot;
   shot?: string | undefined;
+  // when the page the layer is on loaded: a thread born later is never re-anchored
+  since: number;
   // ends what listens to the page the layer is on, when the frame loads the next
   stop: AbortController;
   threads: Thread[];
@@ -1089,7 +1091,7 @@ const pinsOf = (layer: Layer, sorted: ReturnType<typeof order>): [HTMLElement, A
 };
 
 /**
-A thread of this page whose selector resolves to nothing is pinned, once, to the live element its `context` names, at the same place on it; `hud:anchor` tells the host.
+A thread of this page whose selector resolves to nothing is pinned, once, to the live element its `context` names, at the same place on it; `hud:anchor` tells the host. Never a thread born after this page loaded, nor one pinned to an element's id (`selectorFor`'s bare `#id`): a tab that had the element anchored either, so here it stays unplaced.
 */
 const rehome = (layer: Layer): void => {
   const lost = layer.threads.filter(
@@ -1097,6 +1099,8 @@ const rehome = (layer: Layer): void => {
       layer.ready &&
       thread.page === layer.page &&
       !layer.homed.has(thread.id) &&
+      !(Date.parse(thread.messages[0]?.at ?? '') > layer.since) &&
+      !/^#(?!.* > )/u.test(thread.selector) &&
       !locate(layer, thread.selector),
   );
   for (const { context, height, id, width, x, y } of lost) {
@@ -1952,6 +1956,7 @@ const createLayer = (
     },
     shadow,
     shoot,
+    since: 0,
     stop: new AbortController(),
     threads,
     window: globalThis,
@@ -1986,6 +1991,7 @@ const attach = (layer: Layer, [view, port]: [View, Element], settle: number): vo
     announced: undefined,
     ports: new Set([layer.host, port]),
     ready: false,
+    since: Date.now(),
     stop: new AbortController(),
     view: undefined,
     window: view,
