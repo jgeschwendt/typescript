@@ -119,7 +119,7 @@ class HudLink extends HTMLElement {
   }
 
   /**
-  Delete the thread `id`: the server answers with the page's list, which no longer holds it.
+  Delete the thread `id`: the server answers with the page's state, which no longer holds it.
   */
   public async delete(id: string): Promise<void> {
     await this.#post('delete', { id });
@@ -188,7 +188,7 @@ class HudLink extends HTMLElement {
   }
 
   /**
-  Close any socket and, with a server, open one: the page in its URL, the whole list as its first frame, one thread per frame after; a dropped socket retries with backoff until the element leaves or the server changes.
+  Close any socket and, with a server, open one: the page in its URL, the page's state as its first frame, one thread per frame after; a dropped socket retries with backoff until the element leaves or the server changes.
   */
   #open(): void {
     this.#socket.abort();
@@ -226,7 +226,7 @@ class HudLink extends HTMLElement {
   }
 
   /**
-  A list frame replaces every thread; a thread frame replaces the one with its id, or adds it; any other frame is dropped.
+  A state frame, today a list of threads, replaces every thread; a thread frame replaces the one with its id, or adds it; any other frame is dropped.
   */
   #take(frame: unknown): void {
     if (Array.isArray(frame) && frame.every((each) => isThread(each))) {

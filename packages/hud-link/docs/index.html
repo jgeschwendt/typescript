@@ -184,11 +184,17 @@
         flex: 1;
         min-width: 0;
       }
+      /* a reply's field over the row of its writes, each column's own */
+      .sc-reply {
+        align-content: start;
+        display: grid;
+        gap: var(--ui-space-2);
+        min-width: 0;
+      }
       .sc-who {
         display: grid;
         gap: var(--ui-space-2);
-        grid-template-columns: 1fr 1fr;
-        margin-top: var(--ui-space-2);
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       }
       .sc-who .docs-note {
         margin: 0;
@@ -308,9 +314,9 @@
           URL; empty, the page's own host. Without it there is no server, and no threads.
         </p>
         <pre class="snippet"><code data-lang="html">&lt;script
-  type="module"
-  src="https://gigantic.dev/hud/link.js"
   data-server="wss://example.com/hud"
+  src="https://gigantic.dev/hud/link.js"
+  type="module"
 &gt;&lt;/script&gt;</code></pre>
         <p class="docs-note">
           It never blocks the page: a module script is deferred by default, fetched while the page
@@ -326,6 +332,7 @@
         </p>
         <pre class="snippet"><code data-lang="html">&lt;script type="module"&gt;
   import { mount } from 'https://gigantic.dev/hud/link.js';
+
   mount({
     server: 'wss://example.com/hud',
   });
@@ -445,8 +452,9 @@
             server sends on reopening replaces the one held
           </li>
           <li>
-            ⑤ disconnecting or ejecting the server closes the socket and stops a retry already due;
-            setting one opens a fresh socket, its threads empty until its state
+            ⑤ out of the page or without a server the socket is closed: disconnecting or ejecting
+            the server closes it and stops a retry already due; setting one opens a fresh socket,
+            its threads empty until its state
           </li>
         </ol>
         <figure class="figure">
@@ -454,9 +462,9 @@
             <div>
               <div class="statechart" id="sc-socket">
                 <svg
-                  viewBox="0 0 640 352"
+                  viewBox="0 18 640 334"
                   role="img"
-                  aria-label="state chart of the hud-link-next socket: disconnected, idle, connecting, connected and waiting, and the events between them"
+                  aria-label="two switches and the socket they decide: the page, out or in, moved by connect and disconnect; the server, none or set, moved by set server and eject server; and the hud-link-next socket, closed until the element is in the page with a server set, then connecting, connected and backoff"
                 >
                   <defs>
                     <marker
@@ -471,13 +479,67 @@
                       <path d="M0,0 L10,5 L0,10 z" />
                     </marker>
                   </defs>
+                  <!-- two switches over the socket, each moved by its own pair of controls and neither knowing the
+                       other: where the element is, and whether it has a server; the socket below reads both -->
+                  <path class="sc-group" d="M0,106 H640" />
+                  <circle class="sc-start" cx="20" cy="66" r="5" />
+                  <path
+                    class="sc-edge"
+                    data-switch="start"
+                    d="M25,66 H40"
+                    marker-end="url(#sc-arrow)"
+                  />
+                  <path
+                    class="sc-edge"
+                    data-switch="connect"
+                    d="M120,59 H200"
+                    marker-end="url(#sc-arrow)"
+                  />
+                  <path
+                    class="sc-edge"
+                    data-switch="disconnect"
+                    d="M200,73 H120"
+                    marker-end="url(#sc-arrow)"
+                  />
+                  <path
+                    class="sc-edge"
+                    data-switch="set"
+                    d="M460,59 H540"
+                    marker-end="url(#sc-arrow)"
+                  />
+                  <path
+                    class="sc-edge"
+                    data-switch="eject"
+                    d="M540,73 H460"
+                    marker-end="url(#sc-arrow)"
+                  />
+                  <g class="sc-label">
+                    <text x="40" y="36">page</text>
+                    <text x="160" y="50" text-anchor="middle">connect</text>
+                    <text x="160" y="92" text-anchor="middle">disconnect</text>
+                    <text x="380" y="36">server</text>
+                    <text x="500" y="50" text-anchor="middle">set server</text>
+                    <text x="500" y="92" text-anchor="middle">eject server</text>
+                  </g>
+                  <g data-page-state="out">
+                    <rect class="sc-node" x="40" y="48" width="80" height="36" rx="8" />
+                    <text class="sc-name" x="80" y="71">out</text>
+                  </g>
+                  <g data-page-state="in">
+                    <rect class="sc-node" x="200" y="48" width="80" height="36" rx="8" />
+                    <text class="sc-name" x="240" y="71">in</text>
+                  </g>
+                  <g data-server-state="none">
+                    <rect class="sc-node" x="380" y="48" width="80" height="36" rx="8" />
+                    <text class="sc-name" x="420" y="71">none</text>
+                  </g>
+                  <g data-server-state="set">
+                    <rect class="sc-node" x="540" y="48" width="80" height="36" rx="8" />
+                    <text class="sc-name" x="580" y="71">set</text>
+                  </g>
                   <g>
-                    <path
-                      class="sc-edge"
-                      d="M75,150 C75,52 150,52 265,52"
-                      marker-end="url(#sc-arrow)"
-                    />
-                    <path class="sc-edge" d="M130,172 H250" marker-end="url(#sc-arrow)" />
+                    <!-- in the page with a server set, the element dials: whichever of the two arrives last -->
+                    <path class="sc-edge" d="M130,165 H250" marker-end="url(#sc-arrow)" />
                     <path class="sc-edge" d="M360,172 H470" marker-end="url(#sc-arrow)" />
                     <path
                       class="sc-edge"
@@ -486,38 +548,27 @@
                     />
                     <path class="sc-edge" d="M285,194 V278" marker-end="url(#sc-arrow)" />
                     <path class="sc-edge" d="M325,278 V194" marker-end="url(#sc-arrow)" />
-                    <!-- one edge for every state in the page: it leaves their parent -->
-                    <path class="sc-edge" d="M240,186 H130" marker-end="url(#sc-arrow)" />
-                    <!-- ejecting the server from any state in the page lands in idle; setting one leaves idle -->
-                    <path
-                      class="sc-edge"
-                      d="M440,14 C440,52 400,52 345,52"
-                      marker-end="url(#sc-arrow)"
-                    />
-                    <path class="sc-edge" d="M305,70 V150" marker-end="url(#sc-arrow)" />
+                    <!-- one edge for every state that holds or is due a socket: it leaves their parent -->
+                    <path class="sc-edge" d="M228,181 H130" marker-end="url(#sc-arrow)" />
                   </g>
-                  <rect class="sc-group" x="240" y="14" width="370" height="332" rx="12" />
+                  <rect class="sc-group" x="228" y="124" width="382" height="222" rx="12" />
                   <g class="sc-label">
-                    <text x="165" y="42" text-anchor="middle">connect, no server</text>
-                    <text x="190" y="164" text-anchor="middle">connect, server</text>
+                    <text x="179" y="157" text-anchor="middle">in and set</text>
                     <text x="415" y="164" text-anchor="middle">server accepts</text>
                     <text x="470" y="334" text-anchor="middle">server drops</text>
-                    <text x="277" y="230" text-anchor="end">server drops</text>
-                    <!-- live: the coming retry while waiting, the one just made while it connects -->
+                    <text x="277" y="230" text-anchor="end">server</text>
+                    <text x="277" y="248" text-anchor="end">drops</text>
+                    <!-- live: the coming retry during backoff, the one just made while it connects -->
                     <text x="333" y="230" id="sc-retry-what">retry after</text>
                     <text x="333" y="248" id="sc-retry-wait">a wait</text>
-                    <text x="185" y="202" text-anchor="middle">disconnect</text>
-                    <text x="600" y="338" text-anchor="end">in the page</text>
-                    <text x="450" y="44">eject server</text>
-                    <text x="297" y="114" text-anchor="end">set server</text>
+                    <text x="179" y="199" text-anchor="middle">out or none</text>
+                    <text class="sc-legend" x="594" y="128" text-anchor="end">
+                      in the page, with a server
+                    </text>
                   </g>
-                  <g data-state="disconnected">
+                  <g data-state="closed">
                     <rect class="sc-node" x="20" y="150" width="110" height="44" rx="8" />
-                    <text class="sc-name" x="75" y="177">disconnected</text>
-                  </g>
-                  <g data-state="idle">
-                    <rect class="sc-node" x="265" y="34" width="80" height="36" rx="8" />
-                    <text class="sc-name" x="305" y="57">idle</text>
+                    <text class="sc-name" x="75" y="177">closed</text>
                   </g>
                   <g data-state="connecting">
                     <rect class="sc-node" x="250" y="150" width="110" height="44" rx="8" />
@@ -527,9 +578,9 @@
                     <rect class="sc-node" x="470" y="150" width="110" height="44" rx="8" />
                     <text class="sc-name" x="525" y="177">connected</text>
                   </g>
-                  <g data-state="waiting">
+                  <g data-state="backoff">
                     <rect class="sc-node" x="250" y="278" width="110" height="44" rx="8" />
-                    <text class="sc-name" x="305" y="305">waiting</text>
+                    <text class="sc-name" x="305" y="305">backoff</text>
                   </g>
                 </svg>
               </div>
@@ -540,7 +591,13 @@
                   role="img"
                   aria-label="the messages: the element holds its threads from the start; it posts each write to the server over http, pending until answered 204; the server sends the thread or the page's state back over the socket; the state arriving replaces every thread, a thread arriving replaces its id; when the user opens, edits or replies to a thread the server notifies the agent's monitor over its watch socket, and the agent reads or replies to that thread"
                 >
+                  <!-- three places: the browser left of the line and the server right of it, the agent's monitor, its
+                       own process, under them; the page's writes and frames cross one line, the notices and the
+                       agent's reads the other -->
+                  <path class="sc-group" d="M350,0 V285 M0,285 H640" />
                   <g class="sc-label">
+                    <text class="sc-legend" x="342" y="12" text-anchor="end">browser</text>
+                    <text class="sc-legend" x="20" y="289">agent</text>
                     <text x="12" y="12">hud-link</text>
                     <text x="105" y="40" text-anchor="middle">state: replace all</text>
                     <text x="105" y="204" text-anchor="middle">thread: upsert</text>
@@ -548,12 +605,11 @@
                       http POST<tspan id="sc-post-status"></tspan>
                     </text>
                     <text x="270" y="143" text-anchor="middle">socket: thread or state</text>
-                    <text x="380" y="12">server</text>
-                    <text x="435" y="40" text-anchor="middle">delete: send state</text>
-                    <text x="555" y="107" text-anchor="middle">accept: send state</text>
+                    <text x="358" y="12">server</text>
+                    <text x="358" y="40">accept or delete: send state</text>
                     <text x="395" y="204" text-anchor="middle">write: send thread</text>
                     <text x="440" y="260" text-anchor="end">user writes: notify</text>
-                    <text x="485" y="260">read or reply</text>
+                    <text x="485" y="260">agent writes<tspan id="sc-agent-status"></tspan></text>
                     <text x="230" y="302">monitor</text>
                     <text x="375" y="302" text-anchor="middle">drops</text>
                     <text x="375" y="374" text-anchor="middle">connects: replay backlog</text>
@@ -565,7 +621,7 @@
                   <!-- data-step orders a reply's drawing: the server's own step, the socket across, then the element's -->
                   <path
                     class="sc-edge"
-                    data-edge="list"
+                    data-edge="state"
                     data-step="2"
                     d="M85,93 C75,45 135,45 125,93"
                     marker-end="url(#sc-arrow)"
@@ -585,21 +641,18 @@
                   />
                   <path
                     class="sc-edge"
-                    data-edge="list marked thread"
+                    data-edge="marked state thread"
                     data-step="1"
                     d="M380,125 H160"
                     marker-end="url(#sc-arrow)"
                   />
+                  <!-- the server's store holds the page's threads from the start, sockets or none; a socket it accepts
+                       and a delete are each answered with the state, one loop for both -->
                   <circle class="sc-start" cx="625" cy="115" r="5" />
+                  <path class="sc-edge" d="M620,115 H490" marker-end="url(#sc-arrow)" />
                   <path
                     class="sc-edge"
-                    data-edge="accept"
-                    d="M620,115 H490"
-                    marker-end="url(#sc-arrow)"
-                  />
-                  <path
-                    class="sc-edge"
-                    data-edge="relist"
+                    data-edge="restate"
                     d="M415,93 C405,45 465,45 455,93"
                     marker-end="url(#sc-arrow)"
                   />
@@ -609,15 +662,14 @@
                     d="M390,137 C380,185 430,185 420,137"
                     marker-end="url(#sc-arrow)"
                   />
-                  <!-- the element holds its threads from the start, empty until a list arrives: always lit -->
+                  <!-- the element holds its threads from the start, empty until a state arrives: always lit -->
                   <g class="is-accent">
                     <rect class="sc-node" x="50" y="93" width="110" height="44" rx="8" />
-                    <text class="sc-name" x="105" y="120">threads</text>
+                    <text class="sc-name" x="105" y="120">state</text>
                   </g>
-                  <!-- the server subscribes the socket it accepts: lit while connected -->
-                  <g data-state="connected">
+                  <g class="is-accent">
                     <rect class="sc-node" x="380" y="93" width="110" height="44" rx="8" />
-                    <text class="sc-name" x="435" y="120">subscribed</text>
+                    <text class="sc-name" x="435" y="120">store</text>
                   </g>
                   <!-- the agent under the server, every line between them straight and paired: the server's notice
                        down, the agent's read or reply up, which the server answers with the thread, marked, over the
@@ -635,8 +687,10 @@
                     d="M475,310 V137"
                     marker-end="url(#sc-arrow)"
                   />
-                  <!-- the monitor's own socket: watching from the start, whatever the page's socket does, dropped
-                       until it connects again -->
+                  <!-- the monitor's own socket: waiting from the start, no monitor yet, whatever the page's socket
+                       does; watching once one connects, waiting again when it drops -->
+                  <circle class="sc-start" cx="200" cy="332" r="5" />
+                  <path class="sc-edge" d="M205,332 H230" marker-end="url(#sc-arrow)" />
                   <path
                     class="sc-edge"
                     data-monitor="drops"
@@ -649,11 +703,11 @@
                     d="M340,340 H410"
                     marker-end="url(#sc-arrow)"
                   />
-                  <g class="is-accent" data-monitor-state="watching">
+                  <g data-monitor-state="watching">
                     <rect class="sc-node" x="410" y="310" width="110" height="44" rx="8" />
                     <text class="sc-name" x="465" y="337">watching</text>
                   </g>
-                  <g data-monitor-state="dropped">
+                  <g class="is-accent" data-monitor-state="dropped">
                     <rect class="sc-node" x="230" y="310" width="110" height="44" rx="8" />
                     <text class="sc-name" x="285" y="337">waiting</text>
                   </g>
@@ -665,26 +719,53 @@
                 <svg
                   viewBox="0 0 640 420"
                   role="img"
-                  aria-label="state chart of one thread: open, it waits on the agent (unread, then read), shows the agent's status, or waits on the user (unread, then read); the user writing makes it unread for the agent again; resolved, the user's word or open takes it back; delete ends it"
+                  aria-label="state chart of one thread: open, it waits on the agent (unread, then read) or on the user (unread, then read); the user writing makes it unread for the agent again; beside the turn, a second region holds the agent's work, idle or its status, which the agent's reply ends and which never moves the turn; resolved, open or the user's word takes it back to the agent, unread; delete ends it"
                 >
                   <g transform="translate(0,20)">
-                    <rect class="sc-group" x="40" y="20" width="420" height="360" rx="12" />
+                    <!-- open is two regions at once, split by the dashed line: the turn, and the agent's work -->
+                    <rect class="sc-group" x="40" y="20" width="440" height="360" rx="12" />
+                    <path class="sc-group" d="M320,20 V380" />
                     <rect class="sc-group" x="56" y="36" width="248" height="110" rx="10" />
                     <rect class="sc-group" x="56" y="250" width="248" height="110" rx="10" />
                     <circle class="sc-start" cx="15" cy="100" r="5" />
                     <!-- edges in the order the script's map names them; the last is the start -->
-                    <path class="sc-edge" d="M164,100 H196" marker-end="url(#sc-arrow)" />
-                    <path class="sc-edge" d="M292,100 H340" marker-end="url(#sc-arrow)" />
+                    <path class="sc-edge" d="M164,92 H196" marker-end="url(#sc-arrow)" />
+                    <path class="sc-edge" d="M196,108 H164" marker-end="url(#sc-arrow)" />
                     <path class="sc-edge" d="M244,120 V294" marker-end="url(#sc-arrow)" />
-                    <path class="sc-edge" d="M388,120 V314 H292" marker-end="url(#sc-arrow)" />
                     <path class="sc-edge" d="M196,314 H164" marker-end="url(#sc-arrow)" />
                     <path class="sc-edge" d="M116,294 V120" marker-end="url(#sc-arrow)" />
-                    <path class="sc-edge" d="M460,100 H510" marker-end="url(#sc-arrow)" />
-                    <path class="sc-edge" d="M560,80 V2 H116 V80" marker-end="url(#sc-arrow)" />
-                    <path class="sc-edge" d="M535,120 V330 H304" marker-end="url(#sc-arrow)" />
-                    <path class="sc-edge" d="M460,360 H510" marker-end="url(#sc-arrow)" />
-                    <path class="sc-edge" d="M585,120 V340" marker-end="url(#sc-arrow)" />
+                    <path class="sc-edge" d="M480,100 H530" marker-end="url(#sc-arrow)" />
+                    <path class="sc-edge" d="M580,80 V2 H116 V80" marker-end="url(#sc-arrow)" />
+                    <path class="sc-edge" d="M480,360 H530" marker-end="url(#sc-arrow)" />
+                    <path class="sc-edge" d="M580,120 V340" marker-end="url(#sc-arrow)" />
                     <path class="sc-edge" d="M20,100 H68" marker-end="url(#sc-arrow)" />
+                    <!-- the work region's own edges, lit apart from the turn's: idle from its start, a status, new
+                         words on one standing, and the reply that ends it -->
+                    <circle class="sc-start" cx="400" cy="50" r="5" />
+                    <path
+                      class="sc-edge"
+                      data-work="start"
+                      d="M400,55 V80"
+                      marker-end="url(#sc-arrow)"
+                    />
+                    <path
+                      class="sc-edge"
+                      data-work="status"
+                      d="M388,120 V294"
+                      marker-end="url(#sc-arrow)"
+                    />
+                    <path
+                      class="sc-edge"
+                      data-work="clear"
+                      d="M412,294 V120"
+                      marker-end="url(#sc-arrow)"
+                    />
+                    <path
+                      class="sc-edge"
+                      data-work="again"
+                      d="M385,334 C378,362 422,362 415,334"
+                      marker-end="url(#sc-arrow)"
+                    />
                     <!-- labels over the lines, so a group's name breaks its dashes; each group's name centred between
                          the edges that cross its top -->
                     <g class="sc-label">
@@ -695,18 +776,21 @@
                       <text class="sc-legend" x="180" y="254" text-anchor="middle">
                         waiting on user
                       </text>
-                      <text class="sc-legend" x="444" y="24" text-anchor="end">open</text>
+                      <text class="sc-legend" x="464" y="24" text-anchor="end">open</text>
+                      <text class="sc-legend" x="64" y="24">turn</text>
+                      <text class="sc-legend" x="336" y="24">work</text>
+                      <text x="380" y="206" text-anchor="end">status</text>
+                      <text x="420" y="206">replies</text>
+                      <text x="400" y="374" text-anchor="middle">new words</text>
                       <text x="180" y="74" text-anchor="middle">reads</text>
-                      <text x="316" y="74" text-anchor="middle">update</text>
-                      <text x="252" y="206">agent replies</text>
-                      <text x="396" y="206">agent replies</text>
+                      <text x="180" y="136" text-anchor="middle">user writes</text>
+                      <text x="236" y="206" text-anchor="end">agent replies</text>
                       <text x="180" y="288" text-anchor="middle">reads</text>
                       <text x="108" y="206" text-anchor="end">user writes</text>
-                      <text x="485" y="74" text-anchor="middle">resolve</text>
-                      <text x="338" y="-4" text-anchor="middle">user writes</text>
-                      <text x="505" y="226" text-anchor="middle">open</text>
-                      <text x="485" y="352" text-anchor="middle">delete</text>
-                      <text x="593" y="206">delete</text>
+                      <text x="507" y="92" text-anchor="middle">resolve</text>
+                      <text x="572" y="-4" text-anchor="end">open or user writes</text>
+                      <text x="505" y="352" text-anchor="middle">delete</text>
+                      <text x="588" y="236">delete</text>
                     </g>
                     <g data-thread-state="queued">
                       <rect class="sc-node" x="68" y="80" width="96" height="40" rx="8" />
@@ -715,10 +799,6 @@
                     <g data-thread-state="read">
                       <rect class="sc-node" x="196" y="80" width="96" height="40" rx="8" />
                       <text class="sc-name" x="244" y="105">read</text>
-                    </g>
-                    <g data-thread-state="status">
-                      <rect class="sc-node" x="340" y="80" width="96" height="40" rx="8" />
-                      <text class="sc-name" x="388" y="105">status</text>
                     </g>
                     <g data-thread-state="unread">
                       <rect class="sc-node" x="196" y="294" width="96" height="40" rx="8" />
@@ -729,12 +809,20 @@
                       <text class="sc-name" x="116" y="319">read</text>
                     </g>
                     <g data-thread-state="resolved">
-                      <rect class="sc-node" x="510" y="80" width="100" height="40" rx="8" />
-                      <text class="sc-name" x="560" y="105">resolved</text>
+                      <rect class="sc-node" x="530" y="80" width="100" height="40" rx="8" />
+                      <text class="sc-name" x="580" y="105">resolved</text>
+                    </g>
+                    <g data-work-state="idle">
+                      <rect class="sc-node" x="352" y="80" width="96" height="40" rx="8" />
+                      <text class="sc-name" x="400" y="105">idle</text>
+                    </g>
+                    <g data-work-state="status">
+                      <rect class="sc-node" x="352" y="294" width="96" height="40" rx="8" />
+                      <text class="sc-name" x="400" y="319">status</text>
                     </g>
                     <g data-thread-state="deleted">
-                      <rect class="sc-node" x="510" y="340" width="100" height="40" rx="8" />
-                      <text class="sc-name" x="560" y="365">deleted</text>
+                      <rect class="sc-node" x="530" y="340" width="100" height="40" rx="8" />
+                      <text class="sc-name" x="580" y="365">deleted</text>
                     </g>
                   </g>
                 </svg>
@@ -815,59 +903,109 @@
               <template id="sc-thread-card">
                 <div class="card sc-thread">
                   <div class="card-body">
-                    <div class="btn-group" role="group" aria-label="this thread">
-                      <!-- the thread goes back to `open`: "re" adds nothing; the wire's reopen(id) keeps its name,
-                           its open() being the write that makes a thread -->
-                      <button type="button" class="btn btn-outline btn-sm" data-act="reopen">
-                        open
-                      </button>
-                      <button type="button" class="btn btn-outline btn-sm" data-act="resolve">
-                        resolve
-                      </button>
-                      <button type="button" class="btn btn-outline btn-sm" data-act="delete">
-                        delete
-                      </button>
-                      <!-- move re-pins the thread, as a drag does in hud -->
-                      <button
-                        type="button"
-                        class="btn btn-outline btn-sm"
-                        data-act="move"
-                        aria-label="the user moves the thread's pin"
-                      >
-                        move
-                      </button>
-                    </div>
-                    <!-- a column per actor, a band per message, in its author's column: the user's messages each
+                    <!-- a column per actor, its heading saying whose every control under it is: first each side's
+                         writes on the thread itself, the agent's the ones hud's machine gives it, all under the lock;
+                         then a band per message, in its author's column: the user's messages each
                          editable, the latest of each side paired with the other side's read of it; then a band to
-                         reply from either side; a field and its button are one control, the button its addon -->
+                         reply from either side; a message's field and its edit are one control, the button its addon,
+                         while a reply's field keeps its column's whole width, its buttons a row under it -->
                     <div class="sc-who">
                       <p class="docs-note">user</p>
                       <p class="docs-note">agent</p>
+                      <div
+                        class="btn-group"
+                        role="group"
+                        aria-label="the user's writes on this thread"
+                      >
+                        <!-- the thread goes back to `open`: "re" adds nothing; the wire's reopen(id) keeps its
+                             name, its open() being the write that makes a thread -->
+                        <button type="button" class="btn btn-outline btn-sm" data-act="reopen">
+                          open
+                        </button>
+                        <button type="button" class="btn btn-outline btn-sm" data-act="resolve">
+                          resolve
+                        </button>
+                        <button type="button" class="btn btn-outline btn-sm" data-act="delete">
+                          delete
+                        </button>
+                        <!-- move re-pins the thread, as a drag does in hud: the user's alone -->
+                        <button
+                          type="button"
+                          class="btn btn-outline btn-sm"
+                          data-act="move"
+                          aria-label="the user moves the thread's pin"
+                        >
+                          move
+                        </button>
+                      </div>
+                      <div
+                        class="btn-group"
+                        role="group"
+                        aria-label="the agent's writes on this thread"
+                      >
+                        <button
+                          type="button"
+                          class="btn btn-outline btn-sm"
+                          data-act="rouse"
+                          aria-label="the agent opens the thread"
+                        >
+                          open
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-outline btn-sm"
+                          data-act="settle"
+                          aria-label="the agent resolves the thread"
+                        >
+                          resolve
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-outline btn-sm"
+                          data-act="scrap"
+                          aria-label="the agent deletes the thread"
+                        >
+                          delete
+                        </button>
+                        <!-- the agent re-pins after changing the element, its write carrying the whole description -->
+                        <button
+                          type="button"
+                          class="btn btn-outline btn-sm"
+                          data-act="shift"
+                          aria-label="the agent moves the thread's pin"
+                        >
+                          move
+                        </button>
+                      </div>
                       <div class="sc-said" data-part="messages"></div>
                       <div class="sc-pair" role="group" aria-label="replies">
-                        <div class="sc-edit">
+                        <div class="sc-reply">
                           <input
                             class="input input-sm"
                             data-for="say"
                             aria-label="the user's reply"
                           />
-                          <button type="button" class="btn btn-outline btn-sm" data-act="say">
-                            reply
-                          </button>
+                          <div class="btn-group" role="group" aria-label="the user's writes">
+                            <button type="button" class="btn btn-outline btn-sm" data-act="say">
+                              reply
+                            </button>
+                          </div>
                         </div>
-                        <div class="sc-edit">
+                        <div class="sc-reply">
                           <input
                             class="input input-sm"
                             data-for="reply"
                             aria-label="the agent's reply or status"
                           />
-                          <!-- the same words as a status (work in flight, at most four) or as its reply -->
-                          <button type="button" class="btn btn-outline btn-sm" data-act="status">
-                            status
-                          </button>
-                          <button type="button" class="btn btn-outline btn-sm" data-act="reply">
-                            reply
-                          </button>
+                          <div class="btn-group" role="group" aria-label="the agent's writes">
+                            <!-- the same words as a status (work in flight, at most four) or as its reply -->
+                            <button type="button" class="btn btn-outline btn-sm" data-act="status">
+                              status
+                            </button>
+                            <button type="button" class="btn btn-outline btn-sm" data-act="reply">
+                              reply
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -916,14 +1054,17 @@
             </div>
           </div>
           <figcaption>
-            The socket of <code class="code">&lt;hud-link-next&gt;</code> as a state chart; a retry
+            Two switches, whether the element is in the page and whether it has a server, and under
+            them the socket of <code class="code">&lt;hud-link-next&gt;</code> they decide; a retry
             waits longer after each try that fails to open. Under it, the messages: the element,
             holding its threads from the start, and the server, and what crosses between them: each
             write goes over http, pending until answered, and what it changed comes back over the
             socket, and the agent's monitor, watching or waiting to reconnect. Last, one thread's
-            life, the one last acted on: waiting on the agent, the agent's status, waiting on the
-            user, resolved. The controls drive a real element over a fake server: the lit state is
-            read off what the element does, and its retries run on its own timer.
+            life, the one last acted on: waiting on the agent, waiting on the user, resolved; beside
+            that turn, the agent's work, idle or its status: a look at work in flight that nobody
+            waits on or reads, ended by the agent's reply. The controls drive a real element over a
+            fake server: the lit state is read off what the element does, and its retries run on its
+            own timer.
           </figcaption>
         </figure>
         <p class="docs-note">
@@ -939,10 +1080,25 @@
           nothing else. One socket is the actor: it holds the watch's lock, and only its reads and
           writes are the agent's. Any number of observers hear the same notices, for review or
           parallel work, but their reads mark nothing and the server refuses their writes as the
-          agent. A second actor is refused while the lock is held; the lock frees when the actor's
-          socket drops, and the next actor to connect takes it, with the backlog. The demo plays
-          this; hud's <code class="code">/__hud/watch</code> has no lock yet.
+          agent. A second actor is refused while the lock is held, <code class="code">409</code>;
+          the lock frees when the actor's socket drops, and the next actor to connect takes it, with
+          the backlog. The demo plays this.
         </p>
+        <p class="docs-note" id="next">
+          Not built yet. hud still runs the machine this design replaces; next, hud is rebuilt on
+          it:
+        </p>
+        <ol class="stack">
+          <li>
+            ① a status is a turn of its own there (<code class="code">open.status</code>), not a
+            region beside the turn
+          </li>
+          <li>② opening a resolved thread hands it to the user there, not to the agent, unread</li>
+          <li>
+            ③ its watch (<code class="code">/__hud/watch</code>) has no lock: no actor, no
+            observers, no refused second actor
+          </li>
+        </ol>
         <p class="docs-note">
           Reads ride the socket; each write is one <code class="code">POST</code> to the same URL,
           answered <code class="code">204</code>, its result arriving over the socket like any other
@@ -950,10 +1106,13 @@
           <code class="code">read</code>, <code class="code">resolve</code> and
           <code class="code">reopen</code> send the thread, whole;
           <code class="code">delete</code> sends the page's state, which drops it, so the wire needs
-          no frame for a removal. Each carries the action, the thread's
-          <code class="code">id</code> and the <code class="code">page</code>. The page makes the
-          thread's id, so a write sent twice opens nothing new. The body is JSON sent as text, a
-          simple request: a server on another origin answers with
+          no frame for a removal. A write the server refuses is answered with its status,
+          <code class="code">404</code> for a thread it does not hold and
+          <code class="code">409</code> for one the thread's state or the watch's lock refuses;
+          nothing follows on the socket, and the element's promise rejects. Each carries the action,
+          the thread's <code class="code">id</code> and the <code class="code">page</code>. The page
+          makes the thread's id, so a write sent twice opens nothing new. The body is JSON sent as
+          text, a simple request: a server on another origin answers with
           <code class="code">Access-Control-Allow-Origin</code>, no preflight. Opening a thread:
         </p>
         <pre class="snippet"><code data-lang="json">{
@@ -975,6 +1134,13 @@
           the tree; the element's tag; its alt, aria-label or first 120 characters of text; and the
           last heading before it.
         </p>
+        <p class="docs-note">
+          An agent that changes a pinned element re-pins its thread with
+          <code class="code">anchor</code>, sending the whole context it knows, since it has no page
+          to measure; the same write refreshes a label its edit made stale. A thread whose selector
+          still matches nothing is re-pinned by the page from that context once it has drawn, as hud
+          does today and hud-link does not yet.
+        </p>
       </section>
 
       <section class="docs-section" id="spec">
@@ -989,7 +1155,7 @@
     </main>
 
     <!-- this page installs hud with the one line, from its own build of the same file -->
-    <script type="module" src="build/link.js"></script>
+    <script src="build/link.js" type="module"></script>
     <script type="module">
       /* module scripts run in order: by now link.js has mounted, so show the element it left */
       const link = document.querySelector('hud-link-next');
@@ -1022,42 +1188,73 @@
       let demo; // a fresh one each time history is replayed, so nothing the old one held survives
       const { setTimeout: realTimeout } = globalThis;
       const nodes = [...document.querySelectorAll('.statechart [data-state]')];
-      const edges = [...document.querySelectorAll('#sc-socket .sc-edge')];
+      const edges = [...document.querySelectorAll('#sc-socket .sc-edge:not([data-switch])')];
+      // the two switches over the socket, read off the element: in the document or out, a server attribute or none;
+      // each lights the edge its own control took, apart from the other's and from the socket's
+      const switchEdges = [...document.querySelectorAll('[data-switch]')];
+      const switchTaken = {
+        'in>out': 'disconnect',
+        'none>set': 'set',
+        'out>in': 'connect',
+        'set>none': 'eject',
+      };
+      const switches = () => ({
+        page: demo.isConnected ? 'in' : 'out',
+        server: demo.hasAttribute('server') ? 'set' : 'none',
+      });
+      const switchPair = { page: ['connect', 'disconnect', 'start'], server: ['eject', 'set'] };
+      let switchWas = { page: 'out', server: 'set' }; // as a fresh demo element stands
+      const showSwitches = () => {
+        const now = switches();
+        for (const [name, value] of Object.entries(now)) {
+          if (switchWas[name] !== value) {
+            const taken = switchTaken[`${switchWas[name]}>${value}`];
+            for (const edge of switchEdges)
+              if (switchPair[name].includes(edge.dataset.switch))
+                light(edge, edge.dataset.switch === taken);
+          }
+          for (const node of document.querySelectorAll(`[data-${name}-state]`))
+            node.classList.toggle('is-accent', node.dataset[`${name}State`] === value);
+        }
+        switchWas = now;
+      };
       const messages = [...document.querySelectorAll('.statechart [data-edge]')];
       // one thread's life, read off the server's copy: the thread last acted on, its state lit, the edge it took drawn
-      const lifeEdges = [...document.querySelectorAll('#sc-thread .sc-edge')];
+      const lifeEdges = [...document.querySelectorAll('#sc-thread .sc-edge:not([data-work])')];
+      // the work region beside the turn: idle or the agent's status while the thread is open, neither once it is not
+      const workEdges = [...document.querySelectorAll('#sc-thread [data-work]')];
+      const workNodes = [...document.querySelectorAll('[data-work-state]')];
+      const workTaken = {
+        'idle>status': 'status',
+        'status>idle': 'clear',
+        'status>status': 'again',
+        'undefined>idle': 'start',
+      };
+      const workOf = (thread) =>
+        thread?.status === 'open' ? (thread.activity ? 'status' : 'idle') : undefined;
       const lifeNodes = [...document.querySelectorAll('[data-thread-state]')];
       const lifeTaken = {
-        'none>queued': 11,
-        'queued>deleted': 9,
+        'none>queued': 9,
+        'queued>deleted': 7,
         'queued>read': 0,
-        'queued>resolved': 6,
-        'queued>unread': 2,
-        'read>deleted': 9,
-        'read>queued': 5,
-        'read>resolved': 6,
-        'read>status': 1,
+        'queued>resolved': 5,
+        'read>deleted': 7,
+        'read>queued': 1,
+        'read>resolved': 5,
         'read>unread': 2,
-        'resolved>deleted': 10,
-        'resolved>queued': 7,
-        'resolved>read': 8,
-        'resolved>seen': 8,
-        'resolved>status': 8,
-        'resolved>unread': 8,
-        'seen>deleted': 9,
-        'seen>queued': 5,
-        'seen>resolved': 6,
-        'status>deleted': 9,
-        'status>resolved': 6,
-        'status>unread': 3,
-        'unread>deleted': 9,
+        'resolved>deleted': 8,
+        'resolved>queued': 6,
+        'seen>deleted': 7,
+        'seen>queued': 4,
+        'seen>resolved': 5,
+        'unread>deleted': 7,
         // the user writing over an agent reply it never read reads it first: reads, then user writes
-        'unread>queued': [4, 5],
-        'unread>resolved': 6,
-        'unread>seen': 4,
+        'unread>queued': [3, 4],
+        'unread>resolved': 5,
+        'unread>seen': 3,
       };
-      // hud's thread states: waiting on the agent (queued, read), its status, waiting on the user (unread, seen),
-      // resolved, deleted
+      // hud's thread states: waiting on the agent (queued, read), waiting on the user (unread, seen), resolved,
+      // deleted; the agent's status is no state, only a line shown while its work is in flight
       const lifeOf = (id) => lifeOfThread(stored.get(id));
       // the state's words, as the chart names it: its group, then its node
       const lifeWords = {
@@ -1070,16 +1267,38 @@
       const lifeOfThread = (thread) => {
         if (!thread) return 'deleted';
         if (thread.status === 'resolved') return 'resolved';
-        if (thread.activity) return 'status';
-        if (thread.messages.at(-1).author === 'agent') return thread.seen ? 'seen' : 'unread';
+        // whose turn is the server's own field, never read off the last author: opening a resolved thread hands the
+        // agent the turn with no new word
+        if (thread.turn === 'user') return thread.seen ? 'seen' : 'unread';
         return thread.read ? 'read' : 'queued';
       };
       let focus; // { id, place, life } of the thread the chart follows, `life` the state last drawn
       // the chart follows another thread from where it stands, drawing no edge; a new one from its start
       const follow = (id, life = lifeOf(id)) => {
         if (id === undefined || focus?.id === id) return;
-        focus = { id, life, place: [...stored.keys()].indexOf(id) + 1 };
-        lifeEdges.forEach((edge) => light(edge, false));
+        const thread = life === 'none' ? undefined : stored.get(id);
+        focus = {
+          id,
+          life,
+          place: [...stored.keys()].indexOf(id) + 1,
+          words: thread?.activity,
+          work: workOf(thread),
+        };
+        [...lifeEdges, ...workEdges].forEach((edge) => light(edge, false));
+      };
+      // the work region moves on its own: a status, new words on one standing, the reply that ends it; leaving open
+      // (a resolve, a delete) ends it with no edge of its own
+      const showWork = () => {
+        const thread = stored.get(focus?.id);
+        const work = workOf(thread);
+        if (focus && (focus.work !== work || focus.words !== thread?.activity)) {
+          const taken = workTaken[`${focus.work}>${work}`];
+          for (const edge of workEdges) light(edge, edge.dataset.work === taken);
+          focus.words = thread?.activity;
+          focus.work = work;
+        }
+        for (const node of workNodes)
+          node.classList.toggle('is-accent', node.dataset.workState === work);
       };
       const showLife = () => {
         const life = focus && lifeOf(focus.id);
@@ -1093,12 +1312,15 @@
         if (focus && life !== 'deleted') focus.place = [...stored.keys()].indexOf(focus.id) + 1;
         for (const node of lifeNodes)
           node.classList.toggle('is-accent', node.dataset.threadState === life);
+        showWork();
+        // the status's words ride beside the thread's name: the node says a status stands, the name what it says
+        const { activity } = stored.get(focus?.id) ?? {};
         document.querySelector('#sc-thread-name').textContent = focus
-          ? `thread ${focus.place}`
+          ? `thread ${focus.place}${activity ? ` · ${activity}` : ''}`
           : 'no thread yet';
       };
-      // the agent's monitor: watching or dropped, the edge between drawn as it moves
-      let monitorWas = 'watching';
+      // the agent's monitor: waiting until one connects, then watching or waiting again, the edge between drawn as it moves
+      let monitorWas = 'dropped';
       const showMonitor = () => {
         const now = watching ? 'watching' : 'dropped';
         if (monitorWas !== now) {
@@ -1109,32 +1331,26 @@
         for (const node of document.querySelectorAll('[data-monitor-state]'))
           node.classList.toggle('is-accent', node.dataset.monitorState === now);
       };
-      // the fake server's store, kept across connections: a reconnect's list carries every thread opened
+      // the fake server's store, kept across connections: a reconnect's state carries every thread opened
       const stored = new Map();
       let sent; // the kind of the frame the server last sent, read when the element announces its threads
       const buttons = Object.fromEntries(
         [...document.querySelectorAll('[data-sc]')].map((button) => [button.dataset.sc, button]),
       );
       const taken = {
-        'connected>disconnected': 6,
-        'connected>idle': 7,
-        'connected>waiting': 3,
-        'connecting>disconnected': 6,
-        'connecting>idle': 7,
-        'connecting>connected': 2,
-        'connecting>waiting': 4,
-        'disconnected>connecting': 1,
-        'disconnected>idle': 0,
-        'idle>connecting': 8,
-        'idle>disconnected': 6,
-        'waiting>connecting': 5,
-        'waiting>disconnected': 6,
-        'waiting>idle': 7,
+        'backoff>closed': 5,
+        'backoff>connecting': 4,
+        'closed>connecting': 0,
+        'connected>backoff': 2,
+        'connected>closed': 5,
+        'connecting>backoff': 3,
+        'connecting>closed': 5,
+        'connecting>connected': 1,
       };
 
       const observe = () => {
-        if (demo.signal.aborted) return { state: 'disconnected', tries: 0 };
-        if (demo.server === undefined) return { state: 'idle', tries: 0 };
+        // out of the page or without a server the element holds no socket and is due none: why is the readout's to say
+        if (demo.signal.aborted || demo.server === undefined) return { state: 'closed', tries: 0 };
         // the retries' own count: a socket that opened resets it, each one after adds one
         let tries = 0;
         let failed = 0;
@@ -1145,8 +1361,8 @@
         }
         const newest = own.at(-1);
         if (!newest) return { state: 'connecting', tries: 0 };
-        // a closed socket leaves the element waiting: no socket, a retry due
-        const state = newest.isClosed ? 'waiting' : newest.isOpen ? 'connected' : 'connecting';
+        // a closed socket leaves the element in backoff: no socket, a retry due
+        const state = newest.isClosed ? 'backoff' : newest.isOpen ? 'connected' : 'connecting';
         return { state, tries: failed };
       };
 
@@ -1186,11 +1402,11 @@
         for (const edge of after) if (!before.has(edge)) draw(edge, step(edge) * 300);
       };
 
-      let previous = 'disconnected';
+      let previous = 'closed';
       /* the agent's queue: the notices its watch socket delivered, oldest first, each `{ action, id, place }`; one is
          queued (•) while its thread is unread and it came after the agent's last read of it (`readAt`), else done (✓) */
       const monitor = [];
-      let watching = true; // the actor's watch socket holds, and with it the lock
+      let watching = false; // the actor's watch socket holds, and with it the lock: none until a monitor connects
       let observers = 0; // sockets that hear every notice and act on none
       const queue = () => {
         if (monitor.length === 0)
@@ -1202,16 +1418,19 @@
             const thread = stored.get(id);
             // a read is the agent's own line, done as it is written
             const queued =
-              action !== 'read' && thread && !thread.read && at >= (thread.readAt ?? 0);
+              action !== 'read' &&
+              thread?.status === 'open' &&
+              !thread.read &&
+              at >= (thread.readAt ?? 0);
             return `${queued ? '•' : '✓'} ${action} thread ${place}${note ? ` · ${note}` : ''}`;
           })
           .join('\n');
       };
       let lastRetry; // { n, ms } of the retry the element last made, this connection
-      // the retry edge's label, live: the coming retry and its wait while waiting, the one just made while it connects
+      // the retry edge's label, live: the coming retry and its wait during backoff, the one just made while it connects
       const retryLabel = (state, tries) => {
         const shown =
-          state === 'waiting'
+          state === 'backoff'
             ? { ms: backoff(tries), n: tries + 1 }
             : state === 'connecting'
               ? lastRetry
@@ -1234,9 +1453,8 @@
         previous = state;
         for (const node of nodes) node.classList.toggle('is-accent', node.dataset.state === state);
         retryLabel(state, tries);
-        const connected = state !== 'disconnected';
-        buttons.connect.disabled = connected;
-        buttons.disconnect.disabled = !connected;
+        buttons.connect.disabled = demo.isConnected;
+        buttons.disconnect.disabled = !demo.isConnected;
         buttons.set.disabled = demo.hasAttribute('server');
         buttons.eject.disabled = !demo.hasAttribute('server');
         // the server accepts only a connecting socket, and drops it connecting or connected
@@ -1251,12 +1469,13 @@
           `server   ${demo.server?.href ?? 'none'}`,
           `signal   ${demo.signal.aborted ? 'aborted' : 'live'}`,
           `retries  ${tries}`,
-          `next     ${state === 'waiting' ? nextRetry(tries) : 'no retry due'}`,
+          `next     ${state === 'backoff' ? nextRetry(tries) : 'no retry due'}`,
           `threads  ${demo.threads.size}`,
         ].join('\n');
         document.querySelector('#sc-monitor').textContent = queue();
         showMonitor();
         showLife();
+        showSwitches();
         buttons.watch.disabled = watching;
         buttons.unwatch.disabled = !watching;
         buttons.actor.disabled = !watching;
@@ -1281,11 +1500,12 @@
           sockets.push(this);
           render();
         }
-        // accepting is the join: the server's first frame is the page's whole list
+        // accepting is the join: the server's first frame is the page's state; `accept` names no edge, only the
+        // frame that starts the lit set afresh
         accept() {
           this.isOpen = true;
           this.dispatchEvent(new Event('open'));
-          this.send([...stored.values()], 'list', 'accept');
+          this.send([...stored.values()], 'accept', 'restate', 'state');
           render();
         }
         // `edges` are the message edges this frame lights, on both charts
@@ -1313,10 +1533,10 @@
             ? new FakeSocket(...args)
             : Reflect.construct(real, args),
       });
-      // the message edges lit: a write's post, then what it brings back; an accept's list alone
+      // the message edges lit: a write's post, then what it brings back; an accept's state alone
       let lit = new Set();
       const paint = () => {
-        // an edge names every kind it carries: the socket's return arrow carries a thread and a list alike
+        // an edge names every kind it carries: the socket's return arrow carries a thread and a state alike
         for (const each of messages) {
           light(
             each,
@@ -1324,11 +1544,11 @@
           );
           each.classList.toggle('is-pending', each.dataset.edge === 'post' && lit.has('pending'));
         }
-        document.querySelector('#sc-post-status').textContent = lit.has('pending')
-          ? ' · pending'
-          : lit.has('post')
-            ? ' · 204'
-            : '';
+        // a write the server refuses is answered with its status: nothing comes back over the socket
+        const answer = { pending: ' · pending', post: ' · 204', refused: ' · 404' };
+        document.querySelector('#sc-post-status').textContent =
+          answer[Object.keys(answer).find((kind) => lit.has(kind))] ?? '';
+        document.querySelector('#sc-agent-status').textContent = lit.has('actor') ? ' · 409' : '';
       };
       // the thread cards, keyed by id so a field being typed in survives every render
       const most = 3;
@@ -1366,9 +1586,10 @@
           // the other side reads only the latest of each side's messages, and only once
           const read = band.querySelector('[data-act="read"], [data-act="seen"]');
           read.classList.toggle('is-spent', at !== latest[message.author]);
+          // the agent's read is its actor's: it needs the watch's lock
           read.disabled =
             !open ||
-            (message.author === 'user' ? thread.read : thread.seen) ||
+            (message.author === 'user' ? thread.read || !watching : thread.seen) ||
             at !== latest[message.author];
           const edit = band.querySelector('[data-act="edit"]');
           if (edit) edit.disabled = !live || !field.value.trim();
@@ -1390,8 +1611,9 @@
           const life = lifeOfThread(thread);
           each.querySelector('[data-part="state"]').textContent = [
             `thread    ${index + 1}`,
-            `state     ${life === 'status' ? `status · ${thread.activity}` : lifeWords[life]}`,
-            `anchor    ${thread.context.selector}`,
+            `state     ${lifeWords[life]}`,
+            `status    ${thread.activity ?? 'none'}`,
+            `anchor   ${thread.context.selector}`,
             `at        ${left}%, ${top}%`,
             'image     none',
             `messages  ${thread.messages.length}`,
@@ -1401,20 +1623,29 @@
           const live = state === 'connected';
           const open = live && thread.status === 'open';
           showMessages(each.querySelector('[data-part="messages"]'), thread, live, open);
-          // the user speaks on a resolved thread too, opening it again; the agent replies only on an open one it has
-          // read, as hud's machine leaves a queued thread one move, the agent's read
+          // the user speaks on a resolved thread too, opening it again; the agent writes only as the actor holding the
+          // watch's lock, on an open thread it has read, as hud's machine leaves a queued thread one move, its read
+          const answers = open && thread.read && watching;
           for (const [name, may] of [
-            ['reply', open && thread.read],
+            ['reply', answers],
             ['say', live],
           ]) {
             each.querySelector(`[data-act="${name}"]`).disabled =
               !may || !each.querySelector(`[data-for="${name}"]`).value.trim();
           }
           each.querySelector('[data-act="move"]').disabled = !live;
-          // a status only on a thread the agent has read, and at most four words
+          // the agent's own writes on the thread, each under the lock: resolve after its read, open a resolved one,
+          // delete any
+          each.querySelector('[data-act="settle"]').disabled = !answers;
+          each.querySelector('[data-act="rouse"]').disabled =
+            !live || !watching || thread.status !== 'resolved';
+          each.querySelector('[data-act="scrap"]').disabled = !live || !watching;
+          each.querySelector('[data-act="shift"]').disabled =
+            !live || !watching || thread.status !== 'open';
+          // a status at most four words
           const words = each.querySelector('[data-for="reply"]').value.trim().split(/\s+/u);
           each.querySelector('[data-act="status"]').disabled =
-            !open || !thread.read || !words[0] || words.length > 4;
+            !answers || !words[0] || words.length > 4;
           each.querySelector('[data-act="resolve"]').disabled =
             !live || thread.status === 'resolved';
           each.querySelector('[data-act="reopen"]').disabled =
@@ -1424,8 +1655,9 @@
       };
       // the same server takes the demo's writes: lit as the element posts one, then after a moment's work the server
       // applies it and answers 204, sending every open socket the thread any other write made, whole, or a delete's
-      // list
+      // state
       const realFetch = globalThis.fetch;
+      const doomed = new Set(); // threads a delete has been posted for, this timeline
       const broadcast = (...frame) => {
         for (const socket of sockets) if (socket.isOpen && !socket.isClosed) socket.send(...frame);
       };
@@ -1443,7 +1675,14 @@
       // a word from the user is news: a resolved thread opens again, queued, and a read one is unread; the monitor hears
       // of it unless it is already waiting on the agent's read. Writing, the user has read every agent reply before it.
       const heard = (id, thread, change, action) => {
-        stored.set(id, { ...thread, ...change, read: false, seen: true, status: 'open' });
+        stored.set(id, {
+          ...thread,
+          ...change,
+          read: false,
+          seen: true,
+          status: 'open',
+          turn: 'agent',
+        });
         broadcast(stored.get(id), 'thread');
         if (thread.read || thread.status === 'resolved') notify(action, stored.get(id));
       };
@@ -1455,7 +1694,7 @@
         },
         delete: ({ id }) => {
           stored.delete(id);
-          broadcast([...stored.values()], 'list', 'relist');
+          broadcast([...stored.values()], 'restate', 'state');
         },
         edit: ({ id, message, text }) => {
           const thread = stored.get(id);
@@ -1475,11 +1714,12 @@
             read: false,
             seen: true,
             status: 'open',
+            turn: 'agent',
           });
-          broadcast(stored.get(thread.id), 'thread');
-          // the chart follows a new thread from its start
+          // the chart follows a new thread from its start, before the frame that draws it, monitor or none
           focus = undefined;
           follow(thread.id, 'none');
+          broadcast(stored.get(thread.id), 'thread');
           notify('open', stored.get(thread.id));
         },
         // the user has read the agent's reply
@@ -1487,9 +1727,16 @@
           stored.set(id, { ...stored.get(id), seen: true });
           broadcast(stored.get(id), 'thread');
         },
-        // opening a resolved thread is news to the monitor, in the button's word
+        // opening a resolved thread is work for the agent, as the user's word on it is: it waits on the agent,
+        // unread, and the monitor hears of it in the button's word
         reopen: ({ id }) => {
-          stored.set(id, { ...stored.get(id), status: 'open' });
+          stored.set(id, {
+            ...stored.get(id),
+            read: false,
+            seen: true,
+            status: 'open',
+            turn: 'agent',
+          });
           broadcast(stored.get(id), 'thread');
           notify('open', stored.get(id));
         },
@@ -1515,15 +1762,20 @@
         // pending a moment, answered 204, and only then what the write changed over the socket, so each is seen in
         // turn (a real server may send before it answers: the wire promises no order between the two). A replay
         // answers at once; a write still in flight when history jumps is dropped with the timeline it was in.
+        // A write on a thread the server does not hold (one that lost a race to a delete) is refused, 404, and
+        // changes nothing; 409 is for a write the thread's state or the watch's lock refuses.
+        // A delete the server has taken dooms its thread at once, before the state that drops it is sent.
         const at = era;
+        const late = body.action !== 'delete' && doomed.has(body.id);
+        if (body.action === 'delete') doomed.add(body.id);
+        const gone = () => late || (body.action !== 'open' && !stored.has(body.id));
         const apply = () => {
-          if (at === era) writes[body.action](body);
+          if (at === era && !gone()) writes[body.action](body);
         };
+        if (!replaying) await new Promise((done) => realTimeout(done, 600));
+        if (gone()) return new Response(null, { status: 404 });
         if (replaying) apply();
-        else {
-          await new Promise((done) => realTimeout(done, 600));
-          realTimeout(apply, 400);
-        }
+        else realTimeout(apply, 400);
         return new Response(null, { status: 204 });
       };
       // the element's write resolved: the server has answered, so the post turns from pending to done
@@ -1532,8 +1784,23 @@
         lit.add('post');
         paint();
       };
-      const write = (promise) => promise.then(answered, render);
-      // a frame is lit once the element has taken it; the empty list a connect or server change starts from lights none
+      // the element's write rejected: refused by the server, said on the post and kept on its step of history; or
+      // dropped with its connection
+      const rejected = (error, step) => {
+        const refused = String(error).includes('refused');
+        lit = new Set(refused ? ['refused'] : []);
+        if (refused && step) {
+          step.refused = 404;
+          showHistory();
+        }
+        paint();
+        render();
+      };
+      const write = (promise) => {
+        const step = history[now - 1];
+        return promise.then(answered, (error) => rejected(error, step));
+      };
+      // a frame is lit once the element has taken it; the empty state a connect or server change starts from lights none
       const onThreads = () => {
         if (sent?.includes('accept')) lit = new Set(sent);
         else if (sent) for (const edge of sent) lit.add(edge);
@@ -1610,8 +1877,32 @@
             activity: undefined,
             messages: [...thread.messages, { author: 'agent', id: crypto.randomUUID(), text }],
             seen: false,
+            turn: 'user',
           })),
-        // the agent's status: work in flight on a thread it has read, at most four words, until it replies or resolves
+        // the agent opening a resolved thread takes the one edge out of resolved, as the user's open does: it waits
+        // on the agent, unread
+        rouse: ({ n }) =>
+          agent(n, () => ({ read: false, seen: true, status: 'open', turn: 'agent' })),
+        // the agent's delete, its own write: the server answers every socket with the state, which drops the thread
+        scrap: ({ n }) => {
+          stored.delete(threadAt(n).id);
+          lit = new Set(['read']);
+          paint();
+          broadcast([...stored.values()], 'restate', 'state');
+        },
+        // the agent's resolve, its own write: it ends its status with the work it marked
+        settle: ({ n }) => agent(n, () => ({ activity: undefined, status: 'resolved' })),
+        // the agent re-pins a thread after changing its element: it has no page to measure, so its write carries the
+        // whole description it knows (selector, tag, label, heading) and the next point along; its own move needs no
+        // log on its next read, and the turn stays where it stands
+        shift: ({ n }) =>
+          agent(n, (thread) => ({
+            ...nextPin(pinOf(thread)),
+            context: { ...thread.context },
+            moved: false,
+          })),
+        // the agent's status: work in flight on a thread it has read, at most four words, until it replies or
+        // resolves; it moves no turn and no receipt, so the thread stays where it stands
         status: ({ n, text }) => agent(n, () => ({ activity: text })),
         reopen: ({ n }) => write(demo.reopen(threadAt(n).id)),
         // the user's own reply and its read of the agent's are the page's writes
@@ -1619,9 +1910,12 @@
         seen: ({ n }) => write(demo.read(threadAt(n).id)),
         resolve: ({ n }) => write(demo.resolve(threadAt(n).id)),
         set: connection(() => demo.setAttribute('server', demoServer)),
-        // one actor holds the watch's lock: another asking to act while it holds is refused, said in the actor's log
+        // one actor holds the watch's lock: another's write while it holds is refused, 409 on the agent's edge and a
+        // line in the actor's log, and nothing comes back over the socket
         actor: () => {
           monitor.push({ action: 'refused' });
+          lit = new Set(['actor', 'read']);
+          paint();
         },
         // observers hear every notice the actor does, for review or parallel work; their reads mark nothing and the
         // server refuses their writes as the agent, so the demo's agent controls stay the actor's
@@ -1656,21 +1950,27 @@
       let era = 0; // one per timeline: a replay starts a new one
       const list = document.querySelector('#sc-steps');
       // a card's step names its thread by place, which a replay keeps, never by id, which it does not
-      const named = ({ arg, ms, n, name }) => {
+      const named = ({ arg, ms, n, name, refused }) => {
         if (name === 'retry') return `retry ${n} after ${ms} ms`;
         if (arg === undefined) return buttons[name].textContent.trim();
+        // a write the server refused carries its status, so the history says what a replay will show
+        const answer = refused ? ` · ${refused}` : '';
         // a step reads as its button does (a reopen is `open`), each read and reply naming who acted, an edit its message
         const verb =
           {
             read: 'agent read',
             reopen: 'open',
             reply: 'agent reply on',
+            rouse: 'agent open',
             say: 'user reply on',
-            status: 'agent status on',
+            scrap: 'agent delete',
+            shift: 'agent move',
             seen: 'user read',
+            settle: 'agent resolve',
+            status: 'agent status on',
           }[name] ?? name;
         const message = arg.m === undefined ? '' : ` message ${arg.m} of`;
-        return `${verb}${message} thread ${arg.n}${arg.text === undefined ? '' : ` “${arg.text}”`}`;
+        return `${verb}${message} thread ${arg.n}${arg.text === undefined ? '' : ` “${arg.text}”`}${answer}`;
       };
       // kept for the tab, so a reload (the review server's, on every edit) lands where it left
       const kept = 'sc-history';
@@ -1723,8 +2023,15 @@
         showHistory();
       };
       const run = (name, arg) => {
+        // a replay answers at once, so the step that raced a delete finds its thread gone: its write was the one
+        // refused, 404, and the replay says so on the post without sending it again
+        if (arg?.n !== undefined && !threadAt(arg.n)) {
+          lit = new Set(['refused']);
+          paint();
+          return undefined;
+        }
         // a card's control moves the thread chart to its thread
-        if (arg?.n !== undefined) follow(threadAt(arg.n)?.id);
+        if (arg?.n !== undefined) follow(threadAt(arg.n).id);
         acting = true;
         const done = actions[name](arg);
         acting = false;
@@ -1737,7 +2044,14 @@
         demo.addEventListener('threads', onThreads);
       };
       // one step of history: a retry fires the element's own due timer, any other step is its control
-      const perform = async ({ arg, name }) => {
+      const perform = async ({ arg, name, refused }) => {
+        // a refused write changed nothing: replayed, it is said on the post and never sent, since by then its place
+        // may name another thread
+        if (refused) {
+          lit = new Set(['refused']);
+          paint();
+          return undefined;
+        }
         if (name !== 'retry') return run(name, arg);
         const before = sockets.length;
         while (due.length > 0 && sockets.length === before) due.shift()[0]();
@@ -1759,18 +2073,26 @@
         due.length = 0;
         sockets.length = 0;
         stored.clear();
+        doomed.clear();
         epoch = 0;
         lastRetry = undefined;
         opening = 0;
         monitor.length = 0;
-        watching = true;
+        watching = false;
         observers = 0;
-        monitorWas = 'watching';
+        monitorWas = 'dropped';
         focus = undefined;
-        previous = 'disconnected';
+        previous = 'closed';
+        switchWas = { page: 'out', server: 'set' };
         lit = new Set();
         sent = undefined;
-        for (const edge of [...edges, ...lifeEdges, ...document.querySelectorAll('[data-monitor]')])
+        for (const edge of [
+          ...edges,
+          ...lifeEdges,
+          ...switchEdges,
+          ...workEdges,
+          ...document.querySelectorAll('[data-monitor]'),
+        ])
           edge.classList.remove('is-taken');
         paint();
         const steps = history.slice(0, to);
@@ -1819,8 +2141,9 @@
         const card = button.closest('.sc-thread');
         const n = [...cards.children].indexOf(card) + 1;
         const { act: name } = button.dataset;
-        // a button with a field (edit, a reply) sends its text, an edit its message's place; a reply's field empties
-        const field = button.closest('.sc-edit')?.querySelector('input');
+        // a button with a field (edit, a reply) sends its text, an edit its message's place; a reply's field empties;
+        // a write on the thread itself (open, resolve, delete, move) has no field and sends no words
+        const field = button.closest('.sc-edit, .sc-reply')?.querySelector('input');
         const { m } = button.closest('[data-m]')?.dataset ?? {};
         const text = field?.value.trim();
         if (field && name !== 'edit') field.value = '';
