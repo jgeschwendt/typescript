@@ -1085,18 +1085,68 @@
           the backlog. The demo plays this.
         </p>
         <p class="docs-note" id="next">
-          Not built yet. hud still runs the machine this design replaces; next, hud is rebuilt on
-          it:
+          Not built yet. hud's server runs this thread machine, written by hand in this package's
+          <code>thread.ts</code>; the rest of hud is behind the design, and is rebuilt on it next:
         </p>
         <ol class="stack">
           <li>
-            ① a status is a turn of its own there (<code class="code">open.status</code>), not a
-            region beside the turn
-          </li>
-          <li>② opening a resolved thread hands it to the user there, not to the agent, unread</li>
-          <li>
-            ③ its watch (<code class="code">/__hud/watch</code>) has no lock: no actor, no
+            ① its watch (<code class="code">/__hud/watch</code>) has no lock: no actor, no
             observers, no refused second actor
+          </li>
+          <li>② a thread is read when its watch line is delivered, not by the agent's own write</li>
+          <li>③ a page on another origin is refused <code>403</code>, never answered with CORS</li>
+          <li>
+            ④ every frame carries every page's threads, and the socket carries moves, reload,
+            inspect and hello besides
+          </li>
+          <li>⑤ the server makes the ids, and an edit names a message by its index</li>
+          <li>⑥ without a server, threads live in the page's local storage</li>
+        </ol>
+        <p>The rebuild, decided:</p>
+        <ol class="stack">
+          <li>
+            ① both wires at once: one store on this model, reached through the old socket, the new
+            <code>POST</code> and socket, and the agent's routes; the old way in closes last
+          </li>
+          <li>
+            ② the store migrates in place on load, a copy kept; a status-only thread takes its turn
+            from its last author, once, at migration
+          </li>
+          <li>
+            ③ at the cutover this element is renamed <code>&lt;hud-link&gt;</code>, and the review
+            server injects it with its <code>server</code> path
+          </li>
+          <li>
+            ④ the first watch to connect is the actor and its writes carry a token; the agent's read
+            is its own write, the user's is sent once a visible tab loads the thread, and a notice
+            stays a plain text line
+          </li>
+          <li>
+            ⑤ the show daemon keeps the agent's routes (<code>/__hud/&lt;move&gt;</code>,
+            <code>GET /__hud/threads</code>) on this model
+          </li>
+          <li>
+            ⑥ pins, picker, compose, box shot, <code>hud:context</code>, pop-out and frames port
+            onto this element; the panel is redesigned here card by card; local mode is cut
+          </li>
+          <li>
+            ⑦ reload rides a socket of its own, inspect is dropped, and an allow-listed origin is
+            answered with CORS
+          </li>
+          <li>
+            ⑧ hud and hud-link stay two packages until the cutover; the thread machine is written by
+            hand in hud-link as a table, which hud's server imports in place of its xstate one, and
+            old consumers read a <code>state</code> derived from it until the old way in closes
+          </li>
+          <li>
+            ⑨ the agent's reply or resolve on an unread thread, and a second read, answer
+            <code>409</code>; a blank status reads "on it"; an edit is the user's own message only
+          </li>
+          <li>
+            ⑩ a thread stores one receipt, <code>read</code>: whoever's turn it is has read the
+            other's latest. A migrated status-only thread whose last word was the agent's waits on
+            the user, unread; the user's read with nothing unread is refused; a status's four-word
+            cap is not enforced
           </li>
         </ol>
         <p class="docs-note">
@@ -1264,12 +1314,15 @@
         seen: 'waiting on user · read',
         unread: 'waiting on user · unread',
       };
+      // one receipt, as hud's server stores it: `read` says whoever's turn it is has read the other's latest, and the
+      // side whose turn it is not has nothing unread
+      const readBy = (thread, who) => thread.turn !== who || thread.read;
       const lifeOfThread = (thread) => {
         if (!thread) return 'deleted';
         if (thread.status === 'resolved') return 'resolved';
         // whose turn is the server's own field, never read off the last author: opening a resolved thread hands the
         // agent the turn with no new word
-        if (thread.turn === 'user') return thread.seen ? 'seen' : 'unread';
+        if (thread.turn === 'user') return thread.read ? 'seen' : 'unread';
         return thread.read ? 'read' : 'queued';
       };
       let focus; // { id, place, life } of the thread the chart follows, `life` the state last drawn
@@ -1420,7 +1473,7 @@
             const queued =
               action !== 'read' &&
               thread?.status === 'open' &&
-              !thread.read &&
+              !readBy(thread, 'agent') &&
               at >= (thread.readAt ?? 0);
             return `${queued ? '•' : '✓'} ${action} thread ${place}${note ? ` · ${note}` : ''}`;
           })
@@ -1589,7 +1642,9 @@
           // the agent's read is its actor's: it needs the watch's lock
           read.disabled =
             !open ||
-            (message.author === 'user' ? thread.read || !watching : thread.seen) ||
+            (message.author === 'user'
+              ? readBy(thread, 'agent') || !watching
+              : readBy(thread, 'user')) ||
             at !== latest[message.author];
           const edit = band.querySelector('[data-act="edit"]');
           if (edit) edit.disabled = !live || !field.value.trim();
@@ -1625,7 +1680,7 @@
           showMessages(each.querySelector('[data-part="messages"]'), thread, live, open);
           // the user speaks on a resolved thread too, opening it again; the agent writes only as the actor holding the
           // watch's lock, on an open thread it has read, as hud's machine leaves a queued thread one move, its read
-          const answers = open && thread.read && watching;
+          const answers = open && readBy(thread, 'agent') && watching;
           for (const [name, may] of [
             ['reply', answers],
             ['say', live],
@@ -1679,12 +1734,11 @@
           ...thread,
           ...change,
           read: false,
-          seen: true,
           status: 'open',
           turn: 'agent',
         });
         broadcast(stored.get(id), 'thread');
-        if (thread.read || thread.status === 'resolved') notify(action, stored.get(id));
+        if (readBy(thread, 'agent') || thread.status === 'resolved') notify(action, stored.get(id));
       };
       const writes = {
         // a move says nothing to the monitor: the agent's next read finds it
@@ -1712,7 +1766,6 @@
             messages,
             page,
             read: false,
-            seen: true,
             status: 'open',
             turn: 'agent',
           });
@@ -1722,9 +1775,10 @@
           broadcast(stored.get(thread.id), 'thread');
           notify('open', stored.get(thread.id));
         },
-        // the user has read the agent's reply
+        // the user has read the agent's reply: the receipt is the user's only on the user's turn
         read: ({ id }) => {
-          stored.set(id, { ...stored.get(id), seen: true });
+          const thread = stored.get(id);
+          stored.set(id, { ...thread, read: thread.turn === 'user' || thread.read });
           broadcast(stored.get(id), 'thread');
         },
         // opening a resolved thread is work for the agent, as the user's word on it is: it waits on the agent,
@@ -1733,7 +1787,6 @@
           stored.set(id, {
             ...stored.get(id),
             read: false,
-            seen: true,
             status: 'open',
             turn: 'agent',
           });
@@ -1876,13 +1929,12 @@
             ...reads(thread),
             activity: undefined,
             messages: [...thread.messages, { author: 'agent', id: crypto.randomUUID(), text }],
-            seen: false,
+            read: false,
             turn: 'user',
           })),
         // the agent opening a resolved thread takes the one edge out of resolved, as the user's open does: it waits
         // on the agent, unread
-        rouse: ({ n }) =>
-          agent(n, () => ({ read: false, seen: true, status: 'open', turn: 'agent' })),
+        rouse: ({ n }) => agent(n, () => ({ read: false, status: 'open', turn: 'agent' })),
         // the agent's delete, its own write: the server answers every socket with the state, which drops the thread
         scrap: ({ n }) => {
           stored.delete(threadAt(n).id);
@@ -1933,7 +1985,7 @@
         watch: () => {
           watching = true;
           [...stored.values()]
-            .filter((thread) => thread.status === 'open' && !thread.read)
+            .filter((thread) => thread.status === 'open' && !readBy(thread, 'agent'))
             .forEach((thread) => notify('backlog', thread));
         },
       };

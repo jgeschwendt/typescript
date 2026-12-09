@@ -1,4 +1,4 @@
-import { type Actor, type Snapshot, type StateValue, createActor, transition } from 'xstate';
+import { type Actor, type Snapshot, type StateValue, createActor } from 'xstate';
 import {
   type Pin,
   type Span,
@@ -24,14 +24,8 @@ import {
   trash,
   unlinked,
 } from './glyph.js';
-import {
-  type ThreadEvent,
-  dotted,
-  draft as draftMachine,
-  layer as layerMachine,
-  nest,
-  thread as threadMachine,
-} from './machines.js';
+import { draft as draftMachine, layer as layerMachine } from './machines.js';
+import { apply, migrate, refused, wire } from './moves.js';
 import { type Rect, type View, paint } from './shot.js';
 import { css } from './style.js';
 
@@ -53,12 +47,16 @@ type Thread = {
   inspect?: Inspect | undefined;
   messages: Message[];
   page: string;
+  // the thread machine's receipt, as the server stores it: whoever's turn it is has read the other's latest
+  read?: boolean;
   selector: string;
   // a box thread's screenshot: a URL on the server, a PNG data URL in the `open` frame that carries it
   shot?: string;
-  // the thread machine's dotted state, `open.waiting.queued`
+  // the old wire's dotted state, `open.waiting.queued`, derived from the thread machine's fields (moves.ts)
   state: string;
   status: 'open' | 'resolved';
+  // whose turn the thread machine says it is
+  turn?: 'agent' | 'user';
   width?: number;
   x: number;
   y: number;
@@ -126,7 +124,7 @@ type HudEvents = {
   */
   state: { draft: Aimed | undefined; value: StateValue };
   /**
-  the layer's thread list, on mount and whenever it changes, from the host's `threads`, a server frame or a local move alike: for a page script that draws the threads, such as the docs figure
+  the layer's thread list, on mount and whenever it changes, from the host's `threads`, a server frame or a local move alike: for a page script that draws the threads
   */
   threads: { threads: Thread[] };
   /**
@@ -1177,47 +1175,22 @@ const show = (layer: Layer, id: string): void => {
 };
 
 /**
-`found` after an agent's move through the thread machine, as the server applies it; undefined when the machine does not take it.
-*/
-const advance = (found: Thread, { text = '', type }: HudEvents['agent']): Thread | undefined => {
-  const event: ThreadEvent =
-    type === 'status'
-      ? { text, type: 'agent.status' }
-      : { type: type === 'delete' ? 'delete' : `agent.${type}` };
-  const snapshot = threadMachine.resolveState({
-    context: { ...found },
-    value: nest(found.state.split('.')),
-  });
-  if (!snapshot.can(event)) {
-    return undefined;
-  }
-  const [{ context, value }] = transition(threadMachine, snapshot, event);
-  const state = dotted(value);
-  const now = new Date();
-  const said = { at: now.toISOString(), author: 'agent' as const, text };
-  return {
-    ...found,
-    ...context,
-    messages: type === 'reply' ? [...found.messages, said] : found.messages,
-    state,
-    status: state === 'resolved' ? 'resolved' : 'open',
-  };
-};
-
-/**
-An agent's move on a thread of this layer; false when the thread is not here or the machine does not take the move.
+An agent's move on a thread of this layer, through the thread machine as the server applies it; false when the thread is not here or the machine does not take the move.
 */
 const act = (layer: Layer, detail: HudEvents['agent']): boolean => {
   const found = layer.threads.find(({ id }) => id === detail.id);
-  const next = found && advance(found, detail);
-  if (!found || !next) {
+  const next = found && migrate({ ...found, messages: [...found.messages] });
+  const { error, gone = false } = next
+    ? apply(next, { author: 'agent', detail, event: `agent.${detail.type}`, name: detail.type })
+    : refused('no such thread');
+  if (!next || error !== undefined) {
     return false;
   }
   layer.threads = layer.threads.flatMap((candidate) => {
     if (candidate !== found) {
       return [candidate];
     }
-    return next.state === 'deleted' ? [] : [next];
+    return gone ? [] : [wire(next)];
   });
   render(layer);
   return true;

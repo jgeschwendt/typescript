@@ -7,7 +7,7 @@ type Config = {
   initial?: string;
   on?: Record<string, string | string[]>;
   states?: Record<string, Config>;
-  type?: 'final' | 'parallel';
+  type?: 'parallel';
 };
 
 const targetOf = (from: AnyStateNode, to: AnyStateNode | undefined): string => {
@@ -31,7 +31,7 @@ const configOf = (node: AnyStateNode): Config => {
     ...(initial !== undefined && { initial }),
     ...(on.length > 0 && { on: Object.fromEntries(on) }),
     ...(states.length > 0 && { states: Object.fromEntries(states) }),
-    ...((node.type === 'final' || node.type === 'parallel') && { type: node.type }),
+    ...(node.type === 'parallel' && { type: node.type }),
   };
 };
 

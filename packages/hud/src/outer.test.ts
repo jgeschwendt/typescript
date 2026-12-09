@@ -1,7 +1,8 @@
+import { turns, works } from '@jlg/hud-link/thread';
 import { expect, test } from 'bun:test';
 import type { AnyStateNode } from 'xstate';
 import { configOf } from './chart.js';
-import { draft, layer, socket, thread } from './machines.js';
+import { draft, layer, socket } from './machines.js';
 
 type Machine = { id: string; regions?: { name: string; states: string[] }[]; states?: string[] };
 type Crossing = {
@@ -56,10 +57,19 @@ test('the machines figure draws the states and regions of the real machines', as
   for (const [id, machine] of [
     ['draft', draft],
     ['socket', socket],
-    ['thread', thread],
-    ['thread-local', thread],
   ] as const) {
     expect(sorted(by(id).states ?? [])).toEqual(sorted(leaves(machine.root)));
+  }
+  // the thread machine is hud-link's table: the turn's states, a row a group, and the work region beside them
+  for (const id of ['thread', 'thread-local']) {
+    const regions = by(id).regions ?? [];
+    const turn = regions
+      .filter(({ name }) => name !== 'work')
+      .flatMap(({ name, states }) =>
+        states.map((state) => (name === '' ? state : `${name} · ${state}`)),
+      );
+    expect(sorted(turn)).toEqual(sorted(Object.keys(turns)));
+    expect(regions.at(-1)).toEqual({ name: 'work', states: Object.keys(works) });
   }
 });
 
@@ -115,8 +125,6 @@ test('the statechart draws the layer machine as it is built', async () => {
     `${import.meta.dir}/../../../docs/data/hud-layer.config.json`,
   ).json();
   expect(drawnLayer).toEqual({ id: 'layer', ...configOf(layer.root) });
-  // a final state and a target outside its siblings, which the layer has none of
-  expect(configOf(thread.root)).toMatchObject({ states: { deleted: { type: 'final' } } });
 });
 
 test('every boot step the page cites is in the code it names', async () => {

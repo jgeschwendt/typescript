@@ -1,16 +1,21 @@
-import type { ThreadEvent } from './machines.js';
+import type { Event } from '@jlg/hud-link/thread';
 import type { Inspect } from './mount.js';
 import {
   type Move,
+  type Old,
   type Outcome,
   type Stored,
   birth,
-  eventOf,
+  flipped,
+  kinds,
+  migrate,
+  queued,
   reading,
-  receipt,
   refused,
   said,
+  stateOf,
   apply as step,
+  wire,
 } from './moves.js';
 import {
   type AgentMove,
@@ -24,11 +29,9 @@ import {
 } from './protocol.js';
 
 type Reply = Inspect | null | undefined;
-type Old = Omit<Stored, 'state'> & { state?: string };
-type AgentType = 'agent.read' | 'agent.reply' | 'agent.resolve' | 'agent.status' | 'delete';
-type Route = [name: AgentMove, type: AgentType, reads: boolean];
+type Route = [name: AgentMove, event: Event];
 
-const { mkdirSync, renameSync, rmSync, statSync, watch, writeFileSync } =
+const { existsSync, mkdirSync, renameSync, rmSync, statSync, watch, writeFileSync } =
   process.getBuiltinModule('node:fs');
 const { dirname, join, resolve } = process.getBuiltinModule('node:path');
 
@@ -36,7 +39,6 @@ const { dirname, join, resolve } = process.getBuiltinModule('node:path');
 const debounce = 50;
 const headers = { 'cache-control': 'no-store' };
 const channels = new Set<string>([routes.watch, routes.ws]);
-const queued = 'open.waiting.queued';
 const load: (text: string) => Old[] = JSON.parse;
 const read: (text: string) => AgentRequest = JSON.parse;
 // every frame a browser is sent is one of the protocol's
@@ -67,31 +69,48 @@ const shotName = /^(?<id>[\w-]+)\.png$/u;
 const pngData = /^data:image\/png;base64,(?<base64>[\w+/=]+)$/u;
 
 /**
-A thread stored before it carried a state: resolved, the agent's move having passed (yours), or queued; the state once named `open.working` is `open.status`.
+The store's threads in the thread machine's fields (moves.ts `migrate`). A store from before them, or one still holding the user's own receipt (`seen`), is rewritten at once, the file as it was kept beside it as `<store>.bak`, written once and never over an earlier copy.
 */
-const migrate = (thread: Old): Stored => ({
-  ...thread,
-  state:
-    (thread.state === 'open.working' ? 'open.status' : thread.state) ??
-    { agent: 'open.yours.read', resolved: 'resolved', user: queued }[
-      thread.status === 'resolved' ? 'resolved' : (thread.messages.at(-1)?.author ?? 'user')
-    ],
-});
 const threads: Stored[] = [];
-try {
-  threads.push(...load(await Bun.file(store).text()).map((thread) => migrate(thread)));
-} catch {
-  // missing or unreadable: no threads
+const save = (): void => {
+  writeFileSync(`${store}.tmp`, JSON.stringify(threads, undefined, 1));
+  renameSync(`${store}.tmp`, store);
+};
+const recall = async (): Promise<[text: string, stored: Stored[], isOld: boolean]> => {
+  try {
+    const text = await Bun.file(store).text();
+    const stored = load(text);
+    return [
+      text,
+      stored.map((thread) => migrate(thread)),
+      stored.some(({ seen, turn }) => seen !== undefined || turn === undefined),
+    ];
+  } catch {
+    // missing or unreadable: no threads
+    return ['', [], false];
+  }
+};
+const [text, stored, isOld] = await recall();
+threads.push(...stored);
+if (isOld) {
+  if (!existsSync(`${store}.bak`)) {
+    writeFileSync(`${store}.bak`, text);
+  }
+  save();
 }
 
+/**
+What a watcher is sent on connect: every user message of an open thread since the agent's last, and for an open thread waiting on the agent, unread, with none (a resolved one opened again), the line that said so.
+*/
 const unanswered = (): [Stored, WatchLine][] =>
   threads
     .filter(({ status }) => status === 'open')
-    .flatMap((thread) =>
-      thread.messages
+    .flatMap((thread): [Stored, WatchLine][] => {
+      const lines = thread.messages
         .slice(thread.messages.findLastIndex(({ author }) => author === 'agent') + 1)
-        .map((message): [Stored, WatchLine] => [thread, said(thread, message)]),
-    );
+        .map((message): [Stored, WatchLine] => [thread, said(thread, message)]);
+      return lines.length === 0 && stateOf(thread) === queued ? [[thread, flipped(thread)]] : lines;
+    });
 const matching = (id: string): Stored[] => threads.filter((thread) => thread.id.startsWith(id));
 
 // who is listening on the watch channel: a user line they were sent is read
@@ -101,13 +120,16 @@ const watching = new Set<Bun.ServerWebSocket<string>>();
 Move `thread` through the thread machine (moves.ts); a deleted one leaves the list and loses its screenshot.
 */
 const apply = (thread: Stored, move: Move): Outcome => {
-  const { gone, ...outcome } = step(thread, move);
-  if (gone === true) {
+  const outcome = step(thread, move);
+  if (outcome.gone === true) {
     threads.splice(threads.indexOf(thread), 1);
     rmSync(shotPath(thread.id), { force: true });
   }
   return outcome;
 };
+
+// the threads frame of the old wire: every thread, each with its derived `state`
+const framed = (): string => push(threads.map((thread) => wire(thread)));
 
 /**
 Persist, publish the threads to every browser and `lines` to every watcher, and mark `receipts` read by the agent when one is watching; returns the threads frame.
@@ -121,9 +143,8 @@ const commit = (
   for (const thread of delivered) {
     apply(thread, reading);
   }
-  const frame = push(threads);
-  writeFileSync(`${store}.tmp`, JSON.stringify(threads, undefined, 1));
-  renameSync(`${store}.tmp`, store);
+  const frame = framed();
+  save();
   to.publish(routes.ws, frame);
   for (const line of lines) {
     to.publish(routes.watch, line);
@@ -131,38 +152,34 @@ const commit = (
   return frame;
 };
 
-// the agent's moves: a reply or a resolve reads a queued comment first
+// the agent's moves, each one event of the thread machine: on an unread thread only its read is taken
 const agents = new Map<string, Route>([
-  [routes.delete, ['delete', 'delete', false]],
-  [routes.read, ['read', 'agent.read', false]],
-  [routes.reply, ['reply', 'agent.reply', true]],
-  [routes.resolve, ['resolve', 'agent.resolve', true]],
-  [routes.status, ['status', 'agent.status', false]],
+  [routes.delete, ['delete', 'agent.delete']],
+  [routes.read, ['read', 'agent.read']],
+  [routes.reply, ['reply', 'agent.reply']],
+  [routes.resolve, ['resolve', 'agent.resolve']],
+  [routes.status, ['status', 'agent.status']],
 ]);
 
 const fail = (status: number, error: string): Response =>
   Response.json({ error } satisfies Refusal, { headers, status });
 
-const agent = (
-  bun: Bun.Server<string>,
-  [name, type, reads]: Route,
-  detail: AgentRequest,
-): Response => {
+const agent = (bun: Bun.Server<string>, [name, event]: Route, detail: AgentRequest): Response => {
   const found = matching(detail.id);
   const [thread] = found;
   if (!thread || found.length > 1) {
     return fail(thread ? 409 : 404, `${found.length} threads match`);
   }
-  const events: ThreadEvent[] = [
-    ...(reads && thread.state === queued ? [receipt] : []),
-    type === 'agent.status' ? { text: detail.text ?? '', type } : { type },
-  ];
-  const { error, lines } = apply(thread, { author: 'agent', detail, events, name });
+  const { error, gone, lines } = apply(thread, { author: 'agent', detail, event, name });
   if (error !== undefined) {
     return fail(409, error);
   }
   commit(bun, lines);
-  return Response.json(thread, { headers });
+  // the old wire answers a delete with the thread it deleted, said so in its `state`
+  return Response.json(
+    { ...wire(thread), ...(gone === true && { state: 'deleted' }) },
+    { headers },
+  );
 };
 
 const missing = (): Response => new Response('not found', { headers, status: 404 });
@@ -340,7 +357,11 @@ const inspecting = async ({ searchParams: query }: URL): Promise<Response> => {
 const pages: Record<string, (url: URL) => Promise<Response> | Response> = {
   [routes.client]: bundle,
   [routes.inspect]: inspecting,
-  [routes.threads]: () => Response.json(threads, { headers }),
+  [routes.threads]: () =>
+    Response.json(
+      threads.map((thread) => wire(thread)),
+      { headers },
+    ),
 };
 
 /**
@@ -420,17 +441,16 @@ const hear = (socket: Bun.ServerWebSocket<string>, data: Buffer | string): void 
     return;
   }
   const [thread] = matching(detail.name === 'open' ? born(detail) : detail.id);
-  const events = [eventOf(detail)];
   const { error, lines, receipts } = thread
-    ? apply(thread, { author: 'user', detail, events, name: detail.name })
+    ? apply(thread, { author: 'user', detail, event: kinds[detail.name], name: detail.name })
     : refused('no such thread');
-  socket.send(error === undefined ? commit(socket, lines, receipts) : push(threads));
+  socket.send(error === undefined ? commit(socket, lines, receipts) : framed());
 };
 
 const greet = (socket: Bun.ServerWebSocket<string>): void => {
   socket.subscribe(socket.data);
   if (socket.data === routes.ws) {
-    socket.send(push(threads));
+    socket.send(framed());
     return;
   }
   watching.add(socket);
@@ -500,7 +520,7 @@ const sent = new Map<string, string>();
 const timer: { id?: Timer } = {};
 const ignored = (directory: string, path: string): boolean =>
   path.split('/').some((part) => part.startsWith('.') || part === 'node_modules') ||
-  [store, `${store}.tmp`].includes(join(directory, path)) ||
+  [store, `${store}.bak`, `${store}.tmp`].includes(join(directory, path)) ||
   join(directory, path).startsWith(shots);
 for (const directory of [
   upstream ? [] : [root],
