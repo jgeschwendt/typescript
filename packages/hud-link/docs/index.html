@@ -494,11 +494,13 @@
         <p class="docs-note">
           Each thread of the page has a pin at its anchor: the element its context's
           <code class="code">selector</code> names, at <code class="code">left</code> and
-          <code class="code">top</code> percent of its box, the centre without a point. An open
-          thread's pin carries its place among the page's open threads, a resolved one a check,
-          drawn as outlines so no font loads. Pins follow the page as it scrolls, resizes and
-          changes; a thread whose element is missing, hidden or scrolled out of a clipping box is
-          unplaced: no pin.
+          <code class="code">top</code> percent of its box, the centre without a point. A thread on
+          a box, one with a <code class="code">width</code> and a <code class="code">height</code>,
+          has its pin at the box's far corner and the box framed in dashes; dragged, it keeps its
+          size from the point it is dropped on. An open thread's pin carries its place among the
+          page's open threads, a resolved one a check, drawn as outlines so no font loads. Pins
+          follow the page as it scrolls, resizes and changes; a thread whose element is missing,
+          hidden or scrolled out of a clipping box is unplaced: no pin.
         </p>
         <div class="table-wrap">
           <table data-table>
@@ -1448,6 +1450,9 @@
             its thread in place and closes any popover; a pin opens its thread in a popover beside
             it; a selected pin is filled and ringed, never larger; a hovered one glows faintly; a
             thread waiting on the user, read, is a gold number alone
+          </li>
+          <li>
+            ㉕ a pin click collapses a rail card that is expanded; one thread is open at a time
           </li>
         </ol>
         <p class="docs-note">

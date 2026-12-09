@@ -49,8 +49,8 @@ const css = `
 #pins [data-ring="hovered"] { outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); }
 #pins [data-ring="selected"] { outline: 1px solid var(--accent); }
 #picker button { border-color: var(--accent); color: var(--accent); cursor: default; pointer-events: none; }
-#picker [data-frame], #picker [data-outline] { box-sizing: border-box; position: absolute; }
-#picker [data-frame] { border: 1px dashed var(--accent); }
+[data-frame], [data-outline] { box-sizing: border-box; position: absolute; }
+[data-frame] { border: 1px dashed var(--accent); }
 #picker [data-outline] {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   border: 1px solid var(--accent);
