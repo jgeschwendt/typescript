@@ -3,12 +3,13 @@
 import type { HudEvents, Inspect, Thread } from './mount.js';
 
 /**
-The paths the server answers itself, ahead of the directory or upstream it serves. `shot` is a prefix: a thread's screenshot is `<shot><thread id>.png`.
+The paths the server answers itself, ahead of the directory or upstream it serves. `link` is `<hud-link-next>`'s, a socket and its `POST`. `shot` is a prefix: a thread's screenshot is `<shot><thread id>.png`.
 */
 const routes = {
   client: '/__hud/client.js',
   delete: '/__hud/delete',
   inspect: '/__hud/inspect',
+  link: '/__hud/link',
   read: '/__hud/read',
   reply: '/__hud/reply',
   resolve: '/__hud/resolve',

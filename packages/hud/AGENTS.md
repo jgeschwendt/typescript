@@ -12,7 +12,7 @@ edges:
   depends: [packages/oxlint]
 ```
 
-hud runs its layer, draft and socket machines on xstate for now; once they settle it swaps in its own interpreter, pinned to xstate by a test. The thread machine is hud-link's, written by hand (`@jlg/hud-link/thread`): `moves.ts` runs it for the server and the local link alike, the store holds its fields, and the old wire's `state` is derived from them by `stateOf`, to go when that wire closes.
+hud runs its layer, draft and socket machines on xstate for now; once they settle it swaps in its own interpreter, pinned to xstate by a test. The thread machine is hud-link's, written by hand (`@jlg/hud-link/thread`): `moves.ts` runs it for the server and the local link alike, the store holds its fields in `<hud-link-next>`'s shape, which that element reads and writes at `/__hud/link` (README § Serve), and the old wire's own shape, its `state` included, is derived from them by `wire`, to go when that wire closes.
 
 <!-- @stele -->
 <!-- @end -->

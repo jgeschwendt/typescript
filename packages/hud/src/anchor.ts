@@ -109,6 +109,25 @@ const headings = 'h1, h2, h3, h4, h5, h6';
 const visuals = 'canvas, figure, img, picture, svg, table, video';
 const spoken = /^(?<tag>\S+) "(?<label>.*?)"(?: · under "(?<title>.*)")?$/u;
 
+/**
+An element as a context string says it: its `tag`, its `label` and the `heading` it sits under.
+*/
+type Spoken = { heading?: string | undefined; label: string; tag: string };
+
+/**
+The context string of an element, `<tag> "<label>" · under "<heading>"`. One with no tag is a string `heard` could not read, kept whole as its label, and says that label again.
+*/
+const spell = ({ heading, label, tag }: Spoken): string =>
+  tag === '' ? label : `${tag} "${label}"${heading === undefined ? '' : ` · under "${heading}"`}`;
+
+/**
+A context string read back into its parts, `spell`'s inverse: one that is not in its form (none at all included) is kept whole as the label, under no tag.
+*/
+const heard = (context = ''): Spoken => {
+  const { label = context, tag = '', title } = spoken.exec(context)?.groups ?? {};
+  return { ...(title !== undefined && { heading: title }), label, tag };
+};
+
 const flat = (node: Node): string => (node.textContent ?? '').trim().replaceAll(/\s+/gu, ' ');
 
 const level = (heading: Element): number => Number(heading.localName.slice(1));
@@ -128,7 +147,7 @@ const sectionOf = (heading: Element, all: Element[]): Element[] => {
 The live element a lost thread belongs on, read from its `context` (`<tag> "<label>" · under "<heading>"`): first an element of that tag whose alt, aria-label or text starts with the label; else the first visible figure or visual block under the heading's section, its first element, or the heading itself; undefined when neither is found.
 */
 const nearest = (context: string, root: Document = document): Element | undefined => {
-  const { label = '', tag = '', title } = spoken.exec(context)?.groups ?? {};
+  const { heading: title, label, tag } = heard(context);
   const all = [...root.querySelectorAll('*')];
   const named = all.find(
     (element) =>
@@ -153,13 +172,16 @@ export {
   type Box,
   type Pin,
   type Span,
+  type Spoken,
   boxOf,
+  heard,
   holding,
   nearest,
   pinOf,
   placeOf,
   resolve,
   selectorFor,
+  spell,
   unique,
   visible,
 };

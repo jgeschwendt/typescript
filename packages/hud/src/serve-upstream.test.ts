@@ -253,3 +253,29 @@ test('a non-channel WebSocket upgrade is relayed: text, binary, and close both w
   const plain = await get('x/ws', { headers: { upgrade: 'websocket' } });
   expect(plain.status).toBe(404);
 });
+
+test("the new element's socket and POST are the server's own, never relayed to the upstream", async () => {
+  const frames: string[] = [];
+  const socket = new WebSocket(`${base.replace('http', 'ws')}__hud/link?page=/docs/`);
+  const state = next(socket);
+  socket.addEventListener('message', ({ data }) => {
+    frames.push(String(data));
+  });
+  expect(await state).toBe('[]');
+  // answered, and what it changed arrived as the socket's next frame
+  const write = async (body: object): Promise<number> => {
+    const frame = next(socket);
+    const { status } = await get('__hud/link', { body: JSON.stringify(body), method: 'POST' });
+    await frame;
+    return status;
+  };
+  const id = crypto.randomUUID();
+  const context = { label: 'docs', selector: 'p', tag: 'p' };
+  expect([
+    await write({ action: 'open', context, id, page: '/docs/', text: 'hi' }),
+    await write({ action: 'delete', id, page: '/docs/' }),
+  ]).toEqual([204, 204]);
+  expect(frames.map((frame) => frame.startsWith('['))).toEqual([true, false, true]);
+  expect(seen.filter((line) => line.includes('__hud'))).toEqual([]);
+  socket.close();
+});

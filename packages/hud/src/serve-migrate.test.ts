@@ -1,4 +1,5 @@
 import { afterAll, expect, spyOn, test } from 'bun:test';
+import { type Stored, migrate, stale } from './moves.js';
 
 const { mkdtempSync } = process.getBuiltinModule('node:fs');
 const { tmpdir } = process.getBuiltinModule('node:os');
@@ -32,7 +33,29 @@ const old = JSON.stringify([
   { ...legacy('two read', 'open', 'user'), read: true, seen: true, turn: 'agent' },
   // stored with the one flag: as it is
   { ...legacy('one', 'open', 'user', 'agent'), read: false, turn: 'user' },
+  // the old wire's context strings: one under a heading, one in no form `heard` reads
+  {
+    ...legacy('spoken', 'open', 'user', 'agent', 'user'),
+    context: 'img "Five "big" stations" · under "Data root"',
+    height: 4,
+    read: false,
+    turn: 'agent',
+    width: 3,
+  },
+  { ...legacy('unspoken', 'open', 'user'), context: 'a figure', read: false, turn: 'agent' },
 ]);
+// a thread already in the store's shape, each message under an id
+const shaped: Stored = {
+  context: { label: 'Docs', selector: 'h1', tag: 'h1' },
+  id: 'shaped',
+  left: 3,
+  messages: [{ at: '2026-10-22T00:00:00Z', author: 'user', id: 'shaped', text: 'x' }],
+  page: '/',
+  read: false,
+  status: 'open',
+  top: 4,
+  turn: 'agent',
+};
 const path = `${directory}/store.json`;
 await Bun.write(path, old);
 // a copy from an earlier migration is never written over
@@ -52,6 +75,15 @@ type Life = {
   turn: string;
 };
 const parse: (text: string) => Life[] = JSON.parse;
+type Shaped = {
+  context: object;
+  id: string;
+  messages: { id: string }[];
+};
+const shapedOf: (text: string) => Shaped[] = JSON.parse;
+// which of `fields` any of `threads` holds
+const held = (threads: object[], fields: string[]): string[] =>
+  fields.filter((field) => threads.some((thread) => Object.keys(thread).includes(field)));
 
 afterAll(async () => {
   await server.stop(true);
@@ -75,10 +107,99 @@ test("an old store's threads take the thread machine's fields from their state, 
     ['two queued', 'agent', false, undefined],
     ['two read', 'agent', true, undefined],
     ['one', 'user', false, undefined],
+    ['spoken', 'agent', false, undefined],
+    ['unspoken', 'agent', false, undefined],
   ]);
   // the store holds the machine's fields alone: the old `state` is derived for the wire, never kept, and the one
   // receipt, never a `seen` beside it
   expect(stored.some((thread) => 'state' in thread || 'seen' in thread)).toBe(false);
+});
+
+test("an old store's threads take the new element's shape: the selector and context string a context, x and y a point, each message an id, the opening one's the thread's", async () => {
+  type Wired = { context?: string; id: string; selector: string; x: number; y: number };
+  const stored = shapedOf(await Bun.file(path).text());
+  const [closed, spoken, unspoken] = ['closed', 'spoken', 'unspoken'].map((id) =>
+    stored.find((thread) => thread.id === id)!,
+  );
+  expect(spoken).toMatchObject({
+    context: {
+      heading: 'Data root',
+      label: 'Five "big" stations',
+      selector: 'h1',
+      tag: 'img',
+    },
+    height: 4,
+    left: 1,
+    top: 2,
+    width: 3,
+  });
+  // a string in no form anchor.ts reads, or none, is kept whole as the label, under no tag
+  expect([unspoken!.context, closed!.context]).toEqual([
+    { label: 'a figure', selector: 'h1', tag: '' },
+    { label: '', selector: 'h1', tag: '' },
+  ]);
+  expect(held(stored, ['selector', 'x', 'y'])).toEqual([]);
+  const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+  const made = spoken!.messages.map(({ id }) => id);
+  expect([made[0], uuid.test(made[1]!), uuid.test(made[2]!), made[1] === made[2]]).toEqual([
+    'spoken',
+    true,
+    true,
+    false,
+  ]);
+  expect(stored.every(({ messages }) => messages.every(({ id }) => typeof id === 'string'))).toBe(
+    true,
+  );
+  // the old wire says each as it always did: the string again, none where there was none
+  const response = await fetch(`${server.url.href}__hud/threads`);
+  const wired: (text: string) => Wired[] = JSON.parse;
+  const served = wired(await response.text());
+  expect(
+    served
+      .filter(({ id }) => ['closed', 'spoken', 'unspoken'].includes(id))
+      .map(({ context, selector, x, y }) => [context, selector, x, y]),
+  ).toEqual([
+    [undefined, 'h1', 1, 2],
+    ['img "Five "big" stations" · under "Data root"', 'h1', 1, 2],
+    ['a figure', 'h1', 1, 2],
+  ]);
+});
+
+test("a store in the new element's shape, every message under an id, is left as it is: no copy, the ids kept", async () => {
+  const { id: made, ...unmade } = shaped.messages[0]!;
+  expect([stale(shaped), stale({ ...shaped, messages: [unmade] }), migrate(shaped)]).toEqual([
+    false,
+    true,
+    shaped,
+  ]);
+  expect(migrate({ ...shaped, messages: [unmade] }).messages[0]?.id).toBe(made);
+  const fresh = `${directory}/fresh.json`;
+  await Bun.write(fresh, JSON.stringify([shaped]));
+  const second = Bun.spawn(
+    ['bun', `${import.meta.dir}/serve.ts`, directory, '--port', '0', '--store', fresh],
+    { stdout: 'pipe' },
+  );
+  await second.stdout.getReader().read();
+  second.kill();
+  await second.exited;
+  expect([await Bun.file(`${fresh}.bak`).exists(), await Bun.file(fresh).json()]).toEqual([
+    false,
+    [shaped],
+  ]);
+  // one message without an id is enough to rewrite it, the ids it has kept
+  const { id, ...bare } = shaped.messages[0]!;
+  await Bun.write(fresh, JSON.stringify([{ ...shaped, messages: [shaped.messages[0], bare] }]));
+  const third = Bun.spawn(
+    ['bun', `${import.meta.dir}/serve.ts`, directory, '--port', '0', '--store', fresh],
+    { stdout: 'pipe' },
+  );
+  await third.stdout.getReader().read();
+  third.kill();
+  await third.exited;
+  const [rewritten] = shapedOf(await Bun.file(fresh).text());
+  expect([await Bun.file(`${fresh}.bak`).exists(), rewritten!.messages[0]!.id]).toEqual([true, id]);
+  expect(rewritten).toMatchObject({ context: shaped.context, left: 3, top: 4 });
+  expect(rewritten!.messages[1]!.id).toMatch(/^[\da-f-]{36}$/u);
 });
 
 test('a store whose threads all have a turn, one still with the two receipts, is rewritten with the one', async () => {
@@ -98,7 +219,20 @@ test('a store whose threads all have a turn, one still with the two receipts, is
   second.kill();
   await second.exited;
   expect(await Bun.file(`${two}.bak`).json()).toEqual([thread]);
-  expect(await Bun.file(two).json()).toEqual([{ ...thread, read: false, seen: undefined }]);
+  const [rewritten] = shapedOf(await Bun.file(two).text());
+  const bare: unknown = { ...rewritten, messages: [] };
+  expect(bare).toEqual({
+    context: { label: '', selector: 'h1', tag: '' },
+    id: 'two',
+    left: 1,
+    messages: [],
+    page: '/',
+    read: false,
+    status: 'open',
+    top: 2,
+    turn: 'user',
+  });
+  expect(rewritten?.messages).toMatchObject([{ author: 'user', id: 'two' }, { author: 'agent' }]);
 });
 
 test('the old wire still carries a state, derived from the fields', async () => {
@@ -121,6 +255,8 @@ test('the old wire still carries a state, derived from the fields', async () => 
     ['two queued', 'open.waiting.queued'],
     ['two read', 'open.waiting.read'],
     ['one', 'open.yours.unread'],
+    ['spoken', 'open.waiting.queued'],
+    ['unspoken', 'open.waiting.queued'],
   ]);
 });
 

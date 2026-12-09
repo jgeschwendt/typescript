@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./context": "./src/context.ts",
     "./thread": "./src/thread.ts"
   },
   "scripts": {
