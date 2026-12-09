@@ -106,6 +106,11 @@ const start = (...threads: object[]): Link => {
 const pinsOf = (element: Link): HTMLButtonElement[] => [
   ...element.shadowRoot!.querySelectorAll<HTMLButtonElement>('#pins button'),
 ];
+const framesOf = (element: Link): unknown[] =>
+  [...element.shadowRoot!.querySelectorAll<HTMLElement>('#pins [data-frame]')].map(
+    ({ hidden, style }) =>
+      hidden === false ? [style.left, style.top, style.width, style.height] : 'hidden',
+  );
 const ringOf = (element: Link, name: string): HTMLElement =>
   element.shadowRoot!.querySelector<HTMLElement>(`[data-ring="${CSS.escape(name)}"]`)!;
 const at = ({ hidden, style }: HTMLElement): unknown =>
@@ -127,6 +132,47 @@ test("each thread of the page has a pin at its point on its element, a percent o
     ['50px', '130px'],
     ['100px', '120px'],
   ]);
+});
+
+test("a thread on a box has its pin at the box's far corner and the box framed in dashes under it, following the page; a point has no frame, an unplaced box none shown, and a thread gone leaves none", async () => {
+  const heading = query('h1');
+  box(heading, new DOMRect(0, 100, 200, 40));
+  const boxed = thread('a', '#top', { height: 50, left: 10, top: 25, width: 40 });
+  const element = start(boxed, thread('b', '#top'));
+  expect(pinsOf(element).map((pin) => at(pin))).toEqual([
+    ['100px', '130px'],
+    ['100px', '120px'],
+  ]);
+  expect(framesOf(element)).toEqual([['20px', '110px', '80px', '20px'], 'hidden']);
+  box(heading, new DOMRect(100, 100, 200, 40));
+  dispatchEvent(new Event('resize'));
+  await frame();
+  expect(framesOf(element)).toEqual([['120px', '110px', '80px', '20px'], 'hidden']);
+  heading.style.display = 'none';
+  await frame();
+  expect(framesOf(element)).toEqual(['hidden', 'hidden']);
+  say([thread('b', '#top')]);
+  expect(framesOf(element)).toEqual(['hidden']);
+});
+
+test("a box's pin dragged to another element re-pins its thread at the point under the pointer, as a point's does: the server keeps the box's size, and the pin stands at its far corner from there", () => {
+  const target = query('main > p');
+  box(target, new DOMRect(100, 100, 200, 100));
+  const drop = spyOn(document, 'elementFromPoint').mockReturnValue(target);
+  const boxed = { height: 20, width: 10 };
+  const element = start(thread('a', '#top', { ...boxed, left: 0, top: 0 }));
+  wire.said = ({ context, id, left, top }): void => {
+    say(thread(String(id), 'main > p', { ...boxed, context, left, top }));
+  };
+  const [pin] = pinsOf(element);
+  pointer('pointerdown', pin!, [0, 0]);
+  pointer('pointermove', document, [150, 150]);
+  pointer('pointerup', document, [150, 150]);
+  expect(wire.posted).toEqual([
+    { action: 'anchor', context: contextOf(target), id: 'a', left: 25, page: '/', top: 50 },
+  ]);
+  expect(at(pin!)).toEqual(['170px', '170px']);
+  drop.mockRestore();
 });
 
 test("a pin is numbered by its thread's place among the page's open threads, drawn as outlines so no font loads; a resolved thread's is a check, shown only while `resolved` threads are shown", () => {

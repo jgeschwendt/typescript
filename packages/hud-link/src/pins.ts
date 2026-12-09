@@ -44,18 +44,27 @@ const grips: Record<Grip, Partial<Record<Motion, Grip>>> = {
 };
 
 /**
-A thread as the pins read it: where it is pinned, when it was born, and what its pin says.
+A thread as the pins read it: where it is pinned, the size of its box (none for a point), when it was born, and what its pin says.
 */
-type Pin = Point & { born: number; context: Context; id: string; label: string; look: Look };
+type Pin = Point & {
+  born: number;
+  context: Context;
+  height: number;
+  id: string;
+  label: string;
+  look: Look;
+  width: number;
+};
 
 type Ring = 'hovered' | 'selected';
 
 /**
-One connection's pins: the box they sit in, a button per thread shown, the outline of the hovered and of the selected thread's element, and what re-anchoring needs (`ready` once the page has settled, `since` when the connection began, `homed` the threads already tried).
+One connection's pins: the box they sit in, a button per thread shown and the frame of its box, the outline of the hovered and of the selected thread's element, and what re-anchoring needs (`ready` once the page has settled, `since` when the connection began, `homed` the threads already tried).
 */
 type Layer = {
   box: HTMLElement;
   buttons: Map<string, HTMLButtonElement>;
+  frames: Map<string, HTMLElement>;
   grip: Grip;
   homed: Set<string>;
   link: HudLink;
@@ -70,7 +79,8 @@ const isContext = (value: unknown): value is Context =>
   value !== null &&
   ['label', 'selector', 'tag'].every((key) => typeof Reflect.get(value, key) === 'string');
 
-const percentOf = (value: unknown): number => (typeof value === 'number' ? value : middle);
+const percentOf = (value: unknown, none = middle): number =>
+  typeof value === 'number' ? value : none;
 
 /**
 When a thread was born: its opening message's `at`, not a number when it carries none.
@@ -99,16 +109,18 @@ const pinsOf = ({ threads }: HudLink): Pin[] => {
   const open = all.filter(({ status }) => status !== 'resolved');
   return all
     .map((thread) => {
-      const { context, id, left, top } = thread;
+      const { context, height, id, left, top, width } = thread;
       return isContext(context)
         ? {
             born: bornAt(thread),
             context,
+            height: percentOf(height, 0),
             id,
             label: open.includes(thread) ? String(open.indexOf(thread) + 1) : '✓',
             left: percentOf(left),
             look: lookOf(thread),
             top: percentOf(top),
+            width: percentOf(width, 0),
           }
         : undefined;
     })
@@ -174,15 +186,34 @@ const circle = (layer: Layer, name: Ring): void => {
 };
 
 /**
-Put `button` at its pin's point on its element; one whose element is missing, hidden, or scrolled out of a clipping box is unplaced: no pin.
+Draw `node`, a child of the layer's `box`, as the rectangle from the viewport place `start` to `end`.
 */
-const put = (layer: Layer, pin: Pin, button: HTMLButtonElement): void => {
+const stretch = (
+  layer: Readonly<{ box: HTMLElement }>,
+  node: HTMLElement,
+  [start, end]: [Point, Point],
+): void => {
+  moveTo(layer, node, start);
+  Object.assign(node.style, {
+    height: `${end.top - start.top}px`,
+    width: `${end.left - start.left}px`,
+  });
+};
+
+/**
+Put `button` at its pin's place on its element: a point's at the point, a box's at its far corner, the `frame` drawn back to the near one, a point having none. One whose element is missing, hidden, or scrolled out of a clipping box is unplaced: no pin.
+*/
+const put = (layer: Layer, pin: Pin, [button, frame]: [HTMLButtonElement, HTMLElement]): void => {
+  const { height, left, top, width } = pin;
   const element = shown(pin);
-  const at = element && placeOf(element, pin);
+  const at = element && placeOf(element, { left: left + width, top: top + height });
   button.hidden = !element || !at || isClipped(element, at);
-  if (at && !button.hidden) {
-    moveTo(layer, button, at);
+  frame.hidden = button.hidden || width + height === 0;
+  if (!element || !at || button.hidden) {
+    return;
   }
+  moveTo(layer, button, at);
+  stretch(layer, frame, [placeOf(element, pin), at]);
 };
 
 /**
@@ -191,8 +222,9 @@ Place every pin, then the outlines.
 const place = (layer: Layer): void => {
   for (const pin of layer.pins) {
     const button = layer.buttons.get(pin.id);
-    if (button) {
-      put(layer, pin, button);
+    const frame = layer.frames.get(pin.id);
+    if (button && frame) {
+      put(layer, pin, [button, frame]);
     }
   }
   circle(layer, 'hovered');
@@ -200,7 +232,7 @@ const place = (layer: Layer): void => {
 };
 
 /**
-A press on a pin: past the slop it is a drag, the pin following the pointer, and dropped on an element of the page it re-pins its thread there, at the point under the pointer; short of the slop it is a click. A cancelled pointer drops nowhere.
+A press on a pin: past the slop it is a drag, the pin following the pointer, and dropped on an element of the page it re-pins its thread there, at the point under the pointer, a box keeping its size from there; short of the slop it is a click. A cancelled pointer drops nowhere.
 */
 const drag = (
   layer: Layer,
@@ -239,6 +271,16 @@ const drag = (
 };
 
 /**
+The dashed frame of the thread `id`'s box, drawn under its pin.
+*/
+const frameOf = (layer: Layer, id: string): HTMLElement => {
+  const frame = document.createElement('div');
+  Object.assign(frame.dataset, { frame: 'true' });
+  layer.frames.set(id, frame);
+  return frame;
+};
+
+/**
 The pin of the thread `id`: a button that selects its thread on a click, says it hovered while the pointer is on it, and can be dragged to another element.
 */
 const make = (layer: Layer, id: string): HTMLButtonElement => {
@@ -274,7 +316,7 @@ const make = (layer: Layer, id: string): HTMLButtonElement => {
     options,
   );
   layer.buttons.set(id, button);
-  layer.box.append(button);
+  layer.box.append(frameOf(layer, id), button);
   return button;
 };
 
@@ -329,6 +371,8 @@ const render = (layer: Layer): void => {
   for (const id of gone) {
     buttons.get(id)?.remove();
     buttons.delete(id);
+    layer.frames.get(id)?.remove();
+    layer.frames.delete(id);
   }
   for (const pin of layer.pins) {
     mark(layer, pin);
@@ -401,6 +445,7 @@ const pins = (link: HudLink, root: ShadowRoot): void => {
   const layer: Layer = {
     box: document.createElement('div'),
     buttons: new Map(),
+    frames: new Map(),
     grip: 'idle',
     homed: new Set(),
     link,
@@ -419,4 +464,4 @@ const pins = (link: HudLink, root: ShadowRoot): void => {
   render(layer);
 };
 
-export { type Look, dragSlop, follow, grips, isContext, looks, moveTo, pins, settleTime };
+export { type Look, dragSlop, follow, grips, isContext, looks, moveTo, pins, settleTime, stretch };

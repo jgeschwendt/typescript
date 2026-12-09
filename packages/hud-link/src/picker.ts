@@ -5,7 +5,7 @@ import { boxOf, holding, isClipped, isVisible, placeOf, pointOf, resolve } from 
 import { contextOf } from './context.js';
 import { glyph } from './glyph.js';
 import type { Aim, HudLink, Point, Span } from './link.js';
-import { dragSlop, follow, isContext, moveTo } from './pins.js';
+import { dragSlop, follow, isContext, moveTo, stretch } from './pins.js';
 
 // the popover keeps this far from the viewport's edges, in pixels
 const edge = 8;
@@ -227,17 +227,6 @@ const beside = (layer: Layer, popover: HTMLElement, at: Point): void => {
   moveTo(layer, popover, { left, top });
   Object.assign(popover.dataset, {
     side: left === wanted.left && top === wanted.top ? side : 'none',
-  });
-};
-
-/**
-Draw `node` as the rectangle from the viewport place `start` to `end`.
-*/
-const stretch = (layer: Layer, node: HTMLElement, [start, end]: [Point, Point]): void => {
-  moveTo(layer, node, start);
-  Object.assign(node.style, {
-    height: `${end.top - start.top}px`,
-    width: `${end.left - start.left}px`,
   });
 };
 
