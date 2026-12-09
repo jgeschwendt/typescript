@@ -103,22 +103,22 @@
       "also": { "moves": ["threads", "inspect"], "prefix": "GET " },
       "at": 580,
       "by": "agent",
-      "detail": "the agent's moves over HTTP: each is a thread machine event, applied to the thread",
+      "detail": "the agent's moves over HTTP: each is a thread machine event, applied to the thread, refused while the watch's lock is another's",
       "from": "agent",
       "id": "agent-http",
       "label": { "anchor": "end", "dy": 36, "left": 568, "wrap": 56 },
-      "moves": ["read", "status", "reply", "resolve", "delete"],
+      "moves": ["read", "status", "reply", "resolve", "open", "move", "delete"],
       "prefix": "POST ",
       "to": "thread"
     },
     {
       "at": 940,
       "by": "server",
-      "detail": "watch: one text line per unanswered owner message of an open thread, on connect and as it happens, and a line when a thread's status flips or it is deleted; a line sent to a watcher reads its thread",
+      "detail": "watch: one text line per notice, the owner's news alone: a thread opened, and a word or a reopen that leaves a read or resolved thread waiting on the agent, unread; on connect, one line per open thread waiting on the agent's read. A line reads nothing: the agent's read is its own move",
       "from": "thread",
       "id": "agent-watch",
       "label": { "anchor": "end", "dy": 36, "left": 928, "wrap": 36 },
-      "moves": ["comment", "reply", "status", "deleted"],
+      "moves": ["comment", "reply", "status"],
       "to": "agent"
     }
   ],

@@ -1,16 +1,20 @@
 // The wire between the review server (serve.ts), the layer's link (link.ts) and any other program that talks to
 // either: every path, frame and line by name, so a consumer imports them and a rename breaks its build.
+import type { Context } from '@jlg/hud-link/context';
 import type { HudEvents, Inspect, Thread } from './mount.js';
 
 /**
-The paths the server answers itself, ahead of the directory or upstream it serves. `link` is `<hud-link-next>`'s, a socket and its `POST`. `shot` is a prefix: a thread's screenshot is `<shot><thread id>.png`.
+The paths the server answers itself, ahead of the directory or upstream it serves. `link` is `<hud-link-next>`'s, a socket and its `POST`. `reload` is a socket that carries each changed path as text. `shot` is a prefix: a thread's screenshot is `<shot><thread id>.png`. `watch` is the agent's socket, an actor's with `?token=<its own>`.
 */
 const routes = {
   client: '/__hud/client.js',
   delete: '/__hud/delete',
   inspect: '/__hud/inspect',
   link: '/__hud/link',
+  move: '/__hud/move',
+  open: '/__hud/open',
   read: '/__hud/read',
+  reload: '/__hud/reload',
   reply: '/__hud/reply',
   resolve: '/__hud/resolve',
   shot: '/__hud/shot/',
@@ -21,14 +25,19 @@ const routes = {
 } as const;
 
 /**
-An agent's moves on a thread, each a `POST` to the route of its name.
+An agent's moves on a thread, each a `POST` to the route of its name, carrying the watch's token in the `x-hud-token` header while an actor holds the lock.
 */
-type AgentMove = 'delete' | 'read' | 'reply' | 'resolve' | 'status';
+type AgentMove = 'delete' | 'move' | 'open' | 'read' | 'reply' | 'resolve' | 'status';
 
 /**
-The body of an agent's move: `id` may be a unique prefix of the thread's, `text` is a reply's or a status's words.
+The body of an agent's move: `id` may be a unique prefix of the thread's, `text` is a reply's or a status's words, and `context`, `left` and `top` a move's pin: the element's whole context and a point on it, percent of its box.
 */
-type AgentRequest = { id: string; text?: string };
+type AgentRequest = { context?: Context; id: string; left?: number; text?: string; top?: number };
+
+/**
+The header an agent's move carries its watch's token in.
+*/
+const token = 'x-hud-token';
 
 /**
 What the server answers when it does not take a request: no thread or several match, the machine refuses the move, or an inspect finds no tab, reply or element.
@@ -36,9 +45,9 @@ What the server answers when it does not take a request: no thread or several ma
 type Refusal = { error: string };
 
 /**
-The answer to an agent's move: the thread after it, or the refusal.
+The answer to an agent's move: the thread after it (a read's with `moved` when the user re-pinned it since the last), or the refusal.
 */
-type AgentResponse = Refusal | Thread;
+type AgentResponse = Refusal | (Thread & { moved?: boolean });
 
 /**
 The owner's moves, each a frame on the `ws` channel named for the `hud:<name>` event that carries it.
@@ -72,13 +81,12 @@ The server's frames on the `ws` channel: every thread (on connect and after each
 type Push = Thread[] | { inspect: Ask } | { reload: string };
 
 /**
-A line on the `watch` channel, one per event: the owner's first message of a thread (its context before the bar), a later one, a thread whose status flipped, a thread deleted. Threads are named by the first eight characters of their id.
+A line on the `watch` channel, the user's news alone, one per notice: the opening message of a thread (its context before the bar), a later one, a resolved thread opened again with no new word. Threads are named by the first eight characters of their id.
 */
 type WatchLine =
   | `comment ${string} | ${string}`
-  | `deleted ${string}`
   | `reply ${string} | ${string}`
-  | `status ${string} ${Thread['status']}`;
+  | `status ${string} open`;
 
 /**
 The DOM event that carries `name`'s detail on the `<hud-link>` host.
@@ -98,4 +106,5 @@ export {
   type WatchLine,
   eventName,
   routes,
+  token,
 };

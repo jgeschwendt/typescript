@@ -1086,20 +1086,15 @@
         </p>
         <p class="docs-note" id="next">
           Not built yet. hud's server runs this thread machine, written by hand in this package's
-          <code>thread.ts</code>; the rest of hud is behind the design, and is rebuilt on it next:
+          <code>thread.ts</code>, behind this way in, this watch and its lock; the rest of hud is
+          behind the design, and is rebuilt on it next:
         </p>
         <ol class="stack">
           <li>
-            ① its watch (<code class="code">/__hud/watch</code>) has no lock: no actor, no
-            observers, no refused second actor
-          </li>
-          <li>② a thread is read when its watch line is delivered, not by the agent's own write</li>
-          <li>③ a page on another origin is refused <code>403</code>, never answered with CORS</li>
-          <li>
-            ④ the old socket (<code>/__hud/ws</code>) is still open: each of its frames carries
+            ① the old socket (<code>/__hud/ws</code>) is still open: each of its frames carries
             every page's threads, and it carries moves, reload, inspect and hello besides
           </li>
-          <li>⑤ without a server, threads live in the page's local storage</li>
+          <li>② without a server, threads live in the page's local storage</li>
         </ol>
         <p>The rebuild, decided:</p>
         <ol class="stack">
@@ -1152,7 +1147,9 @@
             takes this element's shape (a <code>context</code> object, <code>left</code> and
             <code>top</code>) and the old way in derives its own; each stored message gets an id
             once, the opening one the thread's and the rest a random UUID; a refusal is its status
-            with an empty body, and an edit of a message the thread lacks is <code>404</code>
+            with an empty body, an edit of a message the thread lacks is <code>404</code>, and a
+            malformed body (not JSON, not an object, an <code>open</code> with no
+            <code>context</code> object) is <code>400</code>
           </li>
           <li>
             ⑫ the watcher makes its own token, in its watch URL, and the actor's writes send it back

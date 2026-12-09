@@ -7,13 +7,12 @@ import {
   type Pin,
   type Stored,
   birth,
-  flipped,
   kinds,
   migrate,
+  opened,
   owner,
   pinned,
   queued,
-  reading,
   refused,
   said,
   stale,
@@ -31,10 +30,12 @@ import {
   type Refusal,
   type WatchLine,
   routes,
+  token,
 } from './protocol.js';
 
 type Reply = Inspect | null | undefined;
-type Route = [name: AgentMove, event: Event];
+// an agent's move: the effect it leaves (moves.ts; `reopen` none, a thread's `open` being its first message) and its event
+type Route = [name: AgentMove | 'reopen', event: Event];
 // a write of `<hud-link-next>`, the body of its `POST`: the action and the thread's id, with `context` (and `text`)
 // for an `open`, `context`, `left` and `top` for an `anchor`, `message` and `text` for an `edit` or a `reply`
 type Write = Pick<Pin, 'context' | 'left' | 'top'> & {
@@ -52,10 +53,10 @@ const { dirname, join, resolve } = process.getBuiltinModule('node:path');
 // a burst of file events becomes one frame per path after this many milliseconds
 const debounce = 50;
 const headers = { 'cache-control': 'no-store' };
-const channels = new Set<string>([routes.watch, routes.ws]);
+const channels = new Set<string>([routes.reload, routes.watch, routes.ws]);
 const load: (text: string) => Old[] = JSON.parse;
 const read: (text: string) => AgentRequest = JSON.parse;
-const written: (text: string) => Write = JSON.parse;
+const written: (text: string) => unknown = JSON.parse;
 // every frame a browser is sent is one of the protocol's
 const push = (frame: Push): string => JSON.stringify(frame);
 const frameOf: (text: string) => Answer | Detail = JSON.parse;
@@ -70,6 +71,13 @@ const options = (name: string): string[] =>
   Bun.argv.flatMap((argument, index, argv) => (argv[index - 1] === `--${name}` ? [argument] : []));
 // an inspect request gets this long to be answered by the tab (milliseconds)
 const inspectTimeout = Number(option('inspect-timeout') ?? 2000);
+// the other origins whose pages may reach `<hud-link-next>`'s way in, each `--origin <url>`
+const allowed = new Set(
+  options('origin').map((url) => {
+    const { origin } = new URL(url);
+    return origin;
+  }),
+);
 const target = String(Bun.argv[2]);
 const upstream = /^https?:\/\//u.test(target) ? new URL(target) : undefined;
 const root = resolve(target);
@@ -111,21 +119,23 @@ if (isOld) {
 }
 
 /**
-What a watcher is sent on connect: every user message of an open thread since the agent's last, and for an open thread waiting on the agent, unread, with none (a resolved one opened again), the line that said so.
+What a watch is sent on connect, one line per open thread waiting on the agent, unread: the user's latest word since the agent's last message, or with none (a resolved thread opened again) the line that says so.
 */
-const unanswered = (): [Stored, WatchLine][] =>
+const backlog = (): WatchLine[] =>
   threads
-    .filter(({ status }) => status === 'open')
-    .flatMap((thread): [Stored, WatchLine][] => {
-      const lines = thread.messages
-        .slice(thread.messages.findLastIndex(({ author }) => author === 'agent') + 1)
-        .map((message): [Stored, WatchLine] => [thread, said(thread, message)]);
-      return lines.length === 0 && stateOf(thread) === queued ? [[thread, flipped(thread)]] : lines;
+    .filter((thread) => stateOf(thread) === queued)
+    .map((thread) => {
+      const last = thread.messages.at(-1);
+      return last?.author === 'user' ? said(thread, last) : opened(thread);
     });
 const matching = (id: string): Stored[] => threads.filter((thread) => thread.id.startsWith(id));
 
-// who is listening on the watch channel: a user line they were sent is read
-const watching = new Set<Bun.ServerWebSocket<string>>();
+/**
+The watch's lock. A watch that connects with a token (`<routes.watch>?token=<its own>`) is the actor and holds the lock until its last socket drops; another token is refused meanwhile, and so is an agent's move that does not carry the holder's. A watch with no token observes: it hears the same lines and holds nothing.
+*/
+const lock = { held: 0, token: '' };
+const watchway = `${routes.watch}?token=`;
+const isLocked = (sent: string | null): boolean => lock.held > 0 && sent !== lock.token;
 
 /**
 Move `thread` through the thread machine (moves.ts); a deleted one leaves the list and loses its screenshot.
@@ -150,22 +160,17 @@ const paged = (page: string): string =>
   JSON.stringify(threads.filter((thread) => thread.page === page));
 
 /**
-Persist what `outcome` left of the `moved` threads: mark its receipts read by the agent when one is watching, publish the threads to every old browser, each changed thread, whole, to the new sockets on its page (the page's state for a deleted one) and the lines to every watcher; returns the old wire's threads frame.
+Persist what `outcome` left of the `moved` threads: publish the threads to every old browser, each changed thread, whole, to the new sockets on its page (the page's state for a deleted one) and the lines to every watch; returns the old wire's threads frame.
 */
 const commit = (
   to: Bun.Server<string> | Bun.ServerWebSocket<string>,
-  { gone, lines, receipts }: Outcome,
+  { gone, lines }: Outcome,
   moved: Stored[],
 ): string => {
-  // a receipt whose thread the agent had read already changes nothing
-  const delivered = (watching.size > 0 ? receipts : []).filter(
-    (thread) => apply(thread, reading).error === undefined,
-  );
   const frame = framed();
-  const changed = new Set([...moved, ...delivered]);
   save();
   to.publish(routes.ws, frame);
-  for (const thread of changed) {
+  for (const thread of moved) {
     to.publish(doorOf(thread.page), gone === true ? paged(thread.page) : JSON.stringify(thread));
   }
   for (const line of lines) {
@@ -177,6 +182,8 @@ const commit = (
 // the agent's moves, each one event of the thread machine: on an unread thread only its read is taken
 const agents = new Map<string, Route>([
   [routes.delete, ['delete', 'agent.delete']],
+  [routes.move, ['move', 'agent.move']],
+  [routes.open, ['reopen', 'agent.open']],
   [routes.read, ['read', 'agent.read']],
   [routes.reply, ['reply', 'agent.reply']],
   [routes.resolve, ['resolve', 'agent.resolve']],
@@ -186,20 +193,33 @@ const agents = new Map<string, Route>([
 const fail = (status: number, error: string): Response =>
   Response.json({ error } satisfies Refusal, { headers, status });
 
-const agent = (bun: Bun.Server<string>, [name, event]: Route, detail: AgentRequest): Response => {
-  const found = matching(detail.id);
+/**
+The agent's move of the thread `id` names: the thread after it, a read's with the `moved` it found and cleared; 404 or 409 when not exactly one thread matches, 409 when the machine refuses the move.
+*/
+const agent = (
+  bun: Bun.Server<string>,
+  [name, event]: Route,
+  { context, id, left, text: words, top }: AgentRequest,
+): Response => {
+  const found = matching(id);
   const [thread] = found;
   if (!thread || found.length > 1) {
     return fail(thread ? 409 : 404, `${found.length} threads match`);
   }
-  const outcome = apply(thread, { author: 'agent', detail, event, name });
+  const { moved } = thread;
+  const outcome = apply(thread, {
+    author: 'agent',
+    detail: { pin: context && { context, left, top }, text: words },
+    event,
+    name,
+  });
   if (outcome.error !== undefined) {
     return fail(409, outcome.error);
   }
-  commit(bun, { ...outcome, receipts: [] }, [thread]);
+  commit(bun, outcome, [thread]);
   // the old wire answers a delete with the thread it deleted, said so in its `state`
   return Response.json(
-    { ...wire(thread), ...(outcome.gone === true && { state: 'deleted' }) },
+    { ...wire(thread), moved, ...(outcome.gone === true && { state: 'deleted' }) },
     { headers },
   );
 };
@@ -245,11 +265,32 @@ const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
   return 204;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /**
-A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it; answered by its status alone.
+Whether a body is a write: JSON, an object, and an `open`'s with a `context` object. Any other is malformed.
+*/
+const isWrite = (value: unknown): value is Write =>
+  isRecord(value) && (value['action'] !== 'open' || isRecord(value['context']));
+
+// a body as JSON, undefined for one that is not
+const heardOf = (body: string): unknown => {
+  try {
+    return written(body);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it; answered by its status alone, 400 for a malformed one, which stores nothing.
 */
 const door = (bun: Bun.Server<string>, body: string): Response => {
-  const write = written(body);
+  const write = heardOf(body);
+  if (!isWrite(write)) {
+    return answer(400);
+  }
   const { action, context, id, message, page } = write;
   const held = threads.find((thread) => thread.id === id);
   const thread = held ?? birth({ context, id, page });
@@ -289,15 +330,19 @@ const pass = (from: Headers, names: string[], to = new Headers()): Headers => {
 };
 
 /**
-Whether a request came to this server from one of its own pages or from no page at all: its Host is the bound address or localhost on the listening port, and its Origin, when it carries one, is the same. Anything else is another site in the browser reaching for the threads.
+Whether a request came to this server from one of its own pages or from no page at all: its Host is the bound address or localhost on the listening port, and its Origin, when it carries one, is the same. Anything else is another site in the browser reaching for the threads: refused, but for a page of an allowed origin (`--origin`) at `<hud-link-next>`'s way in, its `POST` or its socket, which is that origin, the one its answer names.
 */
-const own = (request: Request, bun: Bun.Server<string>): boolean => {
+const own = (request: Request, bun: Bun.Server<string>): boolean | string => {
   const origins = new Set([bun.url.origin, bun.url.origin.replace('127.0.0.1', 'localhost')]);
+  const { headers: sent, method, url } = request;
+  const origin = sent.get('origin') ?? bun.url.origin;
   // a request with no Host has a bare path, no origin: refused
-  return (
-    origins.has(String(URL.parse(request.url)?.origin)) &&
-    origins.has(request.headers.get('origin') ?? bun.url.origin)
-  );
+  const { origin: host, pathname } = URL.parse(url) ?? { origin: '', pathname: '' };
+  if (!origins.has(host) || origins.has(origin)) {
+    return origins.has(host);
+  }
+  const isDoor = method === 'POST' || sent.get('upgrade') === 'websocket';
+  return pathname === routes.link && isDoor && allowed.has(origin) && origin;
 };
 
 /**
@@ -467,18 +512,39 @@ const dial = (request: Request, { pathname, search }: URL): WebSocket => {
   return link;
 };
 
-// a hud channel's data, undefined for any other path: its path, `<hud-link-next>`'s with its page
-const channelOf = ({ pathname, searchParams }: URL): string | undefined => {
+// the token a watch connects with, '' for an observer's (none, or an empty one) and for any other path
+const actorOf = ({ pathname, searchParams }: URL): string =>
+  pathname === routes.watch ? (searchParams.get('token') ?? '') : '';
+
+// a hud channel's data, undefined for any other path: its path, `<hud-link-next>`'s with its page, an actor's watch
+// with its token
+const channelOf = (url: URL): string | undefined => {
+  const { pathname, searchParams } = url;
   if (pathname === routes.link) {
     return doorOf(searchParams.get('page') ?? '');
   }
+  if (actorOf(url) !== '') {
+    return `${watchway}${actorOf(url)}`;
+  }
   return channels.has(pathname) ? pathname : undefined;
+};
+
+/**
+A hud channel's upgrade under `data`; an actor's watch takes the lock with it, held until its socket closes.
+*/
+const enter = (request: Request, bun: Bun.Server<string>, data: string): boolean => {
+  const isUpgraded = bun.upgrade(request, { data });
+  if (isUpgraded && data.startsWith(watchway)) {
+    lock.held += 1;
+    lock.token = data.slice(watchway.length);
+  }
+  return isUpgraded;
 };
 
 const upgrade = (request: Request, url: URL, bun: Bun.Server<string>): boolean => {
   const data = channelOf(url);
   if (data !== undefined) {
-    return bun.upgrade(request, { data });
+    return enter(request, bun, data);
   }
   const link = dial(request, url);
   const id = crypto.randomUUID();
@@ -530,58 +596,81 @@ const hear = (socket: Bun.ServerWebSocket<string>, data: Buffer | string): void 
   socket.send(outcome.error === undefined ? commit(socket, outcome, moved) : framed());
 };
 
-// a watcher's join: the backlog, each thread it was sent read
-const attend = (socket: Bun.ServerWebSocket<string>): void => {
-  watching.add(socket);
-  const lines = unanswered();
-  for (const [, line] of lines) {
-    socket.send(line);
+// what a channel's socket is sent on its join, ahead of what is published to it: the old wire's every thread, the new
+// wire's page's state, a watch's backlog, a reload socket's nothing
+const greeting = (data: string): string[] => {
+  if (data === routes.ws) {
+    return [framed()];
   }
-  if (lines.length > 0) {
-    commit(socket, { lines: [], receipts: [...new Set(lines.map(([thread]) => thread))] }, []);
+  if (data.startsWith(doorway)) {
+    return [paged(data.slice(doorway.length))];
   }
+  return data.startsWith(routes.watch) ? backlog() : [];
 };
 
 const greet = (socket: Bun.ServerWebSocket<string>): void => {
-  socket.subscribe(socket.data);
-  if (socket.data === routes.ws) {
-    socket.send(framed());
-  } else if (socket.data.startsWith(doorway)) {
-    // the new wire's join: the page's state, then each change published to its channel, and nothing else
-    socket.send(paged(socket.data.slice(doorway.length)));
-  } else {
-    attend(socket);
+  // an actor's watch hears what every watch does
+  socket.subscribe(socket.data.startsWith(watchway) ? routes.watch : socket.data);
+  for (const frame of greeting(socket.data)) {
+    socket.send(frame);
   }
 };
 
+const locked = (): Response => fail(409, 'the lock is held');
+
 /**
-A `POST` the server takes itself: an agent's move on its route, or a write of `<hud-link-next>` on its own.
+A channel's upgrade answered: nothing once upgraded, 409 for a second actor while the lock is held, else 404.
+*/
+const admit = (request: Request, url: URL, bun: Bun.Server<string>): Response | undefined => {
+  if (actorOf(url) !== '' && isLocked(actorOf(url))) {
+    return locked();
+  }
+  return upgrade(request, url, bun) ? undefined : missing();
+};
+
+/**
+A write of `<hud-link-next>` answered (`door`), to a page of an allowed origin, `cors`, by its name.
+*/
+const answerTo = (cors: boolean | string, response: Response): Response => {
+  if (typeof cors === 'string') {
+    response.headers.set('access-control-allow-origin', cors);
+    response.headers.set('vary', 'Origin');
+  }
+  return response;
+};
+
+/**
+A `POST` the server takes itself: an agent's move on its route, 409 while the watch's lock is another's, or a write of `<hud-link-next>` on its own.
 */
 const posted = async (
   request: Request,
   bun: Bun.Server<string>,
-  pathname: string,
+  cors: boolean | string,
 ): Promise<Response | undefined> => {
+  const { pathname } = new URL(request.url);
   const route = agents.get(pathname);
   if (route) {
-    return agent(bun, route, read(await request.text()));
+    return isLocked(request.headers.get(token))
+      ? locked()
+      : agent(bun, route, read(await request.text()));
   }
-  return pathname === routes.link ? door(bun, await request.text()) : undefined;
+  return pathname === routes.link ? answerTo(cors, door(bun, await request.text())) : undefined;
 };
 
 const server = Bun.serve<string>({
   fetch: async (request, bun) => {
-    if (!own(request, bun)) {
+    const cors = own(request, bun);
+    if (cors === false) {
       return new Response('forbidden', { headers, status: 403 });
     }
     const url = new URL(request.url);
     const { pathname } = url;
     const isSocket = request.headers.get('upgrade') === 'websocket';
     if (channels.has(pathname) || (isSocket && (upstream || pathname === routes.link))) {
-      return upgrade(request, url, bun) ? undefined : missing();
+      return admit(request, url, bun);
     }
     return (
-      (await posted(request, bun, pathname)) ??
+      (await posted(request, bun, cors)) ??
       (await shotFile(pathname)) ??
       pages[pathname]?.(url) ??
       framing(request) ??
@@ -594,7 +683,7 @@ const server = Bun.serve<string>({
     close: (socket) => {
       links.get(socket.data)?.close();
       links.delete(socket.data);
-      watching.delete(socket);
+      lock.held -= Number(socket.data.startsWith(watchway));
       tabs.delete(socket);
     },
     message: (socket, data) => {
@@ -603,8 +692,9 @@ const server = Bun.serve<string>({
         forward(link, data);
         return;
       }
-      // the new wire's socket only listens: its writes are POSTs
-      if (!socket.data.startsWith(doorway)) {
+      // the old wire's socket alone takes frames: the new wire's writes are POSTs, and a watch or a reload socket
+      // only listens
+      if (socket.data === routes.ws) {
         hear(socket, data);
       }
     },
@@ -619,7 +709,8 @@ const server = Bun.serve<string>({
   },
 });
 
-// a change under a watched dir reaches every browser as `{"reload": <path under that dir>}`
+// a change under a watched dir reaches every browser as `{"reload": <path under that dir>}` on the old socket, and as
+// that path alone, plain text, on the reload socket
 // file → path under its dir; a path's mtime and size at its last frame (both undefined gone): macOS echoes a write ~50 ms on, past the debounce, and an event leaving the file there is no change
 const changed = new Map<string, string>();
 const sent = new Map<string, string>();
@@ -649,6 +740,7 @@ for (const directory of [
         }
 
         sent.set(file, stamp);
+        server.publish(routes.reload, reload);
         server.publish(routes.ws, push({ reload }));
       }
       changed.clear();
