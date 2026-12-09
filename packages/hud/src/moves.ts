@@ -1,18 +1,43 @@
+import type { Context } from '@jlg/hud-link/context';
 import { type Event, type Life, born, step } from '@jlg/hud-link/thread';
+import { heard, spell } from './anchor.js';
 import type { Message, Thread } from './mount.js';
 import type { Detail, Name, WatchLine } from './protocol.js';
 
-// a thread as the store holds it: the thread machine's own fields, never the old wire's `state`
-type Stored = Omit<Thread, 'read' | 'state' | 'status' | 'turn'> &
-  Omit<Life, 'status'> & { context?: string; status: Thread['status'] };
-// a thread from before the machine's fields: an old store's, one a page made with a `state` alone, or one stored with
-// the two receipts (`seen` the user's) the one `read` replaced
-type Old = Omit<Thread, 'state'> & { context?: string; seen?: boolean; state?: string };
+// a message as the store holds it: under an id, the opening one's the thread's
+type Kept = Message & { id: string };
+// where a thread is pinned, in `<hud-link-next>`'s shape: the element's context and a point on it, `left` and `top`
+// percent of its box (none: the element itself), with what the old layer keeps beside them
+type Pin = Pick<Thread, 'height' | 'inspect' | 'width'> & {
+  context: Context;
+  left?: number;
+  top?: number;
+};
+// a thread as the store holds it: the thread machine's own fields and the new element's shape, never the old wire's
+// `state`, `selector`, `x`, `y` or context string, which `wire` derives
+type Stored = Omit<Life, 'status'> &
+  Pick<Thread, 'id' | 'page' | 'shot' | 'status'> &
+  Pin & { messages: Kept[] };
+// a thread from before the store's shape: one in the old wire's (its `selector`, `x`, `y` and context string, its
+// messages without ids), from before the machine's fields (a `state` alone), or stored with the two receipts (`seen`
+// the user's) the one `read` replaced
+type Old = Omit<Stored, 'context' | 'messages' | 'read' | 'turn'> &
+  Partial<Pick<Thread, 'selector' | 'x' | 'y'>> & {
+    context?: Context | string;
+    messages: (Message & { id?: string })[];
+    read?: boolean;
+    seen?: boolean;
+    state?: string;
+    turn?: Life['turn'];
+  };
 type Author = Message['author'];
+// what a move carries, in the store's shape: a new pin, a message named by its place (the old wire) or made under
+// `message` (the new one), and its words
+type Word = { index?: number; message?: string; pin?: Pin; text?: string };
 // the line a move leaves on the watch channel ('' for none), or false when the thread refuses it
-type Effect = (thread: Stored, detail: Partial<Detail>, author: Author) => WatchLine | '' | false;
+type Effect = (thread: Stored, word: Word, author: Author) => WatchLine | '' | false;
 // what happens to a thread: who moves it, by which machine event, and the name of its effect
-type Move = { author: Author; detail?: Partial<Detail>; event: Event; name: string };
+type Move = { author: Author; detail?: Word; event: Event; name: string };
 // `gone`: the machine deleted the thread, which the caller takes out of its list
 type Outcome = { error?: string; gone?: boolean; lines: WatchLine[]; receipts: Stored[] };
 
@@ -49,10 +74,63 @@ const stateOf = ({
   return `open.${group}.${unread}`;
 };
 
+// a thread pinned to no point shows on the middle of its element, in percent
+const middle = 50;
+
 /**
-A thread as the old wire carries it: the stored thread and its derived `state`.
+A thread as the old wire carries it, derived from the stored one: its `state`, its element's `selector` and context string, and its point as `x` and `y`.
 */
-const wire = (thread: Stored): Thread => ({ ...thread, state: stateOf(thread) });
+const wire = ({ context, left = middle, top = middle, ...thread }: Stored): Thread => ({
+  ...thread,
+  ...(spell(context) !== '' && { context: spell(context) }),
+  selector: context.selector,
+  state: stateOf(thread),
+  x: left,
+  y: top,
+});
+
+/**
+An old frame's pin in the store's shape: its `selector` and context string as the context, read back as anchor.ts reads one, and `x`, `y` as the point.
+*/
+const pinned = ({ context, height, inspect, selector, width, x, y }: Detail): Pin => ({
+  context: { ...heard(context), selector },
+  height,
+  inspect,
+  left: x,
+  top: y,
+  width,
+});
+
+/**
+A thread of the old wire's shape in the store's: pinned as `pinned` pins a frame, each message under an id, the opening one's the thread's and every other a new one. One already in the store's shape is left as it is.
+*/
+const settled = ({
+  context,
+  messages,
+  selector = '',
+  x,
+  y,
+  ...thread
+}: Old): Omit<Old, 'context' | 'messages' | 'selector' | 'x' | 'y'> &
+  Pick<Stored, 'context' | 'messages'> => ({
+  ...thread,
+  ...(typeof context === 'object'
+    ? { context }
+    : { context: { ...heard(context), selector }, left: x, top: y }),
+  messages: messages.map((message, index): Kept => ({
+    ...message,
+    id: message.id ?? (index === 0 ? thread.id : crypto.randomUUID()),
+  })),
+});
+
+/**
+Whether a stored thread is from before the store's shape, so `migrate` rewrites it.
+*/
+const stale = ({ context, messages, seen, turn }: Old): boolean =>
+  seen !== undefined ||
+  turn === undefined ||
+  typeof context !== 'object' ||
+  messages.some(({ id }) => id === undefined);
 
 // what each old state meant, in the machine's fields
 const lives: Record<string, Pick<Life, 'read' | 'turn'>> = {
@@ -66,9 +144,10 @@ const working = { agent: 'open.yours.unread', user: 'open.waiting.read' };
 const stateless = { agent: 'open.yours.read', user: queued };
 
 /**
-A thread from before the machine's fields, in them; one that has them is left as it is, but for a stored `seen`, the user's receipt of two, which is dropped: on the user's turn it becomes `read`, the one receipt (whoever's turn it is has read the other's latest), and on the agent's `read` stands. Its old `state` names the turn and the receipt; `open.status` (once `open.working`) had erased the turn, so that thread takes it from its last message's author, here and nowhere else, its status kept: after the agent's word it waits on the user, unread, after the user's on the agent, read. One stored before it carried a state is resolved, waiting on the user (the agent spoke last) or on the agent, unread.
+A thread from before the store's shape, in it (`settled`), and from before the machine's fields, in them; one that has them is left as it is, but for a stored `seen`, the user's receipt of two, which is dropped: on the user's turn it becomes `read`, the one receipt (whoever's turn it is has read the other's latest), and on the agent's `read` stands. Its old `state` names the turn and the receipt; `open.status` (once `open.working`) had erased the turn, so that thread takes it from its last message's author, here and nowhere else, its status kept: after the agent's word it waits on the user, unread, after the user's on the agent, read. One stored before it carried a state is resolved, waiting on the user (the agent spoke last) or on the agent, unread.
 */
-const migrate = ({ seen, state, ...thread }: Old): Stored => {
+const migrate = ({ seen, state, ...former }: Old): Stored => {
+  const thread = settled(former);
   const { activity, messages, read, turn } = thread;
   if (read !== undefined && turn !== undefined) {
     return { ...thread, read: turn === 'user' ? (seen ?? read) : read, turn };
@@ -91,7 +170,7 @@ const shortId = 8;
 const short = ({ id }: Stored): string => id.slice(0, shortId);
 const said = (thread: Stored, message: Message): WatchLine =>
   message === thread.messages[0]
-    ? `comment ${short(thread)} ${thread.page} ${flat(thread.context)} | ${flat(message.text)}`
+    ? `comment ${short(thread)} ${thread.page} ${flat(spell(thread.context))} | ${flat(message.text)}`
     : `reply ${short(thread)} ${thread.page} | ${flat(message.text)}`;
 const flipped = (thread: Stored): WatchLine => `status ${short(thread)} ${thread.status}`;
 
@@ -100,14 +179,16 @@ const now = (): string => {
   return date.toISOString();
 };
 const quiet: Effect = () => '';
-const reply: Effect = (thread, { text = '' }, author) => {
-  const message = { at: now(), author, text };
-  thread.messages.push(message);
-  return author === 'user' ? said(thread, message) : '';
+// a message under the id its sender made, else one made here
+const reply: Effect = (thread, { message = crypto.randomUUID(), text = '' }, author) => {
+  const added = { at: now(), author, id: message, text };
+  thread.messages.push(added);
+  return author === 'user' ? said(thread, added) : '';
 };
 const effects: Record<string, Effect> = {
-  anchor: (thread, { context, height, inspect, selector, width, x, y }) => {
-    Object.assign(thread, { context, height, inspect, selector, width, x, y });
+  // the pin's own fields replace the thread's: the old wire sends every one, the new only the context and the point
+  anchor: (thread, { pin }) => {
+    Object.assign(thread, pin);
     return '';
   },
   edit: (thread, { index = -1, text = '' }) => {
@@ -118,7 +199,8 @@ const effects: Record<string, Effect> = {
     Object.assign(message, { edited: now(), text });
     return said(thread, message);
   },
-  open: reply,
+  // the opening message has the thread's id
+  open: (thread, word, author) => reply(thread, { ...word, message: thread.id }, author),
   reply,
 };
 const refused = (error: string): Outcome => ({ error, lines: [], receipts: [] });
@@ -148,42 +230,54 @@ const apply = (thread: Stored, { author, detail = {}, event, name }: Move): Outc
 };
 
 /**
-A new thread from an `open` frame, as the machine starts one; `more` is what the caller keeps beside it, a screenshot.
+The owner's old frame as its move: the user's, by the machine event of its name, its fields in the store's shape.
+*/
+const owner = (detail: Detail): Move => ({
+  author: 'user',
+  detail: { index: detail.index, pin: pinned(detail), text: detail.text },
+  event: kinds[detail.name],
+  name: detail.name,
+});
+
+/**
+A new thread on `page` under `id`, pinned by `pin`, as the machine starts one; `more` is what the caller keeps beside it, a screenshot.
 */
 const birth = (
-  { context, height, inspect, page, selector, width, x, y }: Detail,
-  id: string,
+  { context, height, id, inspect, left, page, top, width }: Pick<Stored, 'id' | 'page'> & Pin,
   more: Pick<Stored, 'shot'> = {},
 ): Stored => ({
   context,
   height,
   id,
   inspect,
+  left,
   messages: [],
   page,
-  selector,
   ...more,
   ...born,
   status: 'open',
+  top,
   width,
-  x,
-  y,
 });
 
 export {
   type Move,
   type Old,
   type Outcome,
+  type Pin,
   type Stored,
   apply,
   birth,
   flipped,
   kinds,
   migrate,
+  owner,
+  pinned,
   queued,
   reading,
   refused,
   said,
+  stale,
   stateOf,
   wire,
 };

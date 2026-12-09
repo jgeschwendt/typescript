@@ -1,7 +1,7 @@
 [test]
 coverage = true
-# measured: hud-link's and verax's src, from the root or packages/verax (its test script passes this file), and the changelog
+# measured: hud's, hud-link's and verax's src, from the root or packages/verax (its test script passes this file), and the changelog
 coveragePathIgnorePatterns = [
-  "!{packages/hud-link/src/*.ts,packages/verax/src/*.ts,src/*.ts,.changeset/changelog.js}",
+  "!{packages/hud-link/src/*.ts,packages/hud/src/*.ts,packages/verax/src/*.ts,src/*.ts,.changeset/changelog.js}",
 ]
 coverageThreshold = { functions = 1.0, lines = 1.0 }

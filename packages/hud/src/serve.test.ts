@@ -2,7 +2,16 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { afterAll, expect, spyOn, test } from 'bun:test';
 import type { Thread } from './index.js';
 
-type Stored = Thread & { context?: string };
+// a thread as the old wire carries it, and as the store and the new wire hold it
+type Wired = Thread & { context?: string };
+type Kept = Pick<Thread, 'height' | 'id' | 'inspect' | 'page' | 'status' | 'width'> & {
+  context: { heading?: string; label: string; selector: string; tag: string };
+  left?: number;
+  messages: (Thread['messages'][number] & { id: string })[];
+  read: boolean;
+  top?: number;
+  turn: string;
+};
 
 const { chmodSync, mkdtempSync, statSync } = process.getBuiltinModule('node:fs');
 const { tmpdir } = process.getBuiltinModule('node:os');
@@ -11,7 +20,10 @@ const bunResponse = Response;
 const get = fetch;
 const directory = mkdtempSync(`${tmpdir()}/hud-`);
 const pages = `${directory}/docs`;
-const parse: (text: string) => Stored[] = JSON.parse;
+const parse: (text: string) => Wired[] = JSON.parse;
+const parseKept: (text: string) => Kept[] = JSON.parse;
+// the fields the old wire derives, which the store and the new wire never hold
+const wireOnly = new Set(['selector', 'state', 'x', 'y']);
 const backlog: string[] = [];
 await Bun.write(
   `${pages}/index.html`,
@@ -81,7 +93,7 @@ const post = async (path: string, body: object): Promise<[number, unknown]> => {
   });
   return [response.status, await response.json()];
 };
-const saved = async (): Promise<Stored[]> => parse(await store.text());
+const saved = async (): Promise<Kept[]> => parseKept(await store.text());
 const ids = async (): Promise<string[]> => {
   const threads = await saved();
   return threads.map(({ id }) => id);
@@ -210,6 +222,14 @@ test('a foreign Host or Origin is refused 403 on a route and on each channel; it
       opens('__hud/watch', own),
     ]),
   ).toEqual([false, false, true, true]);
+  // the new element's way in, its POST and its socket, is behind the same gate
+  const read = { body: '{"action":"read","id":"nope","page":"/"}', method: 'POST' };
+  expect([
+    await statusOf('__hud/link', { ...read, headers: { origin: foreign } }),
+    await statusOf('__hud/link', { ...read, headers: { origin: own } }),
+    await opens('__hud/link?page=/', foreign),
+    await opens('__hud/link?page=/', own),
+  ]).toEqual([403, 404, false, true]);
   await Bun.sleep(30);
 });
 
@@ -348,8 +368,21 @@ test('browser events persist, broadcast and stream; agent replies land live', as
     `status ${image} open`,
     `deleted ${lead}`,
   ]);
+  // the store holds the new element's shape, the old frame's context string read back into it; the old wire derives
+  // its own again
   const threads = await saved();
   expect(threads.find(({ id }) => id === button)).toMatchObject({
+    context: { label: 'Docs', selector: 'h1', tag: 'h1' },
+    left: 7,
+    top: 8,
+  });
+  expect(threads.find(({ id }) => id === img)?.context).toEqual({
+    heading: 'Data root',
+    label: 'Five stations',
+    selector: 'img',
+    tag: 'img',
+  });
+  expect(parse(await text('__hud/threads')).find(({ id }) => id === button)).toMatchObject({
     context: 'h1 "Docs"',
     selector: 'h1',
     x: 7,
@@ -373,13 +406,28 @@ test('browser events persist, broadcast and stream; agent replies land live', as
     { status: 'resolved' },
   ]);
   await until(() => frames.at(-1) === `status ${backlog[1]!.split(' ', 2)[1]} resolved`);
-  // the old wire is the store and, derived from it, each thread's `state`, which the store never holds
+  // the old wire is the store in that wire's shape: derived from it, each thread's `state`, `selector`, `x`, `y`
+  // and context string, none of which the store holds; the rest, each message's id included, as stored
   const served = parse(await text('__hud/threads'));
   const stored = await saved();
-  expect(served.map((thread) => ({ ...thread, state: '' }))).toEqual(
-    stored.map((thread) => ({ ...thread, state: '' })),
-  );
-  expect(stored.some((thread) => 'state' in thread)).toBe(false);
+  const derived: unknown = served.map(({ context, selector, state, x, y, ...thread }) => ({
+    ...thread,
+    selector: [selector, typeof context, typeof state],
+    x: [x, y],
+  }));
+  const held: unknown = stored.map(({ context, left, top, ...thread }) => ({
+    ...thread,
+    selector: [context.selector, 'string', 'string'],
+    x: [left, top],
+  }));
+  expect(derived).toEqual(held);
+  expect(
+    stored.flatMap((thread) => Object.keys(thread)).filter((key) => wireOnly.has(key)),
+  ).toEqual([]);
+  // the opening message has its thread's id, and no two messages share one
+  const made = stored.flatMap(({ messages }) => messages.map((message) => message.id));
+  expect(stored.every(({ id, messages }) => messages[0]?.id === id)).toBe(true);
+  expect(made.filter((id, index) => made.indexOf(id) !== index)).toEqual([]);
   expect(served.map(({ state }) => state)).toEqual([
     'open.yours.unread',
     'resolved',
@@ -482,7 +530,7 @@ test('a changed file reaches the browser as a reload frame; the client swaps css
 
 test('threads move by the thread machine: receipts, refusals, edits, boxes and deletes', async () => {
   const { frames, socket } = await listen('ws');
-  const latest = (id: string): Stored => parse(frames.at(-1)!).find((found) => found.id === id)!;
+  const latest = (id: string): Wired => parse(frames.at(-1)!).find((found) => found.id === id)!;
   const move = async (name: string, detail: object): Promise<void> => {
     const count = frames.length;
     socket.send(JSON.stringify({ ...detail, name }));
@@ -597,7 +645,7 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
 
 test('a user line delivered to a watcher is read; with none watching it stays queued', async () => {
   const { frames, socket } = await listen('ws');
-  const latest = (id: string): Stored => parse(frames.at(-1)!).find((found) => found.id === id)!;
+  const latest = (id: string): Wired => parse(frames.at(-1)!).find((found) => found.id === id)!;
   const open = async (words: string): Promise<string> => {
     const count = frames.length;
     socket.send(
@@ -656,7 +704,7 @@ test('a box comment stores its shot beside the store and serves it back; a delet
     socket.send(JSON.stringify(detail));
     await until(() => frames.length > count);
   };
-  const open = async (extra: object): Promise<Stored> => {
+  const open = async (extra: object): Promise<Wired> => {
     await move({ name: 'open', page: '/s', selector: 'h1', text: 'look', x: 1, y: 2, ...extra });
     return parse(frames.at(-1)!).at(-1)!;
   };
@@ -697,7 +745,7 @@ const inspectOf = async (): Promise<unknown[]> => {
 
 test('a comment stores the state its page attached; a re-pin replaces it', async () => {
   const { frames, socket } = await listen('ws');
-  const move = async (detail: object): Promise<Stored> => {
+  const move = async (detail: object): Promise<Wired> => {
     const count = frames.length;
     socket.send(JSON.stringify(detail));
     await until(() => frames.length > count);
@@ -725,4 +773,199 @@ test('a comment stores the state its page attached; a re-pin replaces it', async
   await move({ id, name: 'delete' });
   await move({ id: plain.id, name: 'delete' });
   socket.close();
+});
+
+// a write of `<hud-link-next>`: the JSON as text, answered by its status and whatever body came with it
+const write = async (body: object): Promise<[number, string]> => {
+  const response = await get(`${base}__hud/link`, { body: JSON.stringify(body), method: 'POST' });
+  return [response.status, await response.text()];
+};
+const parseFrame: (text: string) => Kept = JSON.parse;
+const figure = { heading: 'Data root', label: 'Five stations', selector: 'img', tag: 'img' };
+
+test("the new element's socket is its page's alone: the page's state on connect, then each change as that thread, whole, as the store holds it; a write is a POST answered 204, and one sent again adds nothing", async () => {
+  const page = await listen('link?page=/door');
+  const other = await listen('link?page=/elsewhere');
+  const bare = await listen('link');
+  const old = await listen('ws');
+  const taken = async (body: object, count = page.frames.length + 1): Promise<Kept> => {
+    expect(await write({ ...body, page: '/door' })).toEqual([204, '']);
+    await until(() => page.frames.length === count);
+    return parseFrame(page.frames.at(-1)!);
+  };
+  const again = async (body: object): Promise<void> => {
+    await taken(body, page.frames.length);
+    await Bun.sleep(30);
+  };
+  expect([page.frames, other.frames, bare.frames]).toEqual([['[]'], ['[]'], ['[]']]);
+
+  // the page makes the thread's id, and the opening message has it
+  const id = crypto.randomUUID();
+  const opened = await taken({ action: 'open', context: figure, id, text: 'hello' });
+  expect(opened).toMatchObject({
+    context: figure,
+    id,
+    messages: [{ author: 'user', id, text: 'hello' }],
+    page: '/door',
+    read: false,
+    status: 'open',
+    turn: 'agent',
+  });
+  expect(Object.keys(opened).filter((key) => wireOnly.has(key))).toEqual([]);
+  // the old way in hears of it in its own shape, a thread pinned to no point on the middle of its element
+  await until(() => old.frames.at(-1)!.includes(id));
+  expect(parse(old.frames.at(-1)!).find((found) => found.id === id)).toMatchObject({
+    context: 'img "Five stations" · under "Data root"',
+    selector: 'img',
+    state: 'open.waiting.queued',
+    x: 50,
+    y: 50,
+  });
+  const count = page.frames.length;
+  await again({ action: 'open', context: figure, id, text: 'hello, again' });
+  const stored = await saved();
+  expect(stored.filter((found) => found.id === id).map(({ messages }) => messages.length)).toEqual([
+    1,
+  ]);
+
+  // a reply goes under the id the page made; sent again it adds nothing
+  const message = crypto.randomUUID();
+  const replied = await taken({ action: 'reply', id, message, text: 'more' });
+  expect(replied.messages.map((found) => [found.id, found.text])).toEqual([
+    [id, 'hello'],
+    [message, 'more'],
+  ]);
+  await again({ action: 'reply', id, message, text: 'more, again' });
+  const edited = await taken({ action: 'edit', id, message, text: 'more!' });
+  expect(edited.messages[1]).toMatchObject({ id: message, text: 'more!' });
+  expect(edited.messages[1]?.edited).toBeDefined();
+  expect(page.frames.length).toBe(count + 2);
+
+  // the agent's routes reach the socket, its reply under an id the server makes
+  await post('read', { id });
+  await post('reply', { id, text: 'answer' });
+  await until(() => page.frames.length === count + 4);
+  const answered = parseFrame(page.frames.at(-1)!);
+  expect(answered).toMatchObject({ read: false, turn: 'user' });
+  expect(answered.messages[2]?.id).toMatch(/^[\da-f-]{36}$/u);
+
+  // a refusal is its status and an empty body: 404 for a thread the store does not hold, by its whole id, or an edit
+  // of a message the thread lacks; 409 for an edit of the agent's message or a write the machine refuses
+  await taken({ action: 'read', id });
+  expect(
+    await Promise.all(
+      [
+        { action: 'resolve', id: 'nope' },
+        { action: 'resolve', id: id.slice(0, 8) },
+        { action: 'edit', id, message: 'nope', text: 'x' },
+        { action: 'edit', id, text: 'x' },
+        { action: 'edit', id, message: answered.messages[2]?.id, text: 'x' },
+        { action: 'read', id },
+        { action: 'unheard of', id },
+      ].map(async (body) => write({ ...body, page: '/door' })),
+    ),
+  ).toEqual([
+    [404, ''],
+    [404, ''],
+    [404, ''],
+    [404, ''],
+    [409, ''],
+    [409, ''],
+    [409, ''],
+  ]);
+  await Bun.sleep(30);
+  expect(page.frames.length).toBe(count + 5);
+
+  // an anchor re-pins by the element's context and a point on it; what the old layer keeps beside them stays
+  old.socket.send(
+    JSON.stringify({
+      context: 'h1 "Docs"',
+      height: 3,
+      id,
+      name: 'anchor',
+      page: '/door',
+      selector: 'h1',
+      width: 4,
+      x: 7,
+      y: 8,
+    }),
+  );
+  await until(() => page.frames.length === count + 6);
+  expect(parseFrame(page.frames.at(-1)!)).toMatchObject({
+    context: { label: 'Docs', selector: 'h1', tag: 'h1' },
+    height: 3,
+    left: 7,
+    top: 8,
+    width: 4,
+  });
+  const moved = await taken({ action: 'anchor', context: figure, id, left: 12, top: 34 });
+  expect(moved).toMatchObject({ context: figure, height: 3, left: 12, top: 34, width: 4 });
+  await until(() => old.frames.at(-1)!.includes('"x":12'));
+  expect(parse(old.frames.at(-1)!).find((found) => found.id === id)).toMatchObject({
+    selector: 'img',
+    x: 12,
+    y: 34,
+  });
+
+  // a thread on another page never reaches this page's socket, whichever way in made or moved it
+  old.socket.send(
+    JSON.stringify({ name: 'open', page: '/elsewhere', selector: 'p', text: 'there', x: 1, y: 2 }),
+  );
+  await until(() => other.frames.length === 2);
+  const there = parseFrame(other.frames[1]!);
+  expect(there).toMatchObject({
+    context: { label: '', selector: 'p', tag: '' },
+    left: 1,
+    messages: [{ id: there.id }],
+    top: 2,
+  });
+  await post('read', { id: there.id });
+  await until(() => other.frames.length === 3);
+
+  // a write is the user's move, as the old socket's is: its watch lines, and its receipt on delivery
+  const watcher = await listen('watch');
+  const second = crypto.randomUUID();
+  const watched = await taken({ action: 'open', context: figure, id: second, text: 'hi\nthere' });
+  expect(watched.read).toBe(true);
+  const resolved = await taken({ action: 'resolve', id });
+  expect(resolved.status).toBe('resolved');
+  expect(await taken({ action: 'reopen', id })).toMatchObject({
+    read: true,
+    status: 'open',
+    turn: 'agent',
+  });
+  await taken({ action: 'reply', id, message: crypto.randomUUID(), text: 'last' });
+  expect(watcher.frames.slice(-4)).toEqual([
+    `comment ${second.slice(0, 8)} /door img "Five stations" · under "Data root" | hi there`,
+    `status ${id.slice(0, 8)} resolved`,
+    `status ${id.slice(0, 8)} open`,
+    `reply ${id.slice(0, 8)} /door | last`,
+  ]);
+
+  // a delete, from any way in, is the page's state without the thread
+  expect(await write({ action: 'delete', id, page: '/door' })).toEqual([204, '']);
+  await until(() => page.frames.at(-1)!.startsWith('['));
+  expect(parseKept(page.frames.at(-1)!).map((found) => found.id)).toEqual([second]);
+  expect(watcher.frames.at(-1)).toBe(`deleted ${id.slice(0, 8)}`);
+  expect(await write({ action: 'delete', id, page: '/door' })).toEqual([404, '']);
+  await post('delete', { id: second });
+  await until(() => page.frames.at(-1) === '[]');
+  old.socket.send(JSON.stringify({ id: there.id, name: 'delete' }));
+  await until(() => other.frames.at(-1) === '[]');
+  expect([other.frames.length, bare.frames]).toEqual([4, ['[]']]);
+  expect(parse(old.frames.at(-1)!).some((found) => [id, second, there.id].includes(found.id))).toBe(
+    false,
+  );
+
+  // nothing else rides the socket: a frame sent on it is not a move
+  const before = await ids();
+  page.socket.send(
+    JSON.stringify({ name: 'open', page: '/door', selector: 'h1', text: 'x', x: 1, y: 2 }),
+  );
+  await Bun.sleep(30);
+  expect([await ids(), page.frames.at(-1)]).toEqual([before, '[]']);
+  for (const { socket } of [bare, old, other, page, watcher]) {
+    socket.close();
+  }
+  await Bun.sleep(50);
 });

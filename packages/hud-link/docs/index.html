@@ -1096,11 +1096,10 @@
           <li>② a thread is read when its watch line is delivered, not by the agent's own write</li>
           <li>③ a page on another origin is refused <code>403</code>, never answered with CORS</li>
           <li>
-            ④ every frame carries every page's threads, and the socket carries moves, reload,
-            inspect and hello besides
+            ④ the old socket (<code>/__hud/ws</code>) is still open: each of its frames carries
+            every page's threads, and it carries moves, reload, inspect and hello besides
           </li>
-          <li>⑤ the server makes the ids, and an edit names a message by its index</li>
-          <li>⑥ without a server, threads live in the page's local storage</li>
+          <li>⑤ without a server, threads live in the page's local storage</li>
         </ol>
         <p>The rebuild, decided:</p>
         <ol class="stack">
@@ -1147,6 +1146,31 @@
             other's latest. A migrated status-only thread whose last word was the agent's waits on
             the user, unread; the user's read with nothing unread is refused; a status's four-word
             cap is not enforced
+          </li>
+          <li>
+            ⑪ the new way in is <code>/__hud/link</code>, socket and <code>POST</code>; the store
+            takes this element's shape (a <code>context</code> object, <code>left</code> and
+            <code>top</code>) and the old way in derives its own; each stored message gets an id
+            once, the opening one the thread's and the rest a random UUID; a refusal is its status
+            with an empty body, and an edit of a message the thread lacks is <code>404</code>
+          </li>
+          <li>
+            ⑫ the watcher makes its own token, in its watch URL, and the actor's writes send it back
+            in an <code>x-hud-token</code> header; the lock refuses a write only while another actor
+            holds it, so an agent's write with no actor connected is taken
+          </li>
+          <li>
+            ⑬ notices are the user's news alone, as above, with one backlog line per thread waiting
+            on the agent's read; a re-pin by the user sets <code>moved</code>, which the agent's
+            next read returns and clears
+          </li>
+          <li>
+            ⑭ the show daemon reads a thread when <code>show wait</code> hands its event to an
+            agent, or before its own reply or resolve on one never handed over
+          </li>
+          <li>
+            ⑮ the allowed origins are given by a repeatable <code>--origin &lt;url&gt;</code>, and
+            the reload socket, <code>/__hud/reload</code>, sends the changed path as plain text
           </li>
         </ol>
         <p class="docs-note">

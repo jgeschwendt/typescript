@@ -1,6 +1,7 @@
 import { type Hud, type HudEvents, type Thread, gather, pointAt, resolve } from './index.js';
+import { spell } from './anchor.js';
 import { moves } from './mount.js';
-import { apply, birth, kinds, migrate, refused, wire } from './moves.js';
+import { apply, birth, migrate, owner, pinned, refused, wire } from './moves.js';
 import { type Ask, type Detail, type Name, type Push, eventName, routes } from './protocol.js';
 
 // a dropped socket retries after this many milliseconds
@@ -43,7 +44,7 @@ const contextOf = (element: Element): string => {
   const heading = [...element.ownerDocument.querySelectorAll('h1, h2, h3, h4, h5, h6')].findLast(
     (candidate) => candidate.compareDocumentPosition(element) === Node.DOCUMENT_POSITION_FOLLOWING,
   );
-  return `${element.localName} "${label}"${heading ? ` · under "${textOf(heading)}"` : ''}`;
+  return spell({ heading: heading && textOf(heading), label, tag: element.localName });
 };
 
 const shotOf = ({ shot }: Detail): Pick<Detail, 'shot'> => (shot === undefined ? {} : { shot });
@@ -188,12 +189,12 @@ The owner's move on the browser's own threads, through the thread machine as the
 */
 const move = (live: Live, detail: Detail): void => {
   const born =
-    detail.name === 'open' ? birth(detail, crypto.randomUUID(), shotOf(detail)) : undefined;
+    detail.name === 'open'
+      ? birth({ ...pinned(detail), id: crypto.randomUUID(), page: detail.page }, shotOf(detail))
+      : undefined;
   const found = born ? undefined : live.held.find(({ id }) => id === detail.id);
   const thread = born ?? (found && migrate(found));
-  const { error, gone = false } = thread
-    ? apply(thread, { author: 'user', detail, event: kinds[detail.name], name: detail.name })
-    : refused('no such thread');
+  const { error, gone = false } = thread ? apply(thread, owner(detail)) : refused('no such thread');
   if (thread && error === undefined) {
     const next = gone ? [] : [wire(thread)];
     live.held = [

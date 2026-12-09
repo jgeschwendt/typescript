@@ -4,15 +4,19 @@ import {
   type Move,
   type Old,
   type Outcome,
+  type Pin,
   type Stored,
   birth,
   flipped,
   kinds,
   migrate,
+  owner,
+  pinned,
   queued,
   reading,
   refused,
   said,
+  stale,
   stateOf,
   apply as step,
   wire,
@@ -22,6 +26,7 @@ import {
   type AgentRequest,
   type Answer,
   type Detail,
+  type Name,
   type Push,
   type Refusal,
   type WatchLine,
@@ -30,6 +35,15 @@ import {
 
 type Reply = Inspect | null | undefined;
 type Route = [name: AgentMove, event: Event];
+// a write of `<hud-link-next>`, the body of its `POST`: the action and the thread's id, with `context` (and `text`)
+// for an `open`, `context`, `left` and `top` for an `anchor`, `message` and `text` for an `edit` or a `reply`
+type Write = Pick<Pin, 'context' | 'left' | 'top'> & {
+  action: Name;
+  id: string;
+  message?: string;
+  page: string;
+  text?: string;
+};
 
 const { existsSync, mkdirSync, renameSync, rmSync, statSync, watch, writeFileSync } =
   process.getBuiltinModule('node:fs');
@@ -41,6 +55,7 @@ const headers = { 'cache-control': 'no-store' };
 const channels = new Set<string>([routes.watch, routes.ws]);
 const load: (text: string) => Old[] = JSON.parse;
 const read: (text: string) => AgentRequest = JSON.parse;
+const written: (text: string) => Write = JSON.parse;
 // every frame a browser is sent is one of the protocol's
 const push = (frame: Push): string => JSON.stringify(frame);
 const frameOf: (text: string) => Answer | Detail = JSON.parse;
@@ -69,7 +84,7 @@ const shotName = /^(?<id>[\w-]+)\.png$/u;
 const pngData = /^data:image\/png;base64,(?<base64>[\w+/=]+)$/u;
 
 /**
-The store's threads in the thread machine's fields (moves.ts `migrate`). A store from before them, or one still holding the user's own receipt (`seen`), is rewritten at once, the file as it was kept beside it as `<store>.bak`, written once and never over an earlier copy.
+The store's threads in the thread machine's fields and `<hud-link-next>`'s shape (moves.ts `migrate`). A store from before either (a thread in the old wire's shape, a message with no id), or one still holding the user's own receipt (`seen`), is rewritten at once, the file as it was kept beside it as `<store>.bak`, written once and never over an earlier copy.
 */
 const threads: Stored[] = [];
 const save = (): void => {
@@ -80,11 +95,7 @@ const recall = async (): Promise<[text: string, stored: Stored[], isOld: boolean
   try {
     const text = await Bun.file(store).text();
     const stored = load(text);
-    return [
-      text,
-      stored.map((thread) => migrate(thread)),
-      stored.some(({ seen, turn }) => seen !== undefined || turn === undefined),
-    ];
+    return [text, stored.map((thread) => migrate(thread)), stored.some((thread) => stale(thread))];
   } catch {
     // missing or unreadable: no threads
     return ['', [], false];
@@ -128,24 +139,35 @@ const apply = (thread: Stored, move: Move): Outcome => {
   return outcome;
 };
 
-// the threads frame of the old wire: every thread, each with its derived `state`
+// the threads frame of the old wire: every thread in that wire's shape, each with its derived `state`
 const framed = (): string => push(threads.map((thread) => wire(thread)));
 
+// the channel of `<hud-link-next>`'s sockets on `page`, a socket's data and its topic: the route and the page
+const doorway = `${routes.link}?page=`;
+const doorOf = (page: string): string => `${doorway}${page}`;
+// the state frame of the new wire: the threads of `page`, as stored
+const paged = (page: string): string =>
+  JSON.stringify(threads.filter((thread) => thread.page === page));
+
 /**
-Persist, publish the threads to every browser and `lines` to every watcher, and mark `receipts` read by the agent when one is watching; returns the threads frame.
+Persist what `outcome` left of the `moved` threads: mark its receipts read by the agent when one is watching, publish the threads to every old browser, each changed thread, whole, to the new sockets on its page (the page's state for a deleted one) and the lines to every watcher; returns the old wire's threads frame.
 */
 const commit = (
   to: Bun.Server<string> | Bun.ServerWebSocket<string>,
-  lines: WatchLine[],
-  receipts: Stored[] = [],
+  { gone, lines, receipts }: Outcome,
+  moved: Stored[],
 ): string => {
-  const delivered = watching.size > 0 ? receipts : [];
-  for (const thread of delivered) {
-    apply(thread, reading);
-  }
+  // a receipt whose thread the agent had read already changes nothing
+  const delivered = (watching.size > 0 ? receipts : []).filter(
+    (thread) => apply(thread, reading).error === undefined,
+  );
   const frame = framed();
+  const changed = new Set([...moved, ...delivered]);
   save();
   to.publish(routes.ws, frame);
+  for (const thread of changed) {
+    to.publish(doorOf(thread.page), gone === true ? paged(thread.page) : JSON.stringify(thread));
+  }
   for (const line of lines) {
     to.publish(routes.watch, line);
   }
@@ -170,16 +192,70 @@ const agent = (bun: Bun.Server<string>, [name, event]: Route, detail: AgentReque
   if (!thread || found.length > 1) {
     return fail(thread ? 409 : 404, `${found.length} threads match`);
   }
-  const { error, gone, lines } = apply(thread, { author: 'agent', detail, event, name });
-  if (error !== undefined) {
-    return fail(409, error);
+  const outcome = apply(thread, { author: 'agent', detail, event, name });
+  if (outcome.error !== undefined) {
+    return fail(409, outcome.error);
   }
-  commit(bun, lines);
+  commit(bun, { ...outcome, receipts: [] }, [thread]);
   // the old wire answers a delete with the thread it deleted, said so in its `state`
   return Response.json(
-    { ...wire(thread), ...(gone === true && { state: 'deleted' }) },
+    { ...wire(thread), ...(outcome.gone === true && { state: 'deleted' }) },
     { headers },
   );
+};
+
+// a write of the new wire answered: its status and nothing else, a refusal's too
+const answer = (status: number): Response => new Response(undefined, { headers, status });
+
+/**
+What a write is answered before the machine is asked, `index` the place of the message it names: 404 for a thread the store does not hold, or an edit of a message the thread lacks; 204 for an `open` or a `reply` sent again, under an id the store already holds, which adds nothing; else undefined.
+*/
+const unasked = (action: Name, isHeld: boolean, index: number): number | undefined => {
+  if ((!isHeld && action !== 'open') || (action === 'edit' && index === -1)) {
+    return 404;
+  }
+  return (isHeld && action === 'open') || (action === 'reply' && index !== -1) ? 204 : undefined;
+};
+
+/**
+A write as the user's move: the machine event of its action, its message by place for an edit and by the page's id for a reply, its pin the context and the point alone.
+*/
+const moveOf = (
+  { action, context, left, message, text: words, top }: Write,
+  index: number,
+): Move => ({
+  author: 'user',
+  detail: { index, message, pin: { context, left, top }, text: words },
+  event: kinds[action],
+  name: action,
+});
+
+/**
+The user's `move` of `thread` through the machine, a new thread's `open` joining the store: 204, what it changed reaching every way in as an old socket's move does; 409 when the machine refuses it, or it edits the agent's message.
+*/
+const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
+  const outcome = apply(thread, move);
+  if (outcome.error !== undefined) {
+    return 409;
+  }
+  if (move.name === 'open') {
+    threads.push(thread);
+  }
+  commit(bun, outcome, [thread]);
+  return 204;
+};
+
+/**
+A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it; answered by its status alone.
+*/
+const door = (bun: Bun.Server<string>, body: string): Response => {
+  const write = written(body);
+  const { action, context, id, message, page } = write;
+  const held = threads.find((thread) => thread.id === id);
+  const thread = held ?? birth({ context, id, page });
+  const index = thread.messages.findIndex((found) => found.id === message);
+  const status = unasked(action, held !== undefined, index);
+  return answer(status ?? taken(bun, thread, moveOf(write, index)));
 };
 
 const missing = (): Response => new Response('not found', { headers, status: 404 });
@@ -369,7 +445,7 @@ A new thread from an `open` frame, born in the machine's first state; returns it
 */
 const born = (detail: Detail): string => {
   const id = crypto.randomUUID();
-  threads.push(birth(detail, id, stash(id, detail.shot)));
+  threads.push(birth({ ...pinned(detail), id, page: detail.page }, stash(id, detail.shot)));
   return id;
 };
 
@@ -377,7 +453,7 @@ const born = (detail: Detail): string => {
 const links = new Map<string, WebSocket>();
 
 /**
-Upgrade a hud channel under its path; any other upgrade (an upstream is set) opens the matching socket to the upstream, same path and search, the requested subprotocols and the Origin forwarded.
+Upgrade a hud channel under its path, `<hud-link-next>`'s under its path and page; any other upgrade (an upstream is set) opens the matching socket to the upstream, same path and search, the requested subprotocols and the Origin forwarded.
 */
 const dial = (request: Request, { pathname, search }: URL): WebSocket => {
   const link = construct(WebSocket, [
@@ -391,9 +467,18 @@ const dial = (request: Request, { pathname, search }: URL): WebSocket => {
   return link;
 };
 
+// a hud channel's data, undefined for any other path: its path, `<hud-link-next>`'s with its page
+const channelOf = ({ pathname, searchParams }: URL): string | undefined => {
+  if (pathname === routes.link) {
+    return doorOf(searchParams.get('page') ?? '');
+  }
+  return channels.has(pathname) ? pathname : undefined;
+};
+
 const upgrade = (request: Request, url: URL, bun: Bun.Server<string>): boolean => {
-  if (channels.has(url.pathname)) {
-    return bun.upgrade(request, { data: url.pathname });
+  const data = channelOf(url);
+  if (data !== undefined) {
+    return bun.upgrade(request, { data });
   }
   const link = dial(request, url);
   const id = crypto.randomUUID();
@@ -440,27 +525,48 @@ const hear = (socket: Bun.ServerWebSocket<string>, data: Buffer | string): void 
     answered(socket, detail);
     return;
   }
-  const [thread] = matching(detail.name === 'open' ? born(detail) : detail.id);
-  const { error, lines, receipts } = thread
-    ? apply(thread, { author: 'user', detail, event: kinds[detail.name], name: detail.name })
-    : refused('no such thread');
-  socket.send(error === undefined ? commit(socket, lines, receipts) : framed());
+  const moved = matching(detail.name === 'open' ? born(detail) : detail.id).slice(0, 1);
+  const outcome = moved[0] ? apply(moved[0], owner(detail)) : refused('no such thread');
+  socket.send(outcome.error === undefined ? commit(socket, outcome, moved) : framed());
 };
 
-const greet = (socket: Bun.ServerWebSocket<string>): void => {
-  socket.subscribe(socket.data);
-  if (socket.data === routes.ws) {
-    socket.send(framed());
-    return;
-  }
+// a watcher's join: the backlog, each thread it was sent read
+const attend = (socket: Bun.ServerWebSocket<string>): void => {
   watching.add(socket);
   const lines = unanswered();
   for (const [, line] of lines) {
     socket.send(line);
   }
   if (lines.length > 0) {
-    commit(socket, [], [...new Set(lines.map(([thread]) => thread))]);
+    commit(socket, { lines: [], receipts: [...new Set(lines.map(([thread]) => thread))] }, []);
   }
+};
+
+const greet = (socket: Bun.ServerWebSocket<string>): void => {
+  socket.subscribe(socket.data);
+  if (socket.data === routes.ws) {
+    socket.send(framed());
+  } else if (socket.data.startsWith(doorway)) {
+    // the new wire's join: the page's state, then each change published to its channel, and nothing else
+    socket.send(paged(socket.data.slice(doorway.length)));
+  } else {
+    attend(socket);
+  }
+};
+
+/**
+A `POST` the server takes itself: an agent's move on its route, or a write of `<hud-link-next>` on its own.
+*/
+const posted = async (
+  request: Request,
+  bun: Bun.Server<string>,
+  pathname: string,
+): Promise<Response | undefined> => {
+  const route = agents.get(pathname);
+  if (route) {
+    return agent(bun, route, read(await request.text()));
+  }
+  return pathname === routes.link ? door(bun, await request.text()) : undefined;
 };
 
 const server = Bun.serve<string>({
@@ -470,17 +576,14 @@ const server = Bun.serve<string>({
     }
     const url = new URL(request.url);
     const { pathname } = url;
-    const route = agents.get(pathname);
-    const page = pages[pathname];
-    if (channels.has(pathname) || (upstream && request.headers.get('upgrade') === 'websocket')) {
+    const isSocket = request.headers.get('upgrade') === 'websocket';
+    if (channels.has(pathname) || (isSocket && (upstream || pathname === routes.link))) {
       return upgrade(request, url, bun) ? undefined : missing();
     }
-    if (route) {
-      return agent(bun, route, read(await request.text()));
-    }
     return (
+      (await posted(request, bun, pathname)) ??
       (await shotFile(pathname)) ??
-      page?.(url) ??
+      pages[pathname]?.(url) ??
       framing(request) ??
       (upstream ? relay : serveFile)(request, url)
     );
@@ -500,7 +603,10 @@ const server = Bun.serve<string>({
         forward(link, data);
         return;
       }
-      hear(socket, data);
+      // the new wire's socket only listens: its writes are POSTs
+      if (!socket.data.startsWith(doorway)) {
+        hear(socket, data);
+      }
     },
     open: (socket) => {
       const link = links.get(socket.data);
