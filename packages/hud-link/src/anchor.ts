@@ -31,6 +31,46 @@ const placeOf = (element: Element, point: Point): Point => {
 };
 
 /**
+A box on an element: the point of its near corner, and its `width` and `height`, each a percent of the element's box.
+*/
+type Box = Point & { height: number; width: number };
+
+/**
+Where a comment is aimed on an element: a point, or with a `width` and a `height` the box that starts there.
+*/
+type Aim = Point & Partial<Pick<Box, 'height' | 'width'>>;
+
+/**
+A rectangle in the viewport, by its four sides, in CSS pixels.
+*/
+type Span = Pick<DOMRect, 'bottom' | 'left' | 'right' | 'top'>;
+
+/**
+The box of the viewport rectangle `span` on `element`'s box, each side a percent of it, clamped to the box, to a hundredth.
+*/
+const boxOf = (element: Element, { bottom, left, right, top }: Span): Box => {
+  const start = pointOf(element, { left, top });
+  const end = pointOf(element, { left: right, top: bottom });
+  return {
+    ...start,
+    height: Math.round((end.top - start.top) * hundredths) / hundredths,
+    width: Math.round((end.left - start.left) * hundredths) / hundredths,
+  };
+};
+
+/**
+The smallest element at or above `element` whose box holds the viewport rectangle `span`.
+*/
+const holding = (element: Element, span: Span): Element => {
+  const { bottom, left, right, top } = element.getBoundingClientRect();
+  const { parentElement } = element;
+  return parentElement &&
+    (left > span.left || top > span.top || right < span.right || bottom < span.bottom)
+    ? holding(parentElement, span)
+    : element;
+};
+
+/**
 Whether `node` or a box above it clips the viewport place `at` away: a frame scrolled past the anchor.
 */
 const isClipped = (node: Element | null, at: Point): boolean => {
@@ -110,4 +150,17 @@ const nearest = ({
   );
 };
 
-export { type Point, isClipped, isVisible, nearest, placeOf, pointOf, resolve };
+export {
+  type Aim,
+  type Box,
+  type Point,
+  type Span,
+  boxOf,
+  holding,
+  isClipped,
+  isVisible,
+  nearest,
+  placeOf,
+  pointOf,
+  resolve,
+};

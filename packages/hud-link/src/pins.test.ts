@@ -475,5 +475,5 @@ test('leaving the document takes the pins off and ends what they attached; conne
   document.body.append(element);
   say([thread('b', '#top')]);
   expect(pinsOf(element).map((each) => label(each))).toEqual(['1']);
-  expect([...element.shadowRoot!.children].map(({ id }) => id)).toEqual(['pins']);
+  expect([...element.shadowRoot!.children].map(({ id }) => id)).toEqual(['pins', 'picker']);
 });
