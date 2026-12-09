@@ -69,9 +69,8 @@
           server's shell and the page a frame under it: every step runs once for the tab, ⑥ again
           for each page the frame loads. The server holds nothing for the page until the owner's
           first thread. The last column is the step as a GenServer:
-          <code class="code">init</code> is everything before the link, the link is one
-          <code class="code">call</code>, and every later frame is
-          <code class="code">handle_info</code>.
+          <code class="code">init</code> is everything before the link, the link one
+          <code class="code">call</code>, every later frame <code class="code">handle_info</code>.
         </p>
         <div class="table-wrap">
           <table data-table>
@@ -228,9 +227,9 @@
             <noscript><p class="docs-note">The figure needs JavaScript.</p></noscript>
           </div>
           <figcaption>
-            As built, from the machine itself: the structure on the left, the states on the right. ▾
-            opens or closes a state in both; ↳ before a name marks where a region starts, · a move
-            that stays put.
+            As built from the machine itself: structure on the left, states on the right. ▾ opens or
+            closes a state in both; ↳ before a name marks where a region starts, · a move that stays
+            put.
           </figcaption>
         </figure>
       </section>
@@ -239,9 +238,9 @@
         <header><h2 class="h2">Outer layer</h2></header>
         <p class="docs-note">
           The server owns each thread: one <code class="code">thread</code> machine per thread, kept
-          in its store. Every tab mirrors it through the <code class="code">threads</code> frame,
-          and feeds it with its drafts, sent over the tab's socket, while the agent feeds it over
-          HTTP and hears back on a watch line. In local mode, and on a static page, the tab runs the
+          in its store. Every tab mirrors it through the <code class="code">threads</code> frame and
+          feeds it drafts over the tab's socket; the agent feeds it over HTTP and hears back on a
+          watch line. In local mode, and on a static page, the tab runs the
           <code class="code">thread</code> machine itself and nothing crosses to the server.
         </p>
         <figure class="figure">
@@ -249,9 +248,8 @@
             <noscript><p class="docs-note">The figure needs JavaScript.</p></noscript>
           </div>
           <figcaption>
-            As built: three places, with the thread machine drawn where it runs, on the server when
-            linked and in the tab when local or static. Hover or focus a machine or an arrow to
-            light what it touches.
+            As built: three places, the thread machine drawn where it runs. Hover or focus a machine
+            or an arrow to light what it touches.
           </figcaption>
         </figure>
       </section>

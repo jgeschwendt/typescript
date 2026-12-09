@@ -487,11 +487,9 @@ input Signup {
       <section class="docs-section" id="guarantees">
         <header><h2 class="h2">Guarantees</h2></header>
         <p class="docs-note">
-          Validation never throws and never returns a wrong verdict. A throwing callback, hostile
-          getter or exhausted stack is an issue, and every limit fails closed: nesting past 512 is
-          <code class="code">Too deep</code>, work past 10 million steps
-          <code class="code">Too complex</code>, and issues stop at 100. The
-          <a class="link" href="contract.html">contract</a> states each limit exactly.
+          Validation never throws and never returns a wrong verdict: a throwing callback, hostile
+          getter or exhausted stack is an issue, and every limit fails closed. The
+          <a class="link" href="contract.html#limits">contract</a> states each limit.
         </p>
         <pre class="snippet" data-ts><code>const hostile = {
   age: null,

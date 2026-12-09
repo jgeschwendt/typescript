@@ -130,17 +130,14 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
         <p class="docs-note">
           The <code class="code">dandori</code> bin keys the working tree, skips every gate whose
           pass is logged at that key, runs the rest cheapest-expected-first and stops at the first
-          failure. The engine knows no tool: the repo's
-          <code class="code">dandori.config.ts</code> exports the <code class="code">fixers</code>,
-          the <code class="code">gates</code> (stele with <code class="code">stamp: false</code>)
-          and the <code class="code">inputs</code> the key hashes beside the tree (<code
-            class="code"
-            >.env</code
-          >). The name is Japanese 段取り, the plans and procedure for a job: its steps arranged in
-          order. Two callers: the agent's Stop hook runs fix mode at the end of every turn and hands
-          a failure back as the reason to keep working; hk's pre-push runs verify mode, which on a
-          tree the agent loop already passed is a lookup. A third hook formats each file the agent
-          edits.
+          failure. The engine knows no tool: <code class="code">dandori.config.ts</code> exports the
+          <code class="code">fixers</code>, the <code class="code">gates</code> (stele with
+          <code class="code">stamp: false</code>) and the <code class="code">inputs</code> the key
+          hashes beside the tree (<code class="code">.env</code>). The name is Japanese 段取り, the
+          plans and procedure for a job: its steps arranged in order. Two callers: the agent's Stop
+          hook runs fix mode at the end of every turn and hands a failure back as the reason to keep
+          working; hk's pre-push runs verify mode, a lookup on a tree the agent loop already passed.
+          A third hook formats each file the agent edits.
         </p>
         <figure class="figure">
           <div class="drawing">
@@ -220,9 +217,8 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
             </svg>
           </div>
           <figcaption>
-            Both modes reach the same key for the same tree, so the passes stamped at the end of a
-            turn are what pre-push finds. The log lives under the Git common dir, shared by every
-            worktree and never in a tree.
+            Both modes key the same tree alike, so pre-push finds the turn's stamps. The log lives
+            under the Git common dir, shared by every worktree and never in a tree.
           </figcaption>
         </figure>
         <table data-table>
@@ -291,8 +287,8 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           recorded pass may be reused.
         </p>
         <p class="docs-note">
-          <em>Proof.</em> Git's tree hash is a hash of every path, mode and blob in the tree, so
-          equal hashes mean equal trees unless two trees collide. A deterministic
+          <em>Proof.</em> Git's tree hash covers every path, mode and blob in the tree, so equal
+          hashes mean equal trees unless two collide. A deterministic
           <span class="math">g</span> that reads only the tree and the key's other inputs gives
           equal results on equal inputs. ∎
         </p>
@@ -300,16 +296,15 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           This is the verifying trace of Mokhov, Mitchell and Peyton Jones,
           <a class="link" href="https://doi.org/10.1145/3236774">Build Systems à la Carte</a> (ICFP
           2018, §4.2.2), which records the hashes of a task's dependencies and rebuilds when one
-          changes. Here the dependency set of every gate is the whole tree: an over-approximation,
-          so sound but not minimal. An edit to a README re-runs the tests.
+          changes. Here every gate's dependency set is the whole tree: an over-approximation, so
+          sound but not minimal. An edit to a README re-runs the tests.
         </p>
         <p class="docs-note">
           <strong>Corollary.</strong> The key's tree is
           <code class="code">git write-tree</code> after <code class="code">git add -A</code> into a
           copy of the index. Committing that state with <code class="code">git add -A</code>
           writes the same tree object, so the dirty tree's key equals
-          <code class="code">HEAD^{tree}</code> after the commit and the pass earned in the agent
-          loop is the stamp pre-push finds. The real index is never written.
+          <code class="code">HEAD^{tree}</code> after the commit. The real index is never written.
         </p>
       </section>
 
@@ -356,17 +351,18 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           </div>
           <figcaption>
             Dashed boxes run only when the gate before them passes. The first order is cheaper
-            exactly when the difference is negative, that is when cᵢ/pᵢ &lt; cⱼ/pⱼ.
+            exactly when the difference is negative: cᵢ/pᵢ &lt; cⱼ/pⱼ.
           </figcaption>
         </figure>
         <p class="docs-note">
           <em>Proof.</em> For an order σ of independent gates the expected cost is
           <span class="math">E(σ) = Σₖ c_σₖ · Πₗ&lt;ₖ (1 − p_σₗ)</span>. Swap the adjacent gates
           <span class="math">i, j</span> at positions <span class="math">k, k+1</span>. Every term
-          before <span class="math">k</span> is unchanged; every term after
-          <span class="math">k+1</span> carries the factor <span class="math">(1−pᵢ)(1−pⱼ)</span> in
-          either order, so it is unchanged too. With <span class="math">P</span> the probability the
-          prefix passes, only <span class="math">P[cᵢ + (1−pᵢ)cⱼ]</span> becomes
+          before <span class="math">k</span> is unchanged, and so is every term after
+          <span class="math">k+1</span>, which carries the factor
+          <span class="math">(1−pᵢ)(1−pⱼ)</span> in either order. With
+          <span class="math">P</span> the probability the prefix passes, only
+          <span class="math">P[cᵢ + (1−pᵢ)cⱼ]</span> becomes
           <span class="math">P[cⱼ + (1−pⱼ)cᵢ]</span>, and the first minus the second is
           <span class="math">P(pⱼcᵢ − pᵢcⱼ)</span>. So an adjacent pair out of ascending
           <span class="math">c/p</span> order can be swapped without raising the cost. Any order
@@ -401,7 +397,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
         <p class="docs-note">
           <strong>Proposition 3.</strong> One validation pass is enough. The tests write no source,
           so the tree is the same before and after them and, by Proposition 1, every static gate
-          returns what it returned on the first pass; a second pass is redundant.
+          returns what it returned on the first pass.
         </p>
         <p class="docs-note">
           The fixers need a fixpoint <span class="math">F(t) = t</span> for
@@ -417,7 +413,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
         <p class="docs-note">
           Every run of <code class="code">mise run check</code> is one OpenTelemetry trace through
           <code class="code">floodgate span</code>: a <code class="code">check</code> span with each
-          gate that actually ran nested under it (<code class="code">bun.test</code>,
+          gate that ran nested under it (<code class="code">bun.test</code>,
           <code class="code">oxfmt</code>, <code class="code">oxlint</code>,
           <code class="code">stele</code>, <code class="code">tsc</code>), so floodgate's page shows
           which gate costs the time and memory. <code class="code">dandori.config.ts</code> wraps
@@ -428,9 +424,9 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           PATH and else the command itself.
         </p>
         <p class="docs-note">
-          A stamped gate is a lookup, never run, so it has no span: on an unchanged tree the trace
-          holds <code class="code">check</code> and the unstamped <code class="code">stele</code>
-          gate only.
+          A stamped gate never runs, so it has no span: on an unchanged tree the trace holds
+          <code class="code">check</code> and the unstamped <code class="code">stele</code> gate
+          only.
         </p>
       </section>
 
@@ -487,9 +483,9 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           as from the tree, and a stamped failure would hold until the tree changed; re-running it
           costs one gate, while trusting it could block a good tree. stele checks that each claim's
           anchor is unchanged since the commit it was stamped at, so its verdict depends on history
-          the tree does not carry; it runs every time, at 0.2 s. Pre-push verifies the working tree,
-          which is the pushed tree when everything is committed; a pre-commit hook that reformats on
-          commit only costs a re-run, since dandori keys what it sees.
+          the tree does not carry; it runs every time. Pre-push verifies the working tree, which is
+          the pushed tree when everything is committed; a pre-commit hook that reformats on commit
+          only costs a re-run, since dandori keys what it sees.
         </p>
       </section>
 

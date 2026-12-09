@@ -181,8 +181,7 @@
         <header><h2 class="h2">Run</h2></header>
         <p class="docs-note">
           From the repo root, under the pinned runtimes. Without
-          <code class="code">--base</code> it measures the working copy alone; with it, a second
-          copy of <code class="code">src</code> against the working copy.
+          <code class="code">--base</code> it measures the working copy alone.
         </p>
         <pre class="snippet"><code>mise x -- bun packages/verax/bench/run.ts
 mise x -- node packages/verax/bench/run.ts --filter list --time 3000
@@ -270,8 +269,8 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
           A real program holds many schemas, so the engine sees many shapes at each call site.
           Before timing, every schema runs <code class="code">is</code>,
           <code class="code">validate</code> and <code class="code">parse</code> twenty times on
-          both inputs, beside lists and records of five more leaves. Without that, a case measured
-          alone flatters itself: a 1 000-item <code class="code">list(int())</code> ran
+          both inputs, beside lists and records of five more leaves. A case measured alone flatters
+          itself: a 1 000-item <code class="code">list(int())</code> ran
           <code class="code">is</code> in 287 ns on bun and 262 ns on node as the only list schema,
           and in 1 530 and 4 189 ns once five others had run (probe, 2026-11-23). Adding the warm-up
           moved <code class="code">list-int</code>, ns per call:
@@ -323,12 +322,12 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
           keep the shared loop.
         </p>
         <p class="docs-note">
-          The A/B below is the source on main before the bench (7bbcd0a) against the merged
-          verax-publish branch, <code class="code">--time 2000</code>, bun 1.4.4 and node 24, one
-          Apple-silicon Mac, 2026-11-23. Lists of scalars run 31–71 % faster on bun and 46–81 % on
-          node (node <code class="code">list-int.is.valid</code> 4 327 → 834 ns). Every other row is
-          within −2.5 % to +3.3 %; the worst slowdown is <code class="code">coerce.is.valid</code>,
-          +1.9 % on bun and +3.3 % on node.
+          The A/B below is main before the bench (7bbcd0a) against the merged verax-publish branch,
+          <code class="code">--time 2000</code>, bun 1.4.4 and node 24, one Apple-silicon Mac,
+          2026-11-23. Lists of scalars run 31–71 % faster on bun and 46–81 % on node (node
+          <code class="code">list-int.is.valid</code> 4 327 → 834 ns). Every other row is within
+          −2.5 % to +3.3 %; the worst slowdown is <code class="code">coerce.is.valid</code>, +1.9 %
+          on bun and +3.3 % on node.
         </p>
         <figure>
           <div class="chart" id="chart"></div>
@@ -343,8 +342,7 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
         <div data-results="2026-11-23-bun.json" data-title="every case, bun"></div>
         <div data-results="2026-11-23-node.json" data-title="every case, node"></div>
         <p class="docs-note">
-          Two choices inside the kept change were measured too. Sharing one Int and one Float test
-          function between the loops made bun
+          Sharing one Int and one Float test function between the loops made bun
           <code class="code">recursive.validate.invalid</code> 3.8–4.9 % slower in repeated runs, so
           each leaf keeps its own. The rejection path sizes its output array up front for the leaf
           loops only: growing it cut node's <code class="code">list-int.validate.invalid</code>
@@ -358,8 +356,8 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
         <p class="docs-note">
           <code class="code">tuple</code> leaves the existing cases where they were: against the
           source before it, the mean Δ is +0.07 % on bun and −0.22 % on node, and the few rows past
-          ± go both ways, within what noise gives. Default <code class="code">--time</code>, bun
-          1.4.5 and node 24, 2026-11-25.
+          ± go both ways, within noise. Default <code class="code">--time</code>, bun 1.4.5 and node
+          24, 2026-11-25.
         </p>
         <p class="docs-note">
           Its own groups: <code class="code">tuple</code> holds the six leaves of
