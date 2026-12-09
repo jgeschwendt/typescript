@@ -6,6 +6,7 @@
     <title>verax — docs</title>
     <link rel="stylesheet" href="https://gigantic.dev/ui/ui.css" />
     <link rel="stylesheet" href="https://gigantic.dev/ui/docs.css" />
+    <script src="https://gigantic.dev/ui/theme.js"></script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23345c7a'/%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
@@ -41,22 +42,6 @@
   </head>
   <body data-page="docs">
     <svg xmlns="http://www.w3.org/2000/svg" style="display: none" aria-hidden="true">
-      <!-- Phosphor Icons (regular), MIT (c) 2023 Phosphor Icons — via jgeschwendt/ui icons/ -->
-      <symbol id="ph-circle-half" viewBox="0 0 256 256" fill="currentColor">
-        <path
-          d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm8,16.37a86.4,86.4,0,0,1,16,3V212.67a86.4,86.4,0,0,1-16,3Zm32,9.26a87.81,87.81,0,0,1,16,10.54V195.83a87.81,87.81,0,0,1-16,10.54ZM40,128a88.11,88.11,0,0,1,80-87.63V215.63A88.11,88.11,0,0,1,40,128Zm160,50.54V77.46a87.82,87.82,0,0,1,0,101.08Z"
-        />
-      </symbol>
-      <symbol id="ph-moon" viewBox="0 0 256 256" fill="currentColor">
-        <path
-          d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"
-        />
-      </symbol>
-      <symbol id="ph-sun" viewBox="0 0 256 256" fill="currentColor">
-        <path
-          d="M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z"
-        />
-      </symbol>
       <symbol
         id="verax-check"
         viewBox="0 0 256 256"
@@ -77,17 +62,6 @@
         verax <small>· docs</small>
       </h1>
       <span class="spacer"></span>
-      <div class="segmented" role="group" aria-label="theme">
-        <button type="button" data-theme-set="light" aria-pressed="false" title="light">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-sun" /></svg>light
-        </button>
-        <button type="button" data-theme-set="auto" aria-pressed="true" title="follow the system">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-circle-half" /></svg>auto
-        </button>
-        <button type="button" data-theme-set="dark" aria-pressed="false" title="dark">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-moon" /></svg>dark
-        </button>
-      </div>
     </header>
 
     <main class="docs-shell" data-container>
@@ -118,8 +92,8 @@
       <section class="docs-section" id="start">
         <header><h2 class="h2">Start</h2></header>
         <p class="docs-note">
-          A schema is a value and a type. <code class="code">parse</code> returns the data or
-          throws; <code class="code">validate</code> returns every issue, with its path.
+          A schema is a value and a type. <code>parse</code> returns the data or throws;
+          <code>validate</code> returns every issue, with its path.
         </p>
         <pre
           class="snippet"
@@ -150,8 +124,7 @@ console.log(validate({ age: 1.5, tags: [1] }, User));</code></pre>
       <section class="docs-section" id="types">
         <header><h2 class="h2">Types</h2></header>
         <p class="docs-note">
-          <code class="code">int</code> is signed 32-bit, <code class="code">float</code> finite,
-          <code class="code">id</code> a string.
+          <code>int</code> is signed 32-bit, <code>float</code> finite, <code>id</code> a string.
         </p>
         <pre
           class="snippet"
@@ -183,10 +156,9 @@ console.log({
   unknown: true,
 }</pre>
         <p class="docs-note">
-          Every field is non-null unless wrapped: <code class="code">nullable</code> may be
-          <code class="code">null</code>, <code class="code">optional</code> may be absent.
-          <code class="code">record</code> checks every value under any key;
-          <code class="code">tuple</code> an array of exactly its items, each by its own schema.
+          Every field is non-null unless wrapped: <code>nullable</code> may be <code>null</code>,
+          <code>optional</code> may be absent. <code>record</code> checks every value under any key;
+          <code>tuple</code> an array of exactly its items, each by its own schema.
         </p>
         <pre
           class="snippet"
@@ -217,9 +189,9 @@ console.log({
       <section class="docs-section" id="objects">
         <header><h2 class="h2">Objects</h2></header>
         <p class="docs-note">
-          An <code class="code">object</code> is exact: an unknown key is an issue. Its name emits
-          it in SDL and names it in errors. A recursive one makes the field a getter and states its
-          type, which TypeScript cannot infer through a cycle.
+          An <code>object</code> is exact: an unknown key is an issue. Its name emits it in SDL and
+          names it in errors. A recursive one makes the field a getter and states its type, which
+          TypeScript cannot infer through a cycle.
         </p>
         <pre class="snippet" data-ts><code>import type { Schema } from 'verax';
 
@@ -245,9 +217,8 @@ true</pre>
       <section class="docs-section" id="unions">
         <header><h2 class="h2">Unions</h2></header>
         <p class="docs-note">
-          Tag members with <code class="code">__typename</code>: one read of the tag picks the
-          member. A failed union explains itself, by the member its tag names or, untagged, by the
-          closest one.
+          Tag members with <code>__typename</code>: one read of the tag picks the member. A failed
+          union explains itself, by the member its tag names or, untagged, by the closest one.
         </p>
         <pre class="snippet" data-ts><code>import { union } from 'verax';
 
@@ -281,36 +252,29 @@ console.log(validate({ email: 'ada' }, Contact).issues);</code></pre>
           </thead>
           <tbody>
             <tr>
-              <td><code class="code">is(value, S)</code></td>
-              <td>
-                a type guard to <code class="code">Input&lt;typeof S&gt;</code>; builds nothing
-              </td>
+              <td><code>is(value, S)</code></td>
+              <td>a type guard to <code>Input&lt;typeof S&gt;</code>; builds nothing</td>
             </tr>
             <tr>
-              <td><code class="code">assert(value, S)</code></td>
-              <td>the same, or throws <code class="code">VeraxError</code> with every issue</td>
+              <td><code>assert(value, S)</code></td>
+              <td>the same, or throws <code>VeraxError</code> with every issue</td>
             </tr>
             <tr>
-              <td><code class="code">validate(value, S)</code></td>
-              <td>
-                <code class="code">{ value }</code> or <code class="code">{ issues }</code>; never
-                throws
-              </td>
+              <td><code>validate(value, S)</code></td>
+              <td><code>{ value }</code> or <code>{ issues }</code>; never throws</td>
             </tr>
             <tr>
-              <td><code class="code">parse(value, S)</code></td>
+              <td><code>parse(value, S)</code></td>
               <td>
-                <code class="code">Infer&lt;typeof S&gt;</code>, or throws
-                <code class="code">VeraxError</code>
+                <code>Infer&lt;typeof S&gt;</code>, or throws
+                <code>VeraxError</code>
               </td>
             </tr>
           </tbody>
         </table>
         <p class="docs-note">
-          <code class="code">is</code> and <code class="code">assert</code> check through
-          <code class="code">coerce</code> but leave the input as it was;
-          <code class="code">validate</code> and <code class="code">parse</code> return the
-          converted output.
+          <code>is</code> and <code>assert</code> check through <code>coerce</code> but leave the
+          input as it was; <code>validate</code> and <code>parse</code> return the converted output.
         </p>
         <pre class="snippet" data-ts><code>import { VeraxError, assert, coerce } from 'verax';
 
@@ -335,8 +299,8 @@ tags: Expected list, missing</pre>
       <section class="docs-section" id="refine-coerce">
         <header><h2 class="h2">refine · coerce</h2></header>
         <p class="docs-note">
-          <code class="code">refine</code> narrows the accepted values and keeps the type.
-          <code class="code">coerce</code> converts before validating: defaults, strings, dates.
+          <code>refine</code> narrows the accepted values and keeps the type.
+          <code>coerce</code> converts before validating: defaults, strings, dates.
         </p>
         <pre class="snippet" data-ts><code>import { refine } from 'verax';
 
@@ -400,8 +364,8 @@ console.log(validate(Object.fromEntries(form.entries()), Signup).issues);</code>
 { age: 36, email: 'ada@example.com', newsletter: false }
 [{ message: 'Expected Int, received ""', path: ['age'] }]</pre>
         <p class="docs-note">
-          <code class="code">Object.fromEntries</code> keeps only the last value of a repeated key:
-          group with <code class="code">getAll</code>, and default the list no field sent.
+          <code>Object.fromEntries</code> keeps only the last value of a repeated key: group with
+          <code>getAll</code>, and default the list no field sent.
         </p>
         <pre class="snippet" data-ts><code>const Upload = object({
   files: list(scalar('File', (v): v is File =&gt; v instanceof File)),
@@ -420,9 +384,8 @@ console.log(upload.files.map((file) =&gt; file.name), upload.tags, parse({ files
         <pre class="snippet" data-out>['hi.txt'] ['a', 'b'] { files: [], tags: [] }</pre>
         <h3 class="h3" id="tests">Tests</h3>
         <p class="docs-note">
-          In <code class="code">bun:test</code> or <code class="code">node:test</code>,
-          <code class="code">assert</code> is the assertion: a failure throws and the runner prints
-          every issue.
+          In <code>bun:test</code> or <code>node:test</code>, <code>assert</code> is the assertion:
+          a failure throws and the runner prints every issue.
         </p>
         <pre class="snippet"><code>test('GET /users/1', async () =&gt; {
   assert(await (await fetch('/users/1')).json(), User);
@@ -441,9 +404,9 @@ console.log(upload.files.map((file) =&gt; file.name), upload.tags, parse({ files
       <section class="docs-section" id="sdl">
         <header><h2 class="h2">SDL</h2></header>
         <p class="docs-note">
-          <code class="code">sdl()</code> prints GraphQL SDL for every named type its roots reach;
-          <code class="code">__typename</code> stays implicit. It throws on an unnamed type and on
-          SDL that would lie.
+          <code>sdl()</code> prints GraphQL SDL for every named type its roots reach;
+          <code>__typename</code> stays implicit. It throws on an unnamed type and on SDL that would
+          lie.
         </p>
         <pre class="snippet" data-ts><code>import { sdl } from 'verax/sdl';
 
@@ -470,8 +433,7 @@ type User {
   tags: [String!]!
 }</pre>
         <p class="docs-note">
-          With <code class="code">{ input: true }</code> it emits
-          <code class="code">input</code> types, for arguments.
+          With <code>{ input: true }</code> it emits <code>input</code> types, for arguments.
         </p>
         <pre class="snippet" data-ts><code>console.log(sdl([Signup], { input: true }));</code></pre>
         <pre class="snippet" data-out>
@@ -519,28 +481,6 @@ console.log(validate(deep, Comment).issues?.map(({ message }) =&gt; message));</
     <script type="module">
       import { start } from './repl.js';
       start();
-    </script>
-    <script>
-      /* The theme contract of jgeschwendt/ui theme.js — same localStorage key, so a
-   theme chosen on the ui pages is the theme this one opens in. */
-      const THEME_KEY = 'ui-theme';
-      function applyTheme(mode) {
-        const root = document.documentElement;
-        if (mode === 'auto') {
-          root.removeAttribute('data-theme');
-          localStorage.removeItem(THEME_KEY);
-        } else {
-          root.dataset.theme = mode;
-          localStorage.setItem(THEME_KEY, mode);
-        }
-        for (const b of document.querySelectorAll('[data-theme-set]')) {
-          b.setAttribute('aria-pressed', String(b.dataset.themeSet === mode));
-        }
-      }
-      for (const b of document.querySelectorAll('[data-theme-set]')) {
-        b.addEventListener('click', () => applyTheme(b.dataset.themeSet));
-      }
-      applyTheme(localStorage.getItem(THEME_KEY) || 'auto');
     </script>
   </body>
 </html>

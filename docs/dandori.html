@@ -6,6 +6,7 @@
     <title>typescript — dandori</title>
     <link rel="stylesheet" href="https://gigantic.dev/ui/ui.css" />
     <link rel="stylesheet" href="https://gigantic.dev/ui/docs.css" />
+    <script src="https://gigantic.dev/ui/theme.js"></script>
     <style>
       figure.figure > figcaption {
         color: var(--ui-fg-muted);
@@ -76,16 +77,6 @@
           d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm8,16.37a86.4,86.4,0,0,1,16,3V212.67a86.4,86.4,0,0,1-16,3Zm32,9.26a87.81,87.81,0,0,1,16,10.54V195.83a87.81,87.81,0,0,1-16,10.54ZM40,128a88.11,88.11,0,0,1,80-87.63V215.63A88.11,88.11,0,0,1,40,128Zm160,50.54V77.46a87.82,87.82,0,0,1,0,101.08Z"
         />
       </symbol>
-      <symbol id="ph-moon" viewBox="0 0 256 256" fill="currentColor">
-        <path
-          d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"
-        />
-      </symbol>
-      <symbol id="ph-sun" viewBox="0 0 256 256" fill="currentColor">
-        <path
-          d="M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z"
-        />
-      </symbol>
     </svg>
 
     <header class="appbar">
@@ -94,17 +85,6 @@
         typescript <small>· dandori</small>
       </h1>
       <span class="spacer"></span>
-      <div class="segmented" role="group" aria-label="theme">
-        <button type="button" data-theme-set="light" aria-pressed="false" title="light">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-sun" /></svg>light
-        </button>
-        <button type="button" data-theme-set="auto" aria-pressed="true" title="follow the system">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-circle-half" /></svg>auto
-        </button>
-        <button type="button" data-theme-set="dark" aria-pressed="false" title="dark">
-          <svg class="icon icon-sm" aria-hidden="true"><use href="#ph-moon" /></svg>dark
-        </button>
-      </div>
     </header>
 
     <main class="docs-shell" data-container>
@@ -120,7 +100,6 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           <a class="pill" href="#soundness">soundness</a>
           <a class="pill" href="#order">order</a>
           <a class="pill" href="#once">once</a>
-          <a class="pill" href="#gate-spans">gate spans</a>
           <a class="pill" href="#assumptions">assumptions</a>
         </nav>
       </header>
@@ -128,23 +107,21 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
       <section class="docs-section" id="dandori">
         <header><h2 class="h2">dandori</h2></header>
         <p class="docs-note">
-          The <code class="code">dandori</code> bin keys the working tree, skips every gate whose
-          pass is logged at that key, runs the rest cheapest-expected-first and stops at the first
-          failure. The engine knows no tool: <code class="code">dandori.config.ts</code> exports the
-          <code class="code">fixers</code>, the <code class="code">gates</code> (stele with
-          <code class="code">stamp: false</code>) and the <code class="code">inputs</code> the key
-          hashes beside the tree (<code class="code">.env</code>). The name is Japanese 段取り, the
-          plans and procedure for a job: its steps arranged in order. Two callers: the agent's Stop
-          hook runs fix mode at the end of every turn and hands a failure back as the reason to keep
-          working; hk's pre-push runs verify mode, a lookup on a tree the agent loop already passed.
-          A third hook formats each file the agent edits.
+          The <code>dandori</code> bin keys the working tree, skips every gate whose pass is logged
+          at that key, runs the rest cheapest-expected-first and stops at the first failure. The
+          engine knows no tool: <code>dandori.config.ts</code> exports the <code>fixers</code>, the
+          <code>gates</code> (stele with <code>stamp: false</code>) and the <code>inputs</code> the
+          key hashes beside the tree (<code>.env</code>). The name is Japanese 段取り, the plans and
+          procedure for a job: its steps arranged in order. Two callers: the agent's Stop hook runs
+          fix mode at the end of every turn and hands a failure back as the reason to keep working;
+          hk's pre-push runs verify mode, a lookup on a tree the agent loop already passed. A third
+          hook formats each file the agent edits.
         </p>
         <figure class="figure">
           <div class="drawing">
             <svg
               viewBox="0 0 920 280"
-              role="img"
-              aria-label="the agent loop edits, runs the fixers, keys the tree, runs the un-stamped gates and stamps the passes in the log; pre-push keys the same tree and finds every stamp"
+              aria-label="The agent loop stamps each pass; pre-push finds the stamps."
             >
               <defs>
                 <marker
@@ -230,23 +207,23 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           </thead>
           <tbody>
             <tr>
-              <td><code class="code">oxfmt --check</code></td>
+              <td><code>oxfmt --check</code></td>
               <td class="table-num">0.1 s</td>
             </tr>
             <tr>
-              <td><code class="code">tsc</code> · config, dandori, verax</td>
+              <td><code>tsc</code> · config, dandori, verax</td>
               <td class="table-num">0.2 s</td>
             </tr>
             <tr>
-              <td><code class="code">stele check &amp;&amp; stele emit --check</code></td>
+              <td><code>stele check &amp;&amp; stele emit --check</code></td>
               <td class="table-num">0.2 s</td>
             </tr>
             <tr>
-              <td><code class="code">oxlint</code></td>
+              <td><code>oxlint</code></td>
               <td class="table-num">2.3 s</td>
             </tr>
             <tr>
-              <td><code class="code">bun test --isolate . ./.changeset</code></td>
+              <td><code>bun test --isolate . ./.changeset</code></td>
               <td class="table-num">30.5 s</td>
             </tr>
             <tr>
@@ -254,11 +231,11 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
               <td class="table-num">0.03 s</td>
             </tr>
             <tr>
-              <td><code class="code">mise run check</code>, cold</td>
+              <td><code>mise run check</code>, cold</td>
               <td class="table-num">33.4 s</td>
             </tr>
             <tr>
-              <td><code class="code">mise run check</code>, every gate stamped</td>
+              <td><code>mise run check</code>, every gate stamped</td>
               <td class="table-num">0.30 s</td>
             </tr>
             <tr>
@@ -300,11 +277,11 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           sound but not minimal. An edit to a README re-runs the tests.
         </p>
         <p class="docs-note">
-          <strong>Corollary.</strong> The key's tree is
-          <code class="code">git write-tree</code> after <code class="code">git add -A</code> into a
-          copy of the index. Committing that state with <code class="code">git add -A</code>
+          <strong>Corollary.</strong> The key's tree is <code>git write-tree</code> after
+          <code>git add -A</code> into a copy of the index. Committing that state with
+          <code>git add -A</code>
           writes the same tree object, so the dirty tree's key equals
-          <code class="code">HEAD^{tree}</code> after the commit. The real index is never written.
+          <code>HEAD^{tree}</code> after the commit. The real index is never written.
         </p>
       </section>
 
@@ -318,11 +295,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
         </p>
         <figure class="figure">
           <div class="drawing">
-            <svg
-              viewBox="0 0 900 170"
-              role="img"
-              aria-label="i then j costs c i plus one minus p i times c j; j then i costs c j plus one minus p j times c i; the difference is p j c i minus p i c j"
-            >
+            <svg viewBox="0 0 900 170" aria-label="The expected cost of two gates in either order.">
               <text class="lane" x="10" y="45">i then j</text>
               <g class="box">
                 <rect height="44" rx="10" width="120" x="110" y="20" />
@@ -402,31 +375,9 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
         <p class="docs-note">
           The fixers need a fixpoint <span class="math">F(t) = t</span> for
           <span class="math">F = oxfmt ∘ oxlint --fix</span>, or a verified tree could still be
-          rewritten. That is not assumed: verify mode runs <code class="code">oxlint</code> and
-          <code class="code">oxfmt --check</code> on the tree the fixers leave, and fails if either
-          would change it. A fixer is stamped only when it left the tree as it found it.
-        </p>
-      </section>
-
-      <section class="docs-section" id="gate-spans">
-        <header><h2 class="h2">Gate spans</h2></header>
-        <p class="docs-note">
-          Every run of <code class="code">mise run check</code> is one OpenTelemetry trace through
-          <code class="code">floodgate span</code>: a <code class="code">check</code> span with each
-          gate that ran nested under it (<code class="code">bun.test</code>,
-          <code class="code">oxfmt</code>, <code class="code">oxlint</code>,
-          <code class="code">stele</code>, <code class="code">tsc</code>), so floodgate's page shows
-          which gate costs the time and memory. <code class="code">dandori.config.ts</code> wraps
-          each gate's command as
-          <code class="code">mise run span -- &lt;name&gt; -- sh -c '&lt;command&gt;'</code>
-          (<code class="code">.mise/tasks/span</code>), which execs
-          <code class="code">floodgate span</code> when <code class="code">floodgate</code> is on
-          PATH and else the command itself.
-        </p>
-        <p class="docs-note">
-          A stamped gate never runs, so it has no span: on an unchanged tree the trace holds
-          <code class="code">check</code> and the unstamped <code class="code">stele</code> gate
-          only.
+          rewritten. That is not assumed: verify mode runs <code>oxlint</code> and
+          <code>oxfmt --check</code> on the tree the fixers leave, and fails if either would change
+          it. A fixer is stamped only when it left the tree as it found it.
         </p>
       </section>
 
@@ -447,7 +398,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
               <td>never: ignored files are outside the tree, as they are outside a commit</td>
             </tr>
             <tr>
-              <td><code class="code">.env</code>, loaded by mise</td>
+              <td><code>.env</code>, loaded by mise</td>
               <td>the key's input hash</td>
               <td>never</td>
             </tr>
@@ -457,13 +408,13 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
               <td>an OS upgrade changes a result: the key holds no OS version</td>
             </tr>
             <tr>
-              <td><code class="code">node_modules</code></td>
-              <td>assumed installed from <code class="code">bun.lock</code></td>
+              <td><code>node_modules</code></td>
+              <td>assumed installed from <code>bun.lock</code></td>
               <td>an install drifts from the lockfile; stamps are shared across worktrees</td>
             </tr>
             <tr>
               <td>bun, node, hk</td>
-              <td>pinned in <code class="code">mise.toml</code>, inside the tree</td>
+              <td>pinned in <code>mise.toml</code>, inside the tree</td>
               <td>a gate calls a global binary instead of the pinned one</td>
             </tr>
             <tr>
@@ -473,7 +424,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
             </tr>
             <tr>
               <td>Git history</td>
-              <td>stele is <code class="code">stamp: false</code></td>
+              <td>stele is <code>stamp: false</code></td>
               <td>a new gate reads history and is stamped</td>
             </tr>
           </tbody>
@@ -496,27 +447,5 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
         >
       </nav>
     </main>
-    <script>
-      /* The theme contract of jgeschwendt/ui theme.js — same localStorage key, so a
-   theme chosen on the ui pages is the theme this one opens in. */
-      const THEME_KEY = 'ui-theme';
-      function applyTheme(mode) {
-        const root = document.documentElement;
-        if (mode === 'auto') {
-          root.removeAttribute('data-theme');
-          localStorage.removeItem(THEME_KEY);
-        } else {
-          root.dataset.theme = mode;
-          localStorage.setItem(THEME_KEY, mode);
-        }
-        for (const b of document.querySelectorAll('[data-theme-set]')) {
-          b.setAttribute('aria-pressed', String(b.dataset.themeSet === mode));
-        }
-      }
-      for (const b of document.querySelectorAll('[data-theme-set]')) {
-        b.addEventListener('click', () => applyTheme(b.dataset.themeSet));
-      }
-      applyTheme(localStorage.getItem(THEME_KEY) || 'auto');
-    </script>
   </body>
 </html>

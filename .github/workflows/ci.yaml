@@ -19,6 +19,7 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-latest
+    # CI runs dandori's gates as bare steps, not through `mise run check`: no stamps, no spans
     steps:
       - uses: actions/checkout@v5
         with:
