@@ -139,6 +139,30 @@
       .sc-thread {
         margin-top: var(--ui-space-3);
       }
+      /* hud takes this page's own tokens, so its pins follow the theme toggle */
+      hud-link-next {
+        --hud-accent: var(--ui-accent);
+        --hud-bg: var(--ui-bg);
+        --hud-danger: var(--ui-danger);
+        --hud-fg: var(--ui-fg);
+        --hud-font: var(--ui-font-mono);
+        --hud-line: var(--ui-border);
+        --hud-muted: var(--ui-fg-muted);
+      }
+      /* the pins' stage: one row per pin, each pinned near its right end */
+      .pins-stage {
+        border: 1px solid var(--ui-border);
+        border-radius: var(--ui-radius-2, 6px);
+        display: grid;
+        margin: var(--ui-space-4) 0;
+      }
+      .pins-stage > p {
+        margin: 0;
+        padding: var(--ui-space-3) var(--ui-space-7) var(--ui-space-3) var(--ui-space-4);
+      }
+      .pins-stage > p + p {
+        border-top: 1px solid var(--ui-border);
+      }
       .sc-history .btn-group {
         display: flex;
       }
@@ -300,6 +324,7 @@
         <nav class="row docs-toc" aria-label="sections">
           <a class="pill" href="#install">install</a>
           <a class="pill" href="#element">element</a>
+          <a class="pill" href="#pins">pins</a>
           <a class="pill" href="#server">server</a>
           <a class="pill" href="#spec">spec</a>
         </nav>
@@ -391,6 +416,18 @@
                 </td>
               </tr>
               <tr>
+                <td>
+                  <code class="code">hovered</code>, <code class="code">resolved</code>,
+                  <code class="code">selected</code>
+                </td>
+                <td>
+                  what every component draws from, each announced by an event of its own name when
+                  it changes: the id of the thread the pointer is on and of the selected thread,
+                  <code class="code">undefined</code> for none, and whether resolved threads are
+                  shown, off by default. A pin sets the first two; any script may set all three
+                </td>
+              </tr>
+              <tr>
                 <td><code class="code">open(element, text)</code></td>
                 <td>
                   opens a thread on <code class="code">element</code>: resolves with the thread's id
@@ -429,6 +466,100 @@
         </div>
         <p class="docs-note">This page loads hud; its element, live:</p>
         <pre class="snippet" id="live"><code>loading…</code></pre>
+      </section>
+
+      <section class="docs-section" id="pins">
+        <header><h2 class="h2">Pins</h2></header>
+        <p class="docs-note">
+          Each thread of the page has a pin at its anchor: the element its context's
+          <code class="code">selector</code> names, at <code class="code">left</code> and
+          <code class="code">top</code> percent of its box, the centre without a point. An open
+          thread's pin carries its place among the page's open threads, a resolved one a check,
+          drawn as outlines so no font loads. Pins follow the page as it scrolls, resizes and
+          changes; a thread whose element is missing, hidden or scrolled out of a clipping box is
+          unplaced: no pin.
+        </p>
+        <div class="table-wrap">
+          <table data-table>
+            <thead>
+              <tr>
+                <th>the thread</th>
+                <th>its pin</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>waiting on the user, unread</td>
+                <td>filled with the accent</td>
+              </tr>
+              <tr>
+                <td>waiting on the user, read</td>
+                <td>the number alone in the accent</td>
+              </tr>
+              <tr>
+                <td>the agent's turn, a status in flight or none</td>
+                <td>muted</td>
+              </tr>
+              <tr>
+                <td>resolved</td>
+                <td>
+                  dashed and dim, only while <code class="code">resolved</code> threads are shown
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">selected</code></td>
+                <td>filled and ringed, never larger; its element outlined solid</td>
+              </tr>
+              <tr>
+                <td><code class="code">hovered</code></td>
+                <td>a faint glow; its element outlined dashed</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="docs-note">
+          A click on a pin sets <code class="code">selected</code>, the pointer on one
+          <code class="code">hovered</code>. Dragged more than three pixels, a pin follows the
+          pointer, and dropped on an element it re-pins its thread there with
+          <code class="code">anchor</code>, at the point under the pointer. The outlines are hud's
+          own, drawn over the element: the page's markup is never touched.
+        </p>
+        <p class="docs-note">
+          A thread whose selector matches nothing is re-pinned by the page as the net: a second and
+          a half after the element connects, once, to the element its context names (one of its
+          <code class="code">tag</code> whose alt, aria-label or text starts with its
+          <code class="code">label</code>; else, under its <code class="code">heading</code>, the
+          first visible figure, the section's first element, or the heading), at the same point,
+          with <code class="code">anchor</code>. Never a thread born after the element connected,
+          nor one pinned to a bare <code class="code">#id</code>: a tab that had the element
+          anchored either.
+        </p>
+        <p class="docs-note">
+          The element is themed by seven properties, set on it or above it:
+          <code class="code">--hud-accent</code>, <code class="code">--hud-bg</code>,
+          <code class="code">--hud-danger</code>, <code class="code">--hud-fg</code>,
+          <code class="code">--hud-font</code>, <code class="code">--hud-line</code> and
+          <code class="code">--hud-muted</code>; this page sets them from its own tokens.
+        </p>
+        <p class="docs-note">
+          Live, on this page's own element over a server the page fakes: click a pin, drag one to
+          another row. The last row's thread arrives with a selector that matches nothing.
+        </p>
+        <div class="pins-stage" id="pins-stage">
+          <p id="pin-unread">waiting on you, unread</p>
+          <p id="pin-read">waiting on you, read</p>
+          <p id="pin-agent">the agent's turn</p>
+          <p id="pin-work">the agent's turn, a status in flight</p>
+          <p id="pin-resolved">resolved</p>
+          <p>lost its element: re-pinned here from its context</p>
+        </div>
+        <p class="docs-note">
+          <label>
+            <input id="pins-resolved" type="checkbox" />
+            show resolved threads
+          </label>
+        </p>
+        <pre class="snippet" id="pins-live"><code>loading…</code></pre>
       </section>
 
       <section class="docs-section" id="server">
@@ -1188,6 +1319,28 @@
             ⑲ a tab never re-anchors a thread born after its page loaded, nor one pinned to an
             element's id: either was anchored by a tab that had the element
           </li>
+          <li>
+            ⑳ the UI grows on this element in this order: pins (built: <a href="#pins">Pins</a>),
+            the picker and compose, the panel, the box shot and <code>hud:context</code>, frames,
+            the pop-out
+          </li>
+          <li>㉑ the UI's state is hand tables, as <code>thread.ts</code>, never xstate</li>
+          <li>
+            ㉒ a page shows its own threads; the rail's foot lists each other page with open threads
+            and how many wait on the user, each a link there, from one small read of the door that
+            carries no thread across pages
+          </li>
+          <li>
+            ㉓ <code>open</code> carries <code>left</code>, <code>top</code>, <code>width</code>,
+            <code>height</code>, <code>image</code> (the store's <code>shot</code>, migrated) and
+            <code>inspect</code>; the element is themed by the seven <code>--hud-*</code> properties
+          </li>
+          <li>
+            ㉔ the panel is a rail docked beside the page listing every thread; a rail card expands
+            its thread in place and closes any popover; a pin opens its thread in a popover beside
+            it; a selected pin is filled and ringed, never larger; a hovered one glows faintly; a
+            thread waiting on the user, read, is a gold number alone
+          </li>
         </ol>
         <p class="docs-note">
           Reads ride the socket; each write is one <code class="code">POST</code> to the same URL,
@@ -1229,7 +1382,7 @@
           <code class="code">anchor</code>, sending the whole context it knows, since it has no page
           to measure; the same write refreshes a label its edit made stale. A thread whose selector
           still matches nothing is re-pinned by the page from that context once it has drawn, within
-          ⑲, as hud does today and hud-link does not yet.
+          ⑲ (<a href="#pins">Pins</a>).
         </p>
       </section>
 
@@ -1247,21 +1400,106 @@
     <!-- this page installs hud with the one line, from its own build of the same file -->
     <script src="build/link.js" type="module"></script>
     <script type="module">
-      /* module scripts run in order: by now link.js has mounted, so show the element it left */
+      /* the Pins section: module scripts run in order, so by now link.js has mounted, with no server. The page fakes
+         one on a host of its own and points its element there: the pins it draws are real ones. Each socket is sent
+         the page's state; an `anchor` write re-pins its thread, which comes back whole. */
+      const link = document.querySelector('hud-link-next');
+      const host = 'pins.example.test';
+      const agent = { read: false, status: 'open', turn: 'agent' };
+      const user = { ...agent, turn: 'user' };
+      const on = (id, life) => ({
+        context: { label: '', selector: `#pin-${id}`, tag: 'p' },
+        id,
+        left: 96,
+        top: 50,
+        ...life,
+      });
+      // the last thread's selector matches nothing: the page re-pins it from its label once it has settled
+      const lost = { label: 'lost its element', selector: '#pins-stage > s', tag: 'p' };
+      const stored = new Map(
+        [
+          on('unread', user),
+          on('read', { ...user, read: true }),
+          on('agent', agent),
+          on('work', { ...agent, activity: 'checking the post', read: true }),
+          on('resolved', { ...agent, status: 'resolved' }),
+          on('lost', { ...agent, context: lost }),
+        ].map((thread) => [thread.id, thread]),
+      );
+      const sockets = new Set();
+      let wrote = 'none';
+      class PinSocket extends EventTarget {
+        constructor() {
+          super();
+          sockets.add(this);
+          // accepted once the element listens: the first frame is the page's state
+          queueMicrotask(() => {
+            this.dispatchEvent(new Event('open'));
+            this.send([...stored.values()]);
+          });
+        }
+        send(frame) {
+          this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) }));
+        }
+        close() {
+          sockets.delete(this);
+        }
+      }
+      // only this host is faked: every other socket and request on the page stays as it was
+      globalThis.WebSocket = new Proxy(globalThis.WebSocket, {
+        construct: (real, args) =>
+          new URL(args[0]).hostname === host ? new PinSocket() : Reflect.construct(real, args),
+      });
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        if (URL.parse(String(input.url ?? input), location.href)?.hostname !== host)
+          return realFetch(input, init);
+        const { action, context, id, left, top } = JSON.parse(init.body);
+        if (action !== 'anchor' || !stored.has(id)) return new Response(null, { status: 404 });
+        stored.set(id, { ...stored.get(id), context, left, top });
+        wrote = `anchor ${id} to ${context.selector} at ${left}%, ${top}%`;
+        for (const socket of sockets) socket.send(stored.get(id));
+        return new Response(null, { status: 204 });
+      };
+      const show = () => {
+        const placed = link.shadowRoot.querySelectorAll('#pins button:not([hidden])').length;
+        document.querySelector('#pins-live > code').textContent = [
+          `selected  ${link.selected ?? 'none'}`,
+          `hovered   ${link.hovered ?? 'none'}`,
+          `resolved  ${link.resolved ? 'shown' : 'hidden'}`,
+          `pins      ${placed} of ${link.threads.size} threads`,
+          `wrote     ${wrote}`,
+        ].join('\n');
+      };
+      for (const name of ['hovered', 'resolved', 'selected', 'threads'])
+        link.addEventListener(name, show);
+      const resolved = document.querySelector('#pins-resolved');
+      resolved.addEventListener('change', () => {
+        link.resolved = resolved.checked;
+      });
+      link.setAttribute('server', `wss://${host}/hud`);
+      show();
+    </script>
+    <script type="module">
+      /* show the element link.js left, again on each of its frames */
       const link = document.querySelector('hud-link-next');
       // a probe inside the shadow root: the page's inherited font stops at the host when the reset holds
       const probe = link.shadowRoot.appendChild(document.createElement('p'));
       const page = getComputedStyle(document.body).fontFamily;
       const inside = getComputedStyle(probe).fontFamily;
       probe.remove();
-      document.querySelector('#live > code').textContent = [
-        `defined  ${customElements.get('hud-link-next') === link.constructor}`,
-        `server   ${link.server?.href ?? 'none'}`,
-        `shadow   ${link.shadowRoot?.mode ?? 'missing'}`,
-        `reset    ${inside === page ? 'leaking: the page font reaches in' : 'the page font stops at the host'}`,
-        `signal   ${link.signal.aborted ? 'aborted' : 'live'}`,
-        `threads  ${link.threads.size}`,
-      ].join('\n');
+      const show = () => {
+        document.querySelector('#live > code').textContent = [
+          `defined  ${customElements.get('hud-link-next') === link.constructor}`,
+          `server   ${link.server?.href ?? 'none'}`,
+          `shadow   ${link.shadowRoot?.mode ?? 'missing'}`,
+          `reset    ${inside === page ? 'leaking: the page font reaches in' : 'the page font stops at the host'}`,
+          `signal   ${link.signal.aborted ? 'aborted' : 'live'}`,
+          `threads  ${link.threads.size}`,
+        ].join('\n');
+      };
+      link.addEventListener('threads', show);
+      show();
     </script>
     <script type="module">
       /* the readout's next wait, from the build this page loads: the module is the same instance, so importing it
@@ -1269,7 +1507,7 @@
       import { backoff } from './build/link.js';
 
       /* the controller: a demo <hud-link-next>, not mounted, over a fake socket the page installs for it. The page's own
-         element has no server, so it opens no socket. The lit state is derived from what the element and the sockets
+         element talks to the Pins section's server, another host. The lit state is derived from what the element and the sockets
          it made show, never from a copy of the machine. */
       const sockets = [];
       let epoch = 0; // a connection: connect, disconnect or a server change starts one, and its tries count from zero

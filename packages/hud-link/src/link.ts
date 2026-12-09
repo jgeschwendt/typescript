@@ -1,4 +1,7 @@
+import type { Point } from './anchor.js';
 import { contextOf } from './context.js';
+import { pins } from './pins.js';
+import { css } from './style.js';
 
 /**
 The tag hud's host answers to: a valid custom element name, so the element can be defined and own its shadow root.
@@ -10,6 +13,12 @@ The boundary's one leak inward closed: selectors never cross a shadow root, but 
 */
 const reset = new CSSStyleSheet();
 reset.replaceSync(':host { all: initial; }');
+
+/**
+hud's own rules, after the reset: the theme and each component's look. One sheet, shared by every element.
+*/
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(css);
 
 /**
 A thread as the server sends it: whole, keyed by `id`; every other field is the server's.
@@ -73,16 +82,65 @@ const connect = (url: URL, signal: AbortSignal, take: (frame: unknown) => void):
 class HudLink extends HTMLElement {
   public static readonly observedAttributes = ['server'];
 
+  #hovered: string | undefined;
   #life = new AbortController();
+  #resolved = false;
+  // open, so the platform's own shadowRoot is how hud reaches it
+  readonly #root = this.attachShadow({ mode: 'open' });
+  #selected: string | undefined;
   #socket = new AbortController();
   #threads: ReadonlyMap<string, Thread> = new Map();
 
   public constructor() {
     super();
-    // open, so the platform's own shadowRoot is how hud reaches it
-    this.attachShadow({ mode: 'open' }).adoptedStyleSheets = [reset];
+    this.#root.adoptedStyleSheets = [reset, sheet];
     // out of the document until connected: an upgrade's attributes open no socket before its connect does
     this.#life.abort();
+  }
+
+  /**
+  The id of the thread the pointer is on, a pin's or whatever else shows it; `undefined` for none. Set by the pin under the pointer and by any component that shows a thread, and announced by a `hovered` event when it changes.
+  */
+  public get hovered(): string | undefined {
+    return this.#hovered;
+  }
+
+  public set hovered(id: string | undefined) {
+    if (id === this.#hovered) {
+      return;
+    }
+    this.#hovered = id;
+    this.dispatchEvent(new Event('hovered'));
+  }
+
+  /**
+  Whether resolved threads are shown: off, a resolved thread has no pin. Announced by a `resolved` event when it changes.
+  */
+  public get resolved(): boolean {
+    return this.#resolved;
+  }
+
+  public set resolved(isShown: boolean) {
+    if (isShown === this.#resolved) {
+      return;
+    }
+    this.#resolved = isShown;
+    this.dispatchEvent(new Event('resolved'));
+  }
+
+  /**
+  The id of the selected thread, `undefined` for none. Set by a click on a pin and by any component that opens a thread, and announced by a `selected` event when it changes.
+  */
+  public get selected(): string | undefined {
+    return this.#selected;
+  }
+
+  public set selected(id: string | undefined) {
+    if (id === this.#selected) {
+      return;
+    }
+    this.#selected = id;
+    this.dispatchEvent(new Event('selected'));
   }
 
   /**
@@ -110,11 +168,7 @@ class HudLink extends HTMLElement {
   /**
   Move the thread `id` to `point` on `element`, its `left` and `top` each a percent of the box, posting the element's context: the server answers with the thread, whole, on its new anchor.
   */
-  public async anchor(
-    id: string,
-    element: Element,
-    point: Readonly<{ left: number; top: number }>,
-  ): Promise<void> {
+  public async anchor(id: string, element: Element, point: Readonly<Point>): Promise<void> {
     await this.#post('anchor', { context: contextOf(element), id, ...point });
   }
 
@@ -179,6 +233,7 @@ class HudLink extends HTMLElement {
 
   public connectedCallback(): void {
     this.#life = new AbortController();
+    pins(this, this.#root);
     this.#open();
   }
 
@@ -286,5 +341,7 @@ declare global {
   }
 }
 
+export type { Point } from './anchor.js';
 export type { Context } from './context.js';
+export type { Look } from './pins.js';
 export { HudLink, type Options, type Thread, backoff, mount, tag };

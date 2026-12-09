@@ -35,6 +35,8 @@ const load = async (as: string, isTagged = false, server?: string): Promise<void
 };
 
 afterAll(async () => {
+  // an element still on the page ends its connection while the page's globals are there to end it with
+  document.body.replaceChildren();
   await GlobalRegistrator.unregister();
 });
 beforeEach(() => {
@@ -112,11 +114,13 @@ test('an element already on the page upgrades, with an open shadow root on the h
 
 // happy-dom does not compute the `all` shorthand: that inherited styles stop at the host is proven in a browser
 // (docs page, `shadow` line); here, that every element carries the one shared reset
-test('every element adopts the one shared reset: the host sets every property to its initial value', () => {
+test("every element adopts the one shared reset, the host setting every property to its initial value, then hud's own sheet, shared too", () => {
   const [one, two] = [host(), host()];
-  const [sheet] = one.shadowRoot!.adoptedStyleSheets;
+  const [sheet, own] = one.shadowRoot!.adoptedStyleSheets;
   expect([...sheet!.cssRules].map(({ cssText }) => cssText)).toEqual([':host { all: initial; }']);
-  expect(two.shadowRoot!.adoptedStyleSheets).toEqual([sheet!]);
+  expect(two.shadowRoot!.adoptedStyleSheets.map((each) => [sheet, own].indexOf(each))).toEqual([
+    0, 1,
+  ]);
 });
 
 test('`server` is the hud server URL, read live and resolved against the page; none or no URL is undefined', () => {

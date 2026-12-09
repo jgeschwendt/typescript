@@ -155,6 +155,6 @@ A program that talks to the server imports the wire instead of spelling it: `@jl
 
 ## Demo
 
-`bun run glyphs` regenerates `src/outlines.ts` from the `@ibm/plex-mono` devDependency (SIL Open Font License 1.1); the file is committed, so consumers need no font.
+`bun run glyphs` regenerates `src/outlines.ts`, and hud-link's copy of it, from the `@ibm/plex-mono` devDependency (SIL Open Font License 1.1); the file is committed, so consumers need no font.
 
 `bun run demo` serves a static page with the layer and an in-memory store on http://127.0.0.1:4173/.
