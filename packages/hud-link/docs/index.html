@@ -1175,6 +1175,15 @@
             on the old way in, and an old context string that will not parse is kept whole as its
             label
           </li>
+          <li>
+            ⑰ threads are shared by path across the allowed origins, which name one site's hosts; a
+            write whose page is not its thread's is <code>404</code>
+          </li>
+          <li>
+            ⑱ a second socket on the actor's own token is the actor's; a tokenless watch only
+            observes; the backlog replays the line that made each thread unread, stored until the
+            agent's read
+          </li>
         </ol>
         <p class="docs-note">
           Reads ride the socket; each write is one <code class="code">POST</code> to the same URL,

@@ -21,6 +21,8 @@ type Stored = Omit<Life, 'status'> &
     messages: Kept[];
     // the user re-pinned it since the agent's last read, which returns and clears it
     moved?: boolean | undefined;
+    // the watch line that left it waiting on the agent, unread: a watch's backlog replays it until the agent's read
+    news?: WatchLine | undefined;
   };
 // a thread from before the store's shape: one in the old wire's (its `selector`, `x`, `y` and context string, its
 // messages without ids), from before the machine's fields (a `state` alone), or stored with the two receipts (`seen`
@@ -168,9 +170,7 @@ const migrate = ({ seen, state, ...former }: Old): Stored => {
   };
 };
 
-// one line of a watch line; words a store from before the guards holds as no string are spelled, never thrown on
-const flat = (text: unknown = ''): string =>
-  (typeof text === 'string' ? text : JSON.stringify(text)).replaceAll(/[\n\r]+/gu, ' ');
+const flat = (text = ''): string => text.replaceAll(/[\n\r]+/gu, ' ');
 // a watch line names a thread by this many characters of its id
 const shortId = 8;
 const short = ({ id }: Stored): string => id.slice(0, shortId);
@@ -236,6 +236,14 @@ const news = (thread: Stored, written: Message | true, event: Event): WatchLine[
 };
 
 /**
+A move's `lines` as its outcome, the thread keeping the one that left it waiting on the agent, unread, for a watch's backlog: a later word there leaves it standing, and it goes once the thread waits there no more (the agent's read, a resolve).
+*/
+const noted = (thread: Stored, lines: WatchLine[]): Outcome => {
+  thread.news = stateOf(thread) === queued ? (lines[0] ?? thread.news) : undefined;
+  return { lines };
+};
+
+/**
 Move `thread` through the thread machine and leave its effect's words in it; returns the watch line, or the refusal, in the old wire's words. A delete is `gone` for the caller to take out of its list. A watch hears the user's news alone: a thread opened, and a word or a reopen that takes a thread the agent had read, or a resolved one, to waiting on the agent, unread. A word on a thread still waiting on the agent's read, any other move and every move of the agent's say nothing.
 */
 const apply = (thread: Stored, { author, detail = {}, event, name }: Move): Outcome => {
@@ -253,7 +261,7 @@ const apply = (thread: Stored, { author, detail = {}, event, name }: Move): Outc
     return { gone: true, lines: [] };
   }
   Object.assign(thread, life, { status });
-  return { lines: isNews ? news(thread, written, event) : [] };
+  return noted(thread, isNews ? news(thread, written, event) : []);
 };
 
 /**
@@ -302,7 +310,6 @@ export {
   pinned,
   queued,
   refused,
-  said,
   stale,
   stateOf,
   wire,
