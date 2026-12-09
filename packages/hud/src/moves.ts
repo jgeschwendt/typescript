@@ -168,7 +168,9 @@ const migrate = ({ seen, state, ...former }: Old): Stored => {
   };
 };
 
-const flat = (text = ''): string => text.replaceAll(/[\n\r]+/gu, ' ');
+// one line of a watch line; words a store from before the guards holds as no string are spelled, never thrown on
+const flat = (text: unknown = ''): string =>
+  (typeof text === 'string' ? text : JSON.stringify(text)).replaceAll(/[\n\r]+/gu, ' ');
 // a watch line names a thread by this many characters of its id
 const shortId = 8;
 const short = ({ id }: Stored): string => id.slice(0, shortId);
@@ -205,11 +207,8 @@ const effects: Record<string, Effect> = {
     Object.assign(message, { edited: now(), text });
     return message;
   },
-  // the agent's re-pin, by the whole context it knows: refused without one, and never `moved`
+  // the agent's re-pin, by the whole context it knows, and never `moved`
   move: (thread, { pin }) => {
-    if (typeof pin?.context.selector !== 'string') {
-      return false;
-    }
     Object.assign(thread, pin);
     return true;
   },

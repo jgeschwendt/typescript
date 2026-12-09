@@ -1,10 +1,10 @@
 import type { Event } from '@jlg/hud-link/thread';
+import { type Write, isAgentRequest, isFrame, isWrite, parsed } from './guard.js';
 import type { Inspect } from './mount.js';
 import {
   type Move,
   type Old,
   type Outcome,
-  type Pin,
   type Stored,
   birth,
   kinds,
@@ -36,15 +36,6 @@ import {
 type Reply = Inspect | null | undefined;
 // an agent's move: the effect it leaves (moves.ts; `reopen` none, a thread's `open` being its first message) and its event
 type Route = [name: AgentMove | 'reopen', event: Event];
-// a write of `<hud-link-next>`, the body of its `POST`: the action and the thread's id, with `context` (and `text`)
-// for an `open`, `context`, `left` and `top` for an `anchor`, `message` and `text` for an `edit` or a `reply`
-type Write = Pick<Pin, 'context' | 'left' | 'top'> & {
-  action: Name;
-  id: string;
-  message?: string;
-  page: string;
-  text?: string;
-};
 
 const { existsSync, mkdirSync, renameSync, rmSync, statSync, watch, writeFileSync } =
   process.getBuiltinModule('node:fs');
@@ -55,11 +46,8 @@ const debounce = 50;
 const headers = { 'cache-control': 'no-store' };
 const channels = new Set<string>([routes.reload, routes.watch, routes.ws]);
 const load: (text: string) => Old[] = JSON.parse;
-const read: (text: string) => AgentRequest = JSON.parse;
-const written: (text: string) => unknown = JSON.parse;
 // every frame a browser is sent is one of the protocol's
 const push = (frame: Push): string => JSON.stringify(frame);
-const frameOf: (text: string) => Answer | Detail = JSON.parse;
 // Bun's WebSocket takes headers; lib DOM types its constructor without them
 const construct: (
   target: typeof WebSocket,
@@ -265,29 +253,11 @@ const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
   return 204;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /**
-Whether a body is a write: JSON, an object, and an `open`'s with a `context` object. Any other is malformed.
-*/
-const isWrite = (value: unknown): value is Write =>
-  isRecord(value) && (value['action'] !== 'open' || isRecord(value['context']));
-
-// a body as JSON, undefined for one that is not
-const heardOf = (body: string): unknown => {
-  try {
-    return written(body);
-  } catch {
-    return undefined;
-  }
-};
-
-/**
-A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it; answered by its status alone, 400 for a malformed one, which stores nothing.
+A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing.
 */
 const door = (bun: Bun.Server<string>, body: string): Response => {
-  const write = heardOf(body);
+  const write = parsed(body);
   if (!isWrite(write)) {
     return answer(400);
   }
@@ -585,15 +555,25 @@ const pipe = (socket: Bun.ServerWebSocket<string>, link: WebSocket): void => {
   }
 };
 
-const hear = (socket: Bun.ServerWebSocket<string>, data: Buffer | string): void => {
-  const detail = frameOf(String(data));
-  if (detail.name === 'hello' || detail.name === 'inspect') {
-    answered(socket, detail);
-    return;
-  }
+/**
+The owner's move from an old socket's frame, answered with the threads after it, or as they were when the thread is not held or the machine refuses it.
+*/
+const moving = (socket: Bun.ServerWebSocket<string>, detail: Detail): void => {
   const moved = matching(detail.name === 'open' ? born(detail) : detail.id).slice(0, 1);
   const outcome = moved[0] ? apply(moved[0], owner(detail)) : refused('no such thread');
   socket.send(outcome.error === undefined ? commit(socket, outcome, moved) : framed());
+};
+
+// an old socket's frame; a malformed one (guard.ts) is refused as a move the machine refuses is, nothing stored
+const hear = (socket: Bun.ServerWebSocket<string>, data: Buffer | string): void => {
+  const detail = parsed(String(data));
+  if (!isFrame(detail)) {
+    socket.send(framed());
+  } else if (detail.name === 'hello' || detail.name === 'inspect') {
+    answered(socket, detail);
+  } else {
+    moving(socket, detail);
+  }
 };
 
 // what a channel's socket is sent on its join, ahead of what is published to it: the old wire's every thread, the new
@@ -639,6 +619,14 @@ const answerTo = (cors: boolean | string, response: Response): Response => {
   return response;
 };
 
+// an agent's body on its route, moved; 400 for a malformed one (guard.ts), which moves nothing
+const asked = (bun: Bun.Server<string>, route: Route, body: string): Response => {
+  const request = parsed(body);
+  return isAgentRequest(request, route[0])
+    ? agent(bun, route, request)
+    : fail(400, 'malformed body');
+};
+
 /**
 A `POST` the server takes itself: an agent's move on its route, 409 while the watch's lock is another's, or a write of `<hud-link-next>` on its own.
 */
@@ -652,7 +640,7 @@ const posted = async (
   if (route) {
     return isLocked(request.headers.get(token))
       ? locked()
-      : agent(bun, route, read(await request.text()));
+      : asked(bun, route, await request.text());
   }
   return pathname === routes.link ? answerTo(cors, door(bun, await request.text())) : undefined;
 };
