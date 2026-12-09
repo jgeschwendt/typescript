@@ -17,7 +17,11 @@ type Pin = Pick<Thread, 'height' | 'inspect' | 'width'> & {
 // `state`, `selector`, `x`, `y` or context string, which `wire` derives
 type Stored = Omit<Life, 'status'> &
   Pick<Thread, 'id' | 'page' | 'shot' | 'status'> &
-  Pin & { messages: Kept[] };
+  Pin & {
+    messages: Kept[];
+    // the user re-pinned it since the agent's last read, which returns and clears it
+    moved?: boolean | undefined;
+  };
 // a thread from before the store's shape: one in the old wire's (its `selector`, `x`, `y` and context string, its
 // messages without ids), from before the machine's fields (a `state` alone), or stored with the two receipts (`seen`
 // the user's) the one `read` replaced
@@ -34,12 +38,12 @@ type Author = Message['author'];
 // what a move carries, in the store's shape: a new pin, a message named by its place (the old wire) or made under
 // `message` (the new one), and its words
 type Word = { index?: number; message?: string; pin?: Pin; text?: string };
-// the line a move leaves on the watch channel ('' for none), or false when the thread refuses it
-type Effect = (thread: Stored, word: Word, author: Author) => WatchLine | '' | false;
+// the message a move wrote (none: true), or false when the thread refuses it
+type Effect = (thread: Stored, word: Word, author: Author) => Message | boolean;
 // what happens to a thread: who moves it, by which machine event, and the name of its effect
 type Move = { author: Author; detail?: Word; event: Event; name: string };
 // `gone`: the machine deleted the thread, which the caller takes out of its list
-type Outcome = { error?: string; gone?: boolean; lines: WatchLine[]; receipts: Stored[] };
+type Outcome = { error?: string; gone?: boolean; lines: WatchLine[] };
 
 // the owner's frames as the machine's events: a first comment, a reply and an edit are all the user's word
 const kinds: Record<Name, Event> = {
@@ -172,24 +176,26 @@ const said = (thread: Stored, message: Message): WatchLine =>
   message === thread.messages[0]
     ? `comment ${short(thread)} ${thread.page} ${flat(spell(thread.context))} | ${flat(message.text)}`
     : `reply ${short(thread)} ${thread.page} | ${flat(message.text)}`;
-const flipped = (thread: Stored): WatchLine => `status ${short(thread)} ${thread.status}`;
+// a resolved thread the user opened again, with no new word
+const opened = (thread: Stored): WatchLine => `status ${short(thread)} open`;
 
 const now = (): string => {
   const date = new Date();
   return date.toISOString();
 };
-const quiet: Effect = () => '';
+const quiet: Effect = () => true;
 // a message under the id its sender made, else one made here
 const reply: Effect = (thread, { message = crypto.randomUUID(), text = '' }, author) => {
   const added = { at: now(), author, id: message, text };
   thread.messages.push(added);
-  return author === 'user' ? said(thread, added) : '';
+  return added;
 };
 const effects: Record<string, Effect> = {
-  // the pin's own fields replace the thread's: the old wire sends every one, the new only the context and the point
+  // the pin's own fields replace the thread's: the old wire sends every one, the new only the context and the point;
+  // the user's re-pin is `moved` until the agent's next read
   anchor: (thread, { pin }) => {
-    Object.assign(thread, pin);
-    return '';
+    Object.assign(thread, pin, { moved: true });
+    return true;
   },
   edit: (thread, { index = -1, text = '' }) => {
     const message = thread.messages[index];
@@ -197,36 +203,58 @@ const effects: Record<string, Effect> = {
       return false;
     }
     Object.assign(message, { edited: now(), text });
-    return said(thread, message);
+    return message;
+  },
+  // the agent's re-pin, by the whole context it knows: refused without one, and never `moved`
+  move: (thread, { pin }) => {
+    if (typeof pin?.context.selector !== 'string') {
+      return false;
+    }
+    Object.assign(thread, pin);
+    return true;
   },
   // the opening message has the thread's id
   open: (thread, word, author) => reply(thread, { ...word, message: thread.id }, author),
+  // the agent's read finds the user's re-pin, so none is left for its next
+  read: (thread, _word, author) => {
+    if (author === 'agent') {
+      thread.moved = undefined;
+    }
+    return true;
+  },
   reply,
 };
-const refused = (error: string): Outcome => ({ error, lines: [], receipts: [] });
-// the agent's read of a thread, as a watcher's delivery makes it
-const reading: Move = { author: 'agent', event: 'agent.read', name: 'read' };
+const refused = (error: string): Outcome => ({ error, lines: [] });
 
 /**
-Move `thread` through the thread machine and leave its effect's words in it; returns the watch lines, or the refusal, in the old wire's words. A delete is `gone` for the caller to take out of its list. A line that leaves the thread waiting on the agent, unread (the user's word, or a resolved thread opened again) makes it a receipt: read once a watcher is sent the line.
+The line a watch hears of the user's news: the word a move wrote, or for a resolved thread opened again with none, that it is open.
+*/
+const news = (thread: Stored, written: Message | true, event: Event): WatchLine[] => {
+  if (written !== true) {
+    return [said(thread, written)];
+  }
+  return event === 'user.open' ? [opened(thread)] : [];
+};
+
+/**
+Move `thread` through the thread machine and leave its effect's words in it; returns the watch line, or the refusal, in the old wire's words. A delete is `gone` for the caller to take out of its list. A watch hears the user's news alone: a thread opened, and a word or a reopen that takes a thread the agent had read, or a resolved one, to waiting on the agent, unread. A word on a thread still waiting on the agent's read, any other move and every move of the agent's say nothing.
 */
 const apply = (thread: Stored, { author, detail = {}, event, name }: Move): Outcome => {
   const next = step(thread, { text: detail.text, type: event });
   if ('refused' in next) {
     return refused(`${event} not taken in ${stateOf(thread)}`);
   }
-  const words = (effects[name] ?? quiet)(thread, detail, author);
-  if (words === false) {
+  const isNews = author === 'user' && (name === 'open' || stateOf(thread) !== queued);
+  const written = (effects[name] ?? quiet)(thread, detail, author);
+  if (written === false) {
     return refused(`${name} refused`);
   }
   const { status, ...life } = next;
   if (status === 'deleted') {
-    return { gone: true, lines: [`deleted ${short(thread)}`], receipts: [] };
+    return { gone: true, lines: [] };
   }
-  const isFlipped = status !== thread.status;
   Object.assign(thread, life, { status });
-  const lines = [words, isFlipped ? flipped(thread) : ('' as const)].filter((line) => line !== '');
-  return { lines, receipts: lines.length > 0 && stateOf(thread) === queued ? [thread] : [] };
+  return { lines: isNews ? news(thread, written, event) : [] };
 };
 
 /**
@@ -268,13 +296,12 @@ export {
   type Stored,
   apply,
   birth,
-  flipped,
   kinds,
   migrate,
+  opened,
   owner,
   pinned,
   queued,
-  reading,
   refused,
   said,
   stale,

@@ -6,7 +6,7 @@ purpose: "@jlg/hud — comment layer: mount() renders pins, a picker and a threa
 commands:
   demo: bun run --filter '@jlg/hud' demo
   glyphs: bun run --filter '@jlg/hud' glyphs
-  serve: bun packages/hud/src/serve.ts <dir> [--port N] [--store FILE] [--watch <dir>]…
+  serve: bun packages/hud/src/serve.ts <dir> [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…
   test: bun run --filter '@jlg/hud' test
 edges:
   depends: [packages/oxlint]
@@ -18,6 +18,8 @@ hud runs its layer, draft and socket machines on xstate for now; once they settl
 <!-- @end -->
 
 hud is not released from this repo and is likely moving to gigantic-code/hud: its changes carry no changeset.
+
+The agent watches `/__hud/watch` and moves threads by the `POST` routes (README § Serve): a thread is read only by `POST /__hud/read`, never by a watch line; a watch with `?token=` is the actor and holds the lock, its moves carrying the token in `x-hud-token`, and one without observes. `/__hud/reload` carries the changed paths alone.
 
 A status is at most four words, all hud's panel shows.
 

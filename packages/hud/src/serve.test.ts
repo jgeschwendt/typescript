@@ -17,6 +17,8 @@ const { chmodSync, mkdtempSync, statSync } = process.getBuiltinModule('node:fs')
 const { tmpdir } = process.getBuiltinModule('node:os');
 
 const bunResponse = Response;
+// Bun's own socket, which takes headers: the DOM a later test registers swaps the global for one that does not
+const bunSocket = WebSocket;
 const get = fetch;
 const directory = mkdtempSync(`${tmpdir()}/hud-`);
 const pages = `${directory}/docs`;
@@ -47,6 +49,10 @@ Bun.argv.splice(
   `${directory}/state`,
   '--inspect-timeout',
   '150',
+  '--origin',
+  'http://allowed.example/any/page',
+  '--origin',
+  'https://other.example',
 );
 const log = spyOn(console, 'log').mockReturnValue();
 const { server } = await import('./serve.js');
@@ -86,9 +92,11 @@ const text = async (path: string): Promise<string> => {
   const response = await get(`${base}${path}`);
   return response.text();
 };
-const post = async (path: string, body: object): Promise<[number, unknown]> => {
+// an agent's move, carrying the watch's token when it is `sent` one
+const post = async (path: string, body: object, sent?: string): Promise<[number, unknown]> => {
   const response = await get(`${base}__hud/${path}`, {
     body: JSON.stringify(body),
+    headers: sent === undefined ? {} : { 'x-hud-token': sent },
     method: 'POST',
   });
   return [response.status, await response.json()];
@@ -170,7 +178,7 @@ const own = base.slice(0, -1);
 const construct: (target: typeof WebSocket, rest: [string, Bun.WebSocketOptions]) => WebSocket =
   Reflect.construct;
 const opens = async (path: string, origin: string): Promise<boolean> => {
-  const socket = construct(WebSocket, [
+  const socket = construct(bunSocket, [
     `${base.replace('http', 'ws')}${path}`,
     { headers: { origin } },
   ]);
@@ -202,8 +210,9 @@ test('a foreign Host or Origin is refused 403 on a route and on each channel; it
       statusOf('', { headers: { origin: foreign } }),
       statusOf('__hud/ws', { headers: { origin: foreign, upgrade: 'websocket' } }),
       statusOf('__hud/watch', { headers: { origin: foreign, upgrade: 'websocket' } }),
+      statusOf('__hud/reload', { headers: { origin: foreign, upgrade: 'websocket' } }),
     ]),
-  ).toEqual([403, 403, 403, 403, 403, 403, 403, 403]);
+  ).toEqual([403, 403, 403, 403, 403, 403, 403, 403, 403]);
   expect(
     await Promise.all([
       statusOf('__hud/threads', {}),
@@ -218,10 +227,12 @@ test('a foreign Host or Origin is refused 403 on a route and on each channel; it
     await Promise.all([
       opens('__hud/ws', foreign),
       opens('__hud/watch', foreign),
+      opens('__hud/reload', foreign),
       opens('__hud/ws', own),
       opens('__hud/watch', own),
+      opens('__hud/reload', own),
     ]),
-  ).toEqual([false, false, true, true]);
+  ).toEqual([false, false, false, true, true, true]);
   // the new element's way in, its POST and its socket, is behind the same gate
   const read = { body: '{"action":"read","id":"nope","page":"/"}', method: 'POST' };
   expect([
@@ -291,7 +302,7 @@ test('/__hud/inspect asks one tab over the socket: the newest, or the one on `pa
   await Bun.sleep(30);
 });
 
-test('the store starts empty under XDG_STATE_HOME; watch replays exactly the unanswered', async () => {
+test('the store starts empty under XDG_STATE_HOME; a watch is sent one line per open thread waiting on the agent’s read, its latest word', async () => {
   const { frames, socket } = await listen('ws');
   const emit = (name: string, detail: object): void => {
     socket.send(JSON.stringify({ ...detail, name }));
@@ -307,11 +318,14 @@ test('the store starts empty under XDG_STATE_HOME; watch replays exactly the una
   emit('resolve', { id: closed });
   await until(() => frames.length === 8);
   socket.close();
-  backlog.push(
-    `comment ${waiting!.slice(0, 8)} / img "a" | first line`,
-    `reply ${waiting!.slice(0, 8)} / | again`,
-  );
+  backlog.push(`reply ${waiting!.slice(0, 8)} / | again`);
   expect([frames[0], await watch()]).toEqual(['[]', backlog]);
+  // a line sent to a watch reads nothing: the thread waits on the agent's own read
+  expect(parse(await text('__hud/threads')).map(({ state }) => state)).toEqual([
+    'open.yours.unread',
+    'open.waiting.queued',
+    'resolved',
+  ]);
 });
 
 test('browser events persist, broadcast and stream; agent replies land live', async () => {
@@ -351,11 +365,12 @@ test('browser events persist, broadcast and stream; agent replies land live', as
   const opened = await ids();
   const [img, button, intro] = opened.slice(3);
   const [image, zoom, lead] = [img!.slice(0, 8), button!.slice(0, 8), intro!.slice(0, 8)];
-  await send('reply', { id: img, text: 'more' });
-  await send('resolve', { id: img });
+  // a word on a thread still waiting on the agent's read, a resolve, a re-pin and a delete say nothing to the watch
+  await send('reply', { id: img, text: 'more' }, frames.length);
+  await send('resolve', { id: img }, frames.length);
   await send('reopen', { id: img });
   await send('anchor', { id: button, selector: 'h1', x: 7, y: 8 }, frames.length);
-  await send('delete', { id: intro });
+  await send('delete', { id: intro }, frames.length);
   await send('delete', { id: 'gone' }, frames.length);
   await until(() => pins() === 4);
   expect(frames).toEqual([
@@ -363,10 +378,7 @@ test('browser events persist, broadcast and stream; agent replies land live', as
     `comment ${image} / img "Five stations" · under "Data root" | on img`,
     `comment ${zoom} / button "Zoom" · under "Data root" | on button`,
     `comment ${lead} / p "Before any heading" | on #intro`,
-    `reply ${image} / | more`,
-    `status ${image} resolved`,
     `status ${image} open`,
-    `deleted ${lead}`,
   ]);
   // the store holds the new element's shape, the old frame's context string read back into it; the old wire derives
   // its own again
@@ -388,6 +400,7 @@ test('browser events persist, broadcast and stream; agent replies land live', as
     x: 7,
     y: 8,
   });
+  await post('read', { id: image });
   expect([
     await post('reply', { id: 'nope', text: 'x' }),
     await post('reply', { id: '', text: 'x' }),
@@ -401,11 +414,11 @@ test('browser events persist, broadcast and stream; agent replies land live', as
   expect(await watch()).toEqual([...backlog, `comment ${zoom} / h1 "Docs" | on button`]);
   await send('reply', { id: img, text: 'after' });
   expect(await watch()).toContain(`reply ${image} / | after`);
-  expect(await post('resolve', { id: backlog[1]!.split(' ', 2)[1] })).toMatchObject([
-    200,
-    { status: 'resolved' },
-  ]);
-  await until(() => frames.at(-1) === `status ${backlog[1]!.split(' ', 2)[1]} resolved`);
+  const [, waited] = backlog[0]!.split(' ', 2);
+  await post('read', { id: waited });
+  expect(await post('resolve', { id: waited })).toMatchObject([200, { status: 'resolved' }]);
+  // the agent's own moves say nothing to the watch
+  expect(frames.at(-1)).toBe(`reply ${image} / | after`);
   // the old wire is the store in that wire's shape: derived from it, each thread's `state`, `selector`, `x`, `y`
   // and context string, none of which the store holds; the rest, each message's id included, as stored
   const served = parse(await text('__hud/threads'));
@@ -432,13 +445,13 @@ test('browser events persist, broadcast and stream; agent replies land live', as
     'open.yours.unread',
     'resolved',
     'resolved',
-    'open.waiting.read',
-    'open.waiting.read',
+    'open.waiting.queued',
+    'open.waiting.queued',
   ]);
   // the client's socket, then two watches: the dropped client reconnects as the fourth
   sockets[0]!.close();
   await until(() => sockets[3]?.readyState === WebSocket.OPEN);
-  await send('resolve', { id: img });
+  await send('resolve', { id: img }, frames.length);
   // resolved threads leave the page: the first comment and the button's remain
   await until(() => pins() === 2);
   // the next tests need nobody watching
@@ -471,6 +484,8 @@ test('a changed file reaches the browser as a reload frame; the client swaps css
   await Bun.write(`${pages}/sub/page.css`, 'p {}');
   await Bun.sleep(100);
   const { frames } = await listen('ws', true);
+  // the reload socket carries the same changes and nothing else: each path as plain text, and no frame on its join
+  const plain = await listen('reload', true);
   frames.length = 0;
   await Bun.write(`${pages}/.hidden.css`, 'x');
   await Bun.write(`${pages}/node_modules/x.js`, 'x');
@@ -479,6 +494,10 @@ test('a changed file reaches the browser as a reload frame; the client swaps css
   await until(() => frames.length === 2);
   await Bun.sleep(100);
   expect(frames).toEqual(['{"reload":"sub/page.css"}', '{"reload":"new.html"}']);
+  expect(plain.frames).toEqual(['sub/page.css', 'new.html']);
+  // a frame sent on it is not a move
+  plain.socket.send('{"name":"open","page":"/","selector":"h1","text":"x","x":1,"y":2}');
+  plain.socket.close();
   // an event that leaves a file as its last frame found it (a write's late echo, a chmod) sends none
   chmodSync(`${pages}/new.html`, statSync(`${pages}/new.html`).mode);
   await Bun.write(`${pages}/mark.css`, 'p {}');
@@ -643,9 +662,11 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
   socket.close();
 });
 
-test('a user line delivered to a watcher is read; with none watching it stays queued', async () => {
+// the watch line of a thread opened on `/w`, pinned to an element the frame says nothing of
+const line = (id: string, words: string): string => `comment ${id.slice(0, 8)} /w  | ${words}`;
+
+test('the first watch with a token is the actor and holds the lock until it drops: another actor is refused 409 and so is an agent’s move without the holder’s token, observers hear the same lines, and with no actor a move is taken', async () => {
   const { frames, socket } = await listen('ws');
-  const latest = (id: string): Wired => parse(frames.at(-1)!).find((found) => found.id === id)!;
   const open = async (words: string): Promise<string> => {
     const count = frames.length;
     socket.send(
@@ -654,41 +675,70 @@ test('a user line delivered to a watcher is read; with none watching it stays qu
     await until(() => frames.length > count);
     return parse(frames.at(-1)!).at(-1)!.id;
   };
-  const move = async (name: string, id: string): Promise<void> => {
-    const count = frames.length;
-    socket.send(JSON.stringify({ id, name }));
-    await until(() => frames.length > count);
-  };
-  const alone = await open('nobody listens');
-  expect(latest(alone).state).toBe('open.waiting.queued');
-  // a resolved thread opened again with nobody watching waits on the agent, unread, with no new word
-  const roused = await open('opened again');
-  await post('read', { id: roused });
-  await post('reply', { id: roused, text: 'done' });
-  await move('resolve', roused);
-  await move('reopen', roused);
-  expect(latest(roused).state).toBe('open.waiting.queued');
-  const watcher = await listen('watch');
-  // the open handler replays the backlog, and each thread it was sent is read
-  await until(() => latest(alone).state === 'open.waiting.read');
-  expect(watcher.frames).toContain(`status ${roused.slice(0, 8)} open`);
-  expect(latest(roused).state).toBe('open.waiting.read');
-  const watched = await open('somebody listens');
-  expect(latest(watched).state).toBe('open.waiting.read');
-  const count = frames.length;
-  socket.send(JSON.stringify({ id: watched, index: 0, name: 'edit', text: 'edited words' }));
-  await until(() => frames.length > count);
-  expect(watcher.frames.at(-1)).toEndWith('| edited words');
-  // opened again while watched: the line that says so is delivered, and the thread read
-  await move('resolve', watched);
-  await move('reopen', watched);
-  expect(watcher.frames.at(-1)).toBe(`status ${watched.slice(0, 8)} open`);
-  expect(latest(watched).state).toBe('open.waiting.read');
-  watcher.socket.close();
+  const held = [409, { error: 'the lock is held' }];
+  // nobody watches: an agent's move is taken, with a token or none
+  const alone = await open('nobody watches');
+  expect([
+    await post('read', { id: alone }, 'anyone'),
+    await post('status', { id: alone, text: 'looking' }),
+  ]).toMatchObject([
+    [200, { state: 'open.waiting.read' }],
+    [200, { state: 'open.status' }],
+  ]);
+  const first = await open('before the actor');
+  const actor = await listen('watch?token=one');
+  const observer = await listen('watch');
+  // each is sent the backlog; neither's line reads the thread
+  expect(actor.frames.at(-1)).toBe(line(first, 'before the actor'));
+  expect(observer.frames).toEqual(actor.frames);
+  expect(parse(frames.at(-1)!).at(-1)).toMatchObject({ id: first, read: false });
+  // a second actor is refused while the lock is held; the holder's own token, or none (empty is none), connects
+  expect([
+    await statusOf('__hud/watch?token=two', { headers: { upgrade: 'websocket' } }),
+    await opens('__hud/watch?token=two', own),
+    await opens('__hud/watch?token=one', own),
+    await opens('__hud/watch?token=', own),
+  ]).toEqual([409, false, true, true]);
+  await Bun.sleep(30);
+  // the holder's second socket dropped, the lock still held: only the holder's token moves a thread as the agent
+  expect([
+    await post('read', { id: first }),
+    await post('read', { id: first }, 'two'),
+    await post('delete', { id: alone }, ''),
+    await post('read', { id: first }, 'one'),
+  ]).toMatchObject([held, held, held, [200, { read: true }]]);
+  const second = await open('while watched');
+  await until(() => actor.frames.at(-1) === line(second, 'while watched'));
+  await until(() => observer.frames.length === actor.frames.length);
+  expect(observer.frames).toEqual(actor.frames);
+  // a frame sent on a watch is not a move
+  const before = await ids();
+  observer.socket.send('{"name":"open","page":"/w","selector":"h1","text":"x","x":1,"y":2}');
+  await Bun.sleep(30);
+  expect(await ids()).toEqual(before);
+  // the actor's drop frees the lock: a move is taken again, and the next actor to connect takes it, with the backlog
+  actor.socket.close();
+  await Bun.sleep(30);
+  expect(await post('reply', { id: first, text: 'done' })).toMatchObject([200, { turn: 'user' }]);
+  const next = await listen('watch?token=two');
+  expect(next.frames.at(-1)).toBe(line(second, 'while watched'));
+  expect(next.frames).not.toContain(line(first, 'before the actor'));
+  expect([
+    await post('read', { id: second }, 'one'),
+    await post('read', { id: second }, 'two'),
+  ]).toMatchObject([held, [200, { read: true }]]);
+  expect(
+    await Promise.all([alone, first, second].map(async (id) => post('delete', { id }, 'two'))),
+  ).toMatchObject([
+    [200, { state: 'deleted' }],
+    [200, { state: 'deleted' }],
+    [200, { state: 'deleted' }],
+  ]);
+  for (const each of [next.socket, observer.socket, socket]) {
+    each.close();
+  }
   await Bun.sleep(50);
-  const last = await open('left');
-  expect(latest(last).state).toBe('open.waiting.queued');
-  socket.close();
+  expect(await post('read', { id: 'nope' })).toEqual([404, { error: '0 threads match' }]);
 });
 
 test('a box comment stores its shot beside the store and serves it back; a delete removes it', async () => {
@@ -873,6 +923,24 @@ test("the new element's socket is its page's alone: the page's state on connect,
     [409, ''],
     [409, ''],
   ]);
+  // a malformed body is 400 and stores nothing: not JSON, not an object, or an `open` with no `context` object
+  const malformed = await Promise.all(
+    [
+      'not json',
+      '',
+      'null',
+      '"open"',
+      '[{"action":"read"}]',
+      JSON.stringify({ action: 'open', id: crypto.randomUUID(), page: '/door', text: 'x' }),
+      JSON.stringify({ action: 'open', context: 'img', id: crypto.randomUUID(), page: '/door' }),
+      JSON.stringify({ action: 'open', context: [figure], id: crypto.randomUUID(), page: '/door' }),
+    ].map(async (body) => {
+      const response = await get(`${base}__hud/link`, { body, method: 'POST' });
+      return [response.status, await response.text()];
+    }),
+  );
+  expect(malformed).toEqual(Array.from({ length: 8 }, () => [400, '']));
+  expect(await ids()).toEqual(stored.map((found) => found.id));
   await Bun.sleep(30);
   expect(page.frames.length).toBe(count + 5);
 
@@ -922,31 +990,29 @@ test("the new element's socket is its page's alone: the page's state on connect,
   await post('read', { id: there.id });
   await until(() => other.frames.length === 3);
 
-  // a write is the user's move, as the old socket's is: its watch lines, and its receipt on delivery
+  // a write is the user's move, as the old socket's is: its watch line, which reads nothing
   const watcher = await listen('watch');
   const second = crypto.randomUUID();
   const watched = await taken({ action: 'open', context: figure, id: second, text: 'hi\nthere' });
-  expect(watched.read).toBe(true);
+  expect(watched.read).toBe(false);
   const resolved = await taken({ action: 'resolve', id });
   expect(resolved.status).toBe('resolved');
   expect(await taken({ action: 'reopen', id })).toMatchObject({
-    read: true,
+    read: false,
     status: 'open',
     turn: 'agent',
   });
   await taken({ action: 'reply', id, message: crypto.randomUUID(), text: 'last' });
-  expect(watcher.frames.slice(-4)).toEqual([
+  expect(watcher.frames.slice(-2)).toEqual([
     `comment ${second.slice(0, 8)} /door img "Five stations" · under "Data root" | hi there`,
-    `status ${id.slice(0, 8)} resolved`,
     `status ${id.slice(0, 8)} open`,
-    `reply ${id.slice(0, 8)} /door | last`,
   ]);
 
   // a delete, from any way in, is the page's state without the thread
   expect(await write({ action: 'delete', id, page: '/door' })).toEqual([204, '']);
   await until(() => page.frames.at(-1)!.startsWith('['));
   expect(parseKept(page.frames.at(-1)!).map((found) => found.id)).toEqual([second]);
-  expect(watcher.frames.at(-1)).toBe(`deleted ${id.slice(0, 8)}`);
+  expect(watcher.frames.at(-1)).toBe(`status ${id.slice(0, 8)} open`);
   expect(await write({ action: 'delete', id, page: '/door' })).toEqual([404, '']);
   await post('delete', { id: second });
   await until(() => page.frames.at(-1) === '[]');
@@ -968,4 +1034,252 @@ test("the new element's socket is its page's alone: the page's state on connect,
     socket.close();
   }
   await Bun.sleep(50);
+});
+
+const spoken = 'img "Five stations" · under "Data root"';
+// a write of the page `/n`, taken
+const said = async (body: object): Promise<void> => {
+  expect(await write({ ...body, page: '/n' })).toEqual([204, '']);
+};
+// a new thread on `/n`, its id
+const begun = async (words: string): Promise<string> => {
+  const id = crypto.randomUUID();
+  await said({ action: 'open', context: figure, id, text: words });
+  return id;
+};
+
+test('a watch hears the user’s news alone, from any way in: a thread opened, a word or a reopen that leaves a read or resolved thread waiting on the agent, unread; a word on a thread still unread, a resolve, a re-pin, a delete and the agent’s own moves say nothing', async () => {
+  const old = await listen('ws');
+  const watcher = await listen('watch');
+  const start = watcher.frames.length;
+  const id = await begun('first');
+  const short = id.slice(0, 8);
+  const [more, back] = [crypto.randomUUID(), crypto.randomUUID()];
+  // still waiting on the agent's read: its words say nothing more
+  await said({ action: 'reply', id, message: more, text: 'more' });
+  await said({ action: 'edit', id, message: id, text: 'first!' });
+  await post('read', { id });
+  await post('status', { id, text: 'looking' });
+  // read: a reply is news, and after the next read an edit is, the opening message's as a comment
+  await said({ action: 'reply', id, message: crypto.randomUUID(), text: 'again' });
+  await post('read', { id });
+  await said({ action: 'edit', id, message: id, text: 'opening,\nedited' });
+  await post('read', { id });
+  await post('reply', { id, text: 'answer' });
+  await said({ action: 'read', id });
+  // waiting on the user: an edit hands the agent the turn, unread
+  await said({ action: 'edit', id, message: more, text: 'more!' });
+  await said({ action: 'anchor', context: figure, id, left: 1, top: 2 });
+  await said({ action: 'resolve', id });
+  await said({ action: 'reopen', id });
+  await said({ action: 'resolve', id });
+  await said({ action: 'reply', id, message: back, text: 'back' });
+  await post('read', { id });
+  old.socket.send(JSON.stringify({ id, name: 'reply', text: 'the old way' }));
+  const gone = await begun('soon gone');
+  await said({ action: 'delete', id: gone });
+  await until(() => watcher.frames.length === start + 8);
+  await Bun.sleep(30);
+  expect(watcher.frames.slice(start)).toEqual([
+    `comment ${short} /n ${spoken} | first`,
+    `reply ${short} /n | again`,
+    `comment ${short} /n ${spoken} | opening, edited`,
+    `reply ${short} /n | more!`,
+    `status ${short} open`,
+    `reply ${short} /n | back`,
+    `reply ${short} /n | the old way`,
+    `comment ${gone.slice(0, 8)} /n ${spoken} | soon gone`,
+  ]);
+  await post('delete', { id });
+  for (const { socket } of [old, watcher]) {
+    socket.close();
+  }
+  await Bun.sleep(50);
+});
+
+test('a watch’s backlog is one line per open thread waiting on the agent’s read: its latest word since the agent’s last message, or with none that it is open; observer or actor, the lines read nothing', async () => {
+  const before = await watch();
+  // waiting on the agent, unread, two words in: the latest alone
+  const wordy = await begun('one');
+  await said({ action: 'reply', id: wordy, message: crypto.randomUUID(), text: 'two' });
+  // resolved and opened again after the agent's last word: no word to send
+  const roused = await begun('roused');
+  await post('read', { id: roused });
+  await post('reply', { id: roused, text: 'done' });
+  await said({ action: 'resolve', id: roused });
+  await said({ action: 'reopen', id: roused });
+  // read by the agent, waiting on the user, and resolved: nothing
+  const read = await begun('read');
+  await post('read', { id: read });
+  const answered = await begun('answered');
+  await post('read', { id: answered });
+  await post('reply', { id: answered, text: 'yes' });
+  const closed = await begun('closed');
+  await said({ action: 'resolve', id: closed });
+  // opened by the agent: waiting on its own read, the user's last word its line
+  const reopened = await begun('agent opens');
+  await post('read', { id: reopened });
+  await post('resolve', { id: reopened });
+  expect([
+    await post('open', { id: read }),
+    await post('open', { id: 'nope' }),
+    await post('open', { id: reopened }),
+  ]).toMatchObject([
+    [409, { error: 'agent.open not taken in open.waiting.read' }],
+    [404, { error: '0 threads match' }],
+    [200, { id: reopened, state: 'open.waiting.queued', status: 'open' }],
+  ]);
+  const lines = [
+    `reply ${wordy.slice(0, 8)} /n | two`,
+    `status ${roused.slice(0, 8)} open`,
+    `comment ${reopened.slice(0, 8)} /n ${spoken} | agent opens`,
+  ];
+  const observer = await listen('watch');
+  const actor = await listen('watch?token=backlog');
+  expect([observer.frames, actor.frames]).toEqual([
+    [...before, ...lines],
+    [...before, ...lines],
+  ]);
+  const stored = await saved();
+  expect(
+    [wordy, roused, reopened].map((id) => stored.find((found) => found.id === id)?.read),
+  ).toEqual([false, false, false]);
+  await Promise.all(
+    [wordy, roused, read, answered, closed, reopened].map(async (id) =>
+      post('delete', { id }, 'backlog'),
+    ),
+  );
+  for (const { socket } of [actor, observer]) {
+    socket.close();
+  }
+  await Bun.sleep(50);
+});
+
+test('a re-pin by the user, from either way in, is `moved` until the agent’s next read, which returns and clears it; the agent’s own move re-pins by the whole context and sets none', async () => {
+  const old = await listen('ws');
+  const page = await listen('link?page=/n');
+  const watcher = await listen('watch');
+  const id = await begun('pin me');
+  const kept = async (): Promise<Kept & { moved?: boolean }> => {
+    const stored = await saved();
+    return stored.find((found) => found.id === id)!;
+  };
+  const start = watcher.frames.length;
+  expect(await kept()).not.toHaveProperty('moved');
+  await said({ action: 'anchor', context: figure, id, left: 12, top: 34 });
+  expect(await kept()).toMatchObject({ left: 12, moved: true, top: 34 });
+  expect(await post('read', { id })).toMatchObject([200, { moved: true, x: 12, y: 34 }]);
+  expect(await kept()).not.toHaveProperty('moved');
+  // the old socket's re-pin too; a read the machine refuses clears nothing
+  old.socket.send(JSON.stringify({ id, name: 'anchor', page: '/n', selector: 'h1', x: 5, y: 6 }));
+  await until(() => page.frames.at(-1)!.includes('"moved":true'));
+  expect(await post('read', { id })).toEqual([
+    409,
+    { error: 'agent.read not taken in open.waiting.read' },
+  ]);
+  await said({ action: 'reply', id, message: crypto.randomUUID(), text: 'see?' });
+  const [status, body] = await post('read', { id });
+  expect([status, body]).toMatchObject([200, { moved: true, selector: 'h1', x: 5, y: 6 }]);
+  await said({ action: 'reply', id, message: crypto.randomUUID(), text: 'nothing moved' });
+  const [, unmoved] = await post('read', { id });
+  expect(unmoved).not.toHaveProperty('moved');
+
+  // the agent's move: the whole context and the point, on the page's socket like any change, and no `moved`
+  const heading = { heading: 'Docs', label: 'Data root', selector: 'h2', tag: 'h2' };
+  expect(
+    await post('move', { context: heading, id: id.slice(0, 8), left: 70, top: 80 }),
+  ).toMatchObject([
+    200,
+    { context: 'h2 "Data root" · under "Docs"', selector: 'h2', x: 70, y: 80 },
+  ]);
+  await until(() => page.frames.at(-1)!.includes('"left":70'));
+  expect(await kept()).toMatchObject({ context: heading, left: 70, top: 80 });
+  expect(await kept()).not.toHaveProperty('moved');
+  // without a context it is refused, as on a resolved thread or one the store does not hold
+  await post('resolve', { id });
+  expect([
+    await post('move', { id, left: 1, top: 2 }),
+    await post('move', { context: 'h2', id, left: 1, top: 2 }),
+    await post('move', { context: heading, id: 'nope' }),
+  ]).toEqual([
+    [409, { error: 'agent.move not taken in resolved' }],
+    [409, { error: 'agent.move not taken in resolved' }],
+    [404, { error: '0 threads match' }],
+  ]);
+  await post('open', { id });
+  expect([
+    await post('move', { id, left: 1, top: 2 }),
+    await post('move', { context: 'h2', id, left: 1, top: 2 }),
+    await post('move', { context: {}, id }),
+  ]).toEqual([
+    [409, { error: 'move refused' }],
+    [409, { error: 'move refused' }],
+    [409, { error: 'move refused' }],
+  ]);
+  expect(await kept()).toMatchObject({ context: heading, left: 70, top: 80 });
+  // none of it is news
+  expect(watcher.frames.slice(start)).toEqual([
+    `reply ${id.slice(0, 8)} /n | see?`,
+    `reply ${id.slice(0, 8)} /n | nothing moved`,
+  ]);
+  await post('delete', { id });
+  for (const { socket } of [old, page, watcher]) {
+    socket.close();
+  }
+  await Bun.sleep(50);
+});
+
+const allowedOrigin = 'http://allowed.example';
+// a request to `path` under `headers`, a page's `origin` among them: its status, the origin its answer names and
+// its `Vary`
+const crossed = async (
+  path: string,
+  headers: Record<string, string>,
+  body?: string,
+): Promise<string> => {
+  const response = await get(
+    `${base}${path}`,
+    body === undefined ? { headers } : { body, headers, method: 'POST' },
+  );
+  await response.text();
+  const named = response.headers.get('access-control-allow-origin') ?? 'none';
+  return `${response.status} ${named} ${response.headers.get('vary') ?? 'none'}`;
+};
+
+test('a page of an allowed origin reaches the new element’s way in, its POST answered by that origin’s name and its socket opened; everything else, and every other origin, keeps the same-origin gate', async () => {
+  const id = crypto.randomUUID();
+  const body = (action: string): string =>
+    JSON.stringify({ action, context: figure, id, page: '/cors', text: 'from afar' });
+  const from = { origin: allowedOrigin };
+  // taken or refused, the answer names the origin, each of the list by its own
+  expect([
+    await crossed('__hud/link', from, body('open')),
+    await crossed('__hud/link', { origin: 'https://other.example' }, body('read')),
+    await crossed('__hud/link', { origin: own }, body('resolve')),
+    await crossed('__hud/link', { origin: foreign }, body('reopen')),
+    await crossed('__hud/link', { origin: `${allowedOrigin}:81` }, body('reopen')),
+  ]).toEqual([
+    `204 ${allowedOrigin} Origin`,
+    '409 https://other.example Origin',
+    '204 none none',
+    '403 none none',
+    '403 none none',
+  ]);
+  expect([
+    await opens('__hud/link?page=/cors', allowedOrigin),
+    await opens('__hud/link?page=/cors', foreign),
+    await opens('__hud/ws', allowedOrigin),
+    await opens('__hud/watch', allowedOrigin),
+    await opens('__hud/reload', allowedOrigin),
+  ]).toEqual([true, false, false, false, false]);
+  // the Host is still the server's own, and nothing but the way in is opened: its GET, the agent's routes, a page
+  expect([
+    await crossed('__hud/link', { ...from, host: 'evil.example' }, body('reopen')),
+    await crossed('__hud/link', from),
+    await crossed('__hud/threads', from),
+    await crossed('__hud/delete', from, `{"id":"${id}"}`),
+    await crossed('', from),
+  ]).toEqual(['403 none none', '403 none none', '403 none none', '403 none none', '403 none none']);
+  expect(await post('delete', { id })).toMatchObject([200, { status: 'resolved' }]);
+  await Bun.sleep(30);
 });
