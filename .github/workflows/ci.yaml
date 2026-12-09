@@ -78,7 +78,7 @@ jobs:
           fi
 
       # pinned to the stele that built the lock; never `stele build` in CI, it launders staleness
-      - run: curl -fsSL https://raw.githubusercontent.com/jgeschwendt/stele/main/scripts/install.sh | bash -s v0.3.0
+      - run: curl -fsSL https://raw.githubusercontent.com/jgeschwendt/stele/main/scripts/install.sh | bash -s v0.4.0
       - run: ~/.local/bin/stele check
       - run: ~/.local/bin/stele emit --check
 
