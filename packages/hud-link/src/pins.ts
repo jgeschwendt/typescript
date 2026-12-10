@@ -1,11 +1,12 @@
 // The pins, by hand: a numbered pin per thread at its anchor, the first component on the element. Its state is the
 // element's own (`threads`, `hovered`, `resolved`, `selected`), its machines two tables, and everything it attaches
-// lives one connection, on the element's `signal`.
+// lives one page, on the `signal` of the element's `view`.
 import { isClipped, isVisible, nearest, placeOf, pointOf, resolve } from './anchor.js';
 import type { Context } from './context.js';
 import { glyph } from './glyph.js';
-import type { HudLink, Point, Thread } from './link.js';
+import type { HudLink, Point, Thread, View } from './link.js';
 import type { Turn } from './thread.js';
+import { cover, documentsOf, offsetOf, placeIn, windowsOf } from './view.js';
 
 // a press travels this many pixels before it is a drag
 const dragSlop = 3;
@@ -59,7 +60,7 @@ type Pin = Point & {
 type Ring = 'hovered' | 'selected';
 
 /**
-One connection's pins: the box they sit in, a button per thread shown and the frame of its box, the outline of the hovered and of the selected thread's element, and what re-anchoring needs (`ready` once the page has settled, `since` when the connection began, `homed` the threads already tried).
+One page's pins: the box they sit in, a button per thread shown and the frame of its box, the outline of the hovered and of the selected thread's element, what re-anchoring needs (`ready` once the page has settled, `since` when the page loaded, `homed` the threads already tried), and the page itself, its `view`.
 */
 type Layer = {
   box: HTMLElement;
@@ -72,6 +73,7 @@ type Layer = {
   ready: boolean;
   rings: Record<Ring, HTMLElement>;
   since: number;
+  view: View;
 };
 
 const isContext = (value: unknown): value is Context =>
@@ -163,21 +165,26 @@ const repin = async (
 };
 
 /**
-Move `node`, a child of the layer's `box`, to the viewport place `at`, on whole pixels so a glyph's box lands on the device grid.
+Move `node`, a child of the layer's `box`, to the place `at` in the viewport of the layer's `view` (the element's own without one), on whole pixels so a glyph's box lands on the device grid.
 */
-const moveTo = ({ box }: Readonly<{ box: HTMLElement }>, node: HTMLElement, at: Point): void => {
+const moveTo = (
+  { box, view }: Readonly<{ box: HTMLElement; view?: View }>,
+  node: HTMLElement,
+  at: Point,
+): void => {
   const origin = box.getBoundingClientRect();
+  const offset = view ? offsetOf(view) : { left: 0, top: 0 };
   Object.assign(node.style, {
-    left: `${Math.round(at.left - origin.left)}px`,
-    top: `${Math.round(at.top - origin.top)}px`,
+    left: `${Math.round(at.left + offset.left - origin.left)}px`,
+    top: `${Math.round(at.top + offset.top - origin.top)}px`,
   });
 };
 
 /**
-The element a pin's selector names, when it renders.
+The element of the page a pin's selector names, when it renders.
 */
-const shown = ({ context }: Pin): Element | undefined => {
-  const element = resolve(context.selector);
+const shown = ({ view }: Layer, { context }: Pin): Element | undefined => {
+  const element = resolve(context.selector, view.document);
   return element && isVisible(element) ? element : undefined;
 };
 
@@ -187,7 +194,7 @@ The outline of the hovered or the selected thread's element, drawn in the shadow
 const circle = (layer: Layer, name: Ring): void => {
   const { link, pins, rings } = layer;
   const pin = pins.find(({ id }) => id === link[name]);
-  const element = pin && shown(pin);
+  const element = pin && shown(layer, pin);
   const ring = rings[name];
   ring.hidden = !element || (name === 'hovered' && link.hovered === link.selected);
   if (!element || ring.hidden) {
@@ -218,7 +225,7 @@ Put `button` at its pin's place on its element: a point's at the point, a box's 
 */
 const put = (layer: Layer, pin: Pin, [button, frame]: [HTMLButtonElement, HTMLElement]): void => {
   const { height, left, top, width } = pin;
-  const element = shown(pin);
+  const element = shown(layer, pin);
   const at = element && placeOf(element, { left: left + width, top: top + height });
   button.hidden = !element || !at || isClipped(element, at);
   frame.hidden = button.hidden || width + height === 0;
@@ -230,9 +237,10 @@ const put = (layer: Layer, pin: Pin, [button, frame]: [HTMLButtonElement, HTMLEl
 };
 
 /**
-Place every pin, then the outlines.
+Lay the box over the page, then place every pin, then the outlines.
 */
 const place = (layer: Layer): void => {
+  cover(layer.view, layer.box);
   for (const pin of layer.pins) {
     const button = layer.buttons.get(pin.id);
     const frame = layer.frames.get(pin.id);
@@ -245,7 +253,7 @@ const place = (layer: Layer): void => {
 };
 
 /**
-A press on a pin: past the slop it is a drag, the pin following the pointer, and dropped on an element of the page it re-pins its thread there, at the point under the pointer, a box keeping its size from there; short of the slop it is a click. A cancelled pointer drops nowhere.
+A press on a pin: past the slop it is a drag, the pin following the pointer, and dropped on an element of the page it re-pins its thread there, at the point under the pointer, a box keeping its size from there; short of the slop it is a click. A cancelled pointer drops nowhere. Framed, the pointer is heard in the frame and around it alike, each place read in the page's viewport.
 */
 const drag = (
   layer: Layer,
@@ -257,30 +265,38 @@ const drag = (
   }
   take(layer, 'press');
   const gesture = new AbortController();
-  const signal = AbortSignal.any([gesture.signal, layer.link.signal]);
-  const move = ({ clientX, clientY }: PointerEvent): void => {
-    if (Math.hypot(clientX - down.clientX, clientY - down.clientY) > dragSlop) {
+  const signal = AbortSignal.any([gesture.signal, layer.view.signal]);
+  const move = (event: PointerEvent): void => {
+    const at = placeIn(layer.view, event);
+    const start = placeIn(layer.view, down);
+    if (Math.hypot(at.left - start.left, at.top - start.top) > dragSlop) {
       take(layer, 'pull');
     }
     Object.assign(button.dataset, { drag: String(layer.grip === 'dragging') });
-    moveTo(layer, button, { left: clientX, top: clientY });
+    moveTo(layer, button, at);
   };
-  const drop = ({ clientX, clientY, type }: PointerEvent): void => {
+  const drop = (event: PointerEvent): void => {
+    const at = placeIn(layer.view, event);
     const target =
-      type === 'pointerup' && layer.grip === 'dragging'
-        ? document.elementFromPoint(clientX, clientY)
+      event.type === 'pointerup' && layer.grip === 'dragging'
+        ? layer.view.document.elementFromPoint(at.left, at.top)
         : undefined;
     gesture.abort();
     take(layer, 'drop');
     Object.assign(button.dataset, { drag: 'false' });
     if (target && !layer.link.contains(target)) {
-      void repin(layer, id, [target, pointOf(target, { left: clientX, top: clientY })]);
+      void repin(layer, id, [target, pointOf(target, at)]);
     }
     place(layer);
   };
-  document.addEventListener('pointermove', move, { signal });
-  document.addEventListener('pointerup', drop, { signal });
-  document.addEventListener('pointercancel', drop, { signal });
+  const hear = (page: Document): void => {
+    page.addEventListener('pointermove', move, { signal });
+    page.addEventListener('pointerup', drop, { signal });
+    page.addEventListener('pointercancel', drop, { signal });
+  };
+  for (const page of documentsOf(layer.view)) {
+    hear(page);
+  }
 };
 
 /**
@@ -298,7 +314,7 @@ The pin of the thread `id`, marked with it (`data-id`): a button that selects it
 */
 const make = (layer: Layer, id: string): HTMLButtonElement => {
   const { link } = layer;
-  const options = { signal: link.signal };
+  const options = { signal: layer.view.signal };
   const button = document.createElement('button');
   button.addEventListener(
     'click',
@@ -334,20 +350,21 @@ const make = (layer: Layer, id: string): HTMLButtonElement => {
 };
 
 /**
-A thread whose selector resolves to nothing is pinned, once a connection, to the live element its context names, at the same point on it: the element's `anchor`, with that element's context. Never before the page has settled, never a thread born after this connection began, nor one pinned to an element's id (a bare `#id`): a tab that had the element anchored either, so here it stays unplaced.
+A thread whose selector resolves to nothing in the page is pinned, once a page load, to the live element its context names, at the same point on it: the element's `anchor`, with that element's context. Never before the page has settled, never a thread born after this page loaded, nor one pinned to an element's id (a bare `#id`): a tab that had the element anchored either, so here it stays unplaced.
 */
 const rehome = (layer: Layer, all: Pin[]): void => {
+  const page = layer.view.document;
   const lost = all.filter(
     ({ born, context, id }) =>
       layer.ready &&
       !layer.homed.has(id) &&
       !(born > layer.since) &&
       !/^#(?!.* > )/u.test(context.selector) &&
-      !resolve(context.selector),
+      !resolve(context.selector, page),
   );
   for (const { context, id, left, top } of lost) {
     layer.homed.add(id);
-    const target = nearest(context);
+    const target = nearest(context, page);
     if (target) {
       void repin(layer, id, [target, { left, top }]);
     }
@@ -403,9 +420,40 @@ const ringOf = (name: Ring): HTMLElement => {
 };
 
 /**
-Run `again` a frame after the page scrolls, resizes or changes, once however many changes there were, until `signal` aborts: how the pins, and whatever else stands on the page, follow its layout.
+Run `schedule` on every change of the page of `view` and of the element's own document, every scroll and resize of either window, until the view's `signal` aborts.
 */
-const follow = (signal: AbortSignal, again: () => void): void => {
+const watchLayout = (view: View, schedule: () => void): void => {
+  const { signal } = view;
+  const resize = new ResizeObserver(schedule);
+  const mutation = new MutationObserver(schedule);
+  for (const page of documentsOf(view)) {
+    resize.observe(page.documentElement);
+    // the root, not the body: an image or a drawing shown alone has none
+    mutation.observe(page.documentElement, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+  }
+  for (const each of windowsOf(view)) {
+    each.addEventListener('scroll', schedule, { capture: true, signal });
+    each.addEventListener('resize', schedule, { signal });
+  }
+  signal.addEventListener('abort', () => {
+    resize.disconnect();
+    mutation.disconnect();
+  });
+};
+
+/**
+Run `again` a frame after the page of `view` scrolls, resizes or changes, or the element's own window resizes, once however many changes there were, until the view's `signal` aborts: how the pins, and whatever else stands on the page, follow its layout.
+*/
+const follow = (view: View, again: () => void): void => {
+  // a page already gone, a shell's before its frame first loads, is never followed
+  if (view.signal.aborted) {
+    return;
+  }
   const layer = { frame: 0 };
   const schedule = (): void => {
     layer.frame ||= requestAnimationFrame(() => {
@@ -413,21 +461,8 @@ const follow = (signal: AbortSignal, again: () => void): void => {
       again();
     });
   };
-  const resize = new ResizeObserver(schedule);
-  const mutation = new MutationObserver(schedule);
-  resize.observe(document.documentElement);
-  // the root, not the body: an image or a drawing shown alone has none
-  mutation.observe(document.documentElement, {
-    attributes: true,
-    characterData: true,
-    childList: true,
-    subtree: true,
-  });
-  addEventListener('scroll', schedule, { capture: true, signal });
-  addEventListener('resize', schedule, { signal });
-  signal.addEventListener('abort', () => {
-    resize.disconnect();
-    mutation.disconnect();
+  watchLayout(view, schedule);
+  view.signal.addEventListener('abort', () => {
     cancelAnimationFrame(layer.frame);
   });
 };
@@ -453,9 +488,10 @@ const listen = (layer: Layer, signal: AbortSignal): void => {
 };
 
 /**
-Put the pins on `link`, in its shadow `root`, for one connection: all of it ends when the element's `signal` aborts.
+Put the pins on `link`, in its shadow `root`, for the page the element shows now, its `view`: all of it ends when the view's `signal` aborts, as the frame loads the next page or the element leaves the document.
 */
 const pins = (link: HudLink, root: ShadowRoot): void => {
+  const { view } = link;
   const layer: Layer = {
     box: document.createElement('div'),
     buttons: new Map(),
@@ -467,14 +503,15 @@ const pins = (link: HudLink, root: ShadowRoot): void => {
     ready: false,
     rings: { hovered: ringOf('hovered'), selected: ringOf('selected') },
     since: Date.now(),
+    view,
   };
   layer.box.id = 'pins';
   layer.box.append(layer.rings.hovered, layer.rings.selected);
   root.append(layer.box);
-  follow(link.signal, () => {
+  follow(view, () => {
     place(layer);
   });
-  listen(layer, link.signal);
+  listen(layer, view.signal);
   render(layer);
 };
 

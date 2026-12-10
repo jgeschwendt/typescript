@@ -6,6 +6,7 @@ import { picker } from './picker.js';
 import { pins } from './pins.js';
 import { paint } from './shot.js';
 import { css } from './style.js';
+import type { View } from './view.js';
 
 /**
 What a page attaches to a comment through `hud:context`: a JSON object, a canvas figure's camera, view and picked object say, for the agent to read.
@@ -75,9 +76,9 @@ The wait before the next try after `tries` failed ones: doubling from a quarter 
 const backoff = (tries: number): number => Math.min(first * 2 ** tries, longest);
 
 /**
-Hold a socket on `url` until `signal` aborts, handing `take` each frame; a closed socket reopens after its backoff, counted from zero again once a socket has opened. A retry due after the abort finds it and stops.
+Hold a socket on `url` until `signal` aborts, handing `take` each frame's text; a closed socket reopens after its backoff, counted from zero again once a socket has opened. A retry due after the abort finds it and stops.
 */
-const connect = (url: URL, signal: AbortSignal, take: (frame: unknown) => void): void => {
+const connect = (url: URL, signal: AbortSignal, take: (data: string) => void): void => {
   const attempt = (tries: number): void => {
     if (signal.aborted) {
       return;
@@ -92,7 +93,7 @@ const connect = (url: URL, signal: AbortSignal, take: (frame: unknown) => void):
       failed = 0;
     });
     socket.addEventListener('message', ({ data }: MessageEvent<string>) => {
-      take(JSON.parse(data));
+      take(data);
     });
     socket.addEventListener('close', () => {
       signal.removeEventListener('abort', close);
@@ -105,7 +106,84 @@ const connect = (url: URL, signal: AbortSignal, take: (frame: unknown) => void):
 };
 
 /**
-`<hud-link-next>`, hud's host on the page. It owns an open shadow root, so the page's CSS stays out, and marks each connection with a `signal` that is aborted when the element leaves the document: whatever hud attaches lives exactly one connection. `server` on the element is the URL of the hud server the page talks to, whichever runs it; while connected, the element holds that server's threads for the page.
+The element's own document as the page, living on `signal`.
+*/
+const ownView = (signal: AbortSignal): View => ({
+  document,
+  frame: undefined,
+  signal,
+  window: globalThis,
+});
+
+/**
+Where the tab keeps the framed page's scroll across a reload the reload socket asked for.
+*/
+const scrollKey = 'hud:scroll';
+
+/**
+The page's stylesheets fetched again in place, its state kept: those whose URL ends with `path`, or all of them when none does.
+*/
+const swap = ({ document: page }: View, path: string): void => {
+  const links = [...page.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')];
+  const hits = links.filter(({ href }) => URL.parse(href)?.pathname.endsWith(`/${path}`) === true);
+  const swapped = hits.length > 0 ? hits : links;
+  for (const link of swapped) {
+    const url = new URL(link.href);
+    url.searchParams.set('hud', String(Date.now()));
+    link.href = url.href;
+  }
+};
+
+/**
+A change the shell's reload socket names, under the frame: a stylesheet is swapped in place; anything else reloads the framed page alone, its scroll kept for its next load. The shell, the panel and a comment being typed stay. Nothing is framed yet, or the frame shows another origin: nothing to reload.
+*/
+const reload = (view: View, path: string): void => {
+  if (!view.frame || view.signal.aborted) {
+    return;
+  }
+  if (path.endsWith('.css')) {
+    swap(view, path);
+    return;
+  }
+  sessionStorage.setItem(scrollKey, String(view.window.scrollY));
+  view.window.location.reload();
+};
+
+/**
+The framed page takes the scroll a reload kept for it, once.
+*/
+const rescroll = ({ window: framed }: View): void => {
+  const kept = sessionStorage.getItem(scrollKey);
+  if (kept === null) {
+    return;
+  }
+  sessionStorage.removeItem(scrollKey);
+  framed.scrollTo(0, Number(kept));
+};
+
+/**
+The tab follows the framed page as it loads: its address, so reloading the tab lands on the same page (one with no address of its own, about:blank or a srcdoc, leaves the tab's as it was), its title, kept as the page changes it, and the scroll a reload kept.
+*/
+const track = (view: View): void => {
+  const { document: page, signal, window: framed } = view;
+  if (framed.location.origin === location.origin) {
+    history.replaceState(history.state, '', framed.location.href);
+  }
+  const name = (): void => {
+    document.title = page.title;
+  };
+  const titles = new MutationObserver(name);
+  // the whole page, not its head: a title the page adds or changes anywhere is the tab's
+  titles.observe(page.documentElement, { characterData: true, childList: true, subtree: true });
+  signal.addEventListener('abort', () => {
+    titles.disconnect();
+  });
+  name();
+  rescroll(view);
+};
+
+/**
+`<hud-link-next>`, hud's host on the page. It owns an open shadow root, so the page's CSS stays out, and marks each connection with a `signal` that is aborted when the element leaves the document: whatever hud attaches lives exactly one connection. `server` on the element is the URL of the hud server the page talks to, whichever runs it; while connected, the element holds that server's threads for the page. With `shell`, the element's document is a shell around the page: the element frames the tab's own URL, and each load of the frame is the page, its `view`.
 */
 class HudLink extends HTMLElement {
   public static readonly observedAttributes = ['server'];
@@ -117,7 +195,11 @@ class HudLink extends HTMLElement {
 
   #hovered: string | undefined;
   #life = new AbortController();
-  // this connection's picker, none while the element is out of the document
+  // the page shown now, aborted as the frame loads the next
+  #load = new AbortController();
+  // the page the socket was opened for, none while it is shut
+  #path: string | undefined;
+  // this page's picker, none while the element is out of the document or shows no page
   #picker: ReturnType<typeof picker> | undefined;
   #resolved = false;
   // open, so the platform's own shadowRoot is how hud reaches it
@@ -125,12 +207,14 @@ class HudLink extends HTMLElement {
   #selected: string | undefined;
   #socket = new AbortController();
   #threads: ReadonlyMap<string, Thread> = new Map();
+  #view: View;
 
   public constructor() {
     super();
     this.#root.adoptedStyleSheets = [reset, sheet];
     // out of the document until connected: an upgrade's attributes open no socket before its connect does
     this.#life.abort();
+    this.#view = ownView(this.#life.signal);
   }
 
   /**
@@ -190,6 +274,13 @@ class HudLink extends HTMLElement {
   */
   public get threads(): ReadonlyMap<string, Thread> {
     return this.#threads;
+  }
+
+  /**
+  The page hud works on, which every component reads instead of the global `document` and `window`: the element's own document, or with `shell` the frame's, its document, window and frame, and the `signal` that ends it as the frame loads the next page. Announced by a `view` event when the frame loads one.
+  */
+  public get view(): View {
+    return this.#view;
   }
 
   /**
@@ -297,34 +388,109 @@ class HudLink extends HTMLElement {
 
   public connectedCallback(): void {
     this.#life = new AbortController();
-    pins(this, this.#root);
-    this.#picker = picker(this, this.#root);
+    if (this.hasAttribute('shell')) {
+      this.#frame();
+    } else {
+      this.#show();
+    }
     panel(this, this.#root);
     this.#open();
   }
 
   public disconnectedCallback(): void {
     this.#life.abort();
+    this.#path = undefined;
     this.#picker = undefined;
     this.#socket.abort();
   }
 
   /**
-  Close any socket and, with a server, open one: the page in its URL, the page's state as its first frame, one thread per frame after; a dropped socket retries with backoff until the element leaves or the server changes.
+  Frame the page: an iframe of the tab's own URL, first in the shadow root, each load of which shows the next page; it goes when the element leaves the document.
+  */
+  #frame(): void {
+    const { signal } = this.#life;
+    // until the frame loads, the page is the tab's own URL, and nothing is on it
+    this.#load.abort();
+    this.#view = ownView(this.#load.signal);
+    const frame = document.createElement('iframe');
+    frame.id = 'frame';
+    frame.title = 'the page';
+    frame.addEventListener(
+      'load',
+      () => {
+        this.#show(frame);
+      },
+      { signal },
+    );
+    signal.addEventListener('abort', () => {
+      frame.remove();
+    });
+    frame.src = location.href;
+    this.#root.prepend(frame);
+  }
+
+  /**
+  Put hud on the page just shown: framed, the tab follows it and the socket opens again for its path when that changed; then the pins and the picker, and the `view` event.
+  */
+  #attach(): void {
+    const { frame, window: page } = this.#view;
+    if (frame) {
+      track(this.#view);
+    }
+    if (this.#path !== undefined && this.#path !== page.location.pathname) {
+      this.#open();
+    }
+    pins(this, this.#root);
+    this.#picker = picker(this, this.#root);
+    this.dispatchEvent(new Event('view'));
+  }
+
+  /**
+  Hold the sockets on the server at `url`, over `ws`, until they are closed: the thread socket for `page`, and with `shell`, beside it, the reload socket, the server's sibling `reload`, reloading the frame alone.
+  */
+  #hear(url: URL, page: string): void {
+    const { signal } = this.#socket;
+    if (this.hasAttribute('shell')) {
+      connect(new URL('reload', url), signal, (path) => {
+        reload(this.#view, path);
+      });
+    }
+    url.searchParams.set('page', page);
+    connect(url, signal, (data) => {
+      this.#take(JSON.parse(data));
+    });
+  }
+
+  /**
+  Show the page: the element's own document, or the page the `frame` has just loaded, a new page whatever it was before. What the last page attached ends, and hud goes on this one, on a signal of its own. A frame showing another origin's page has no document to read: nothing is shown until it comes back.
+  */
+  #show(frame?: HTMLIFrameElement): void {
+    this.#load.abort();
+    this.#load = new AbortController();
+    this.#picker = undefined;
+    const page = frame ? frame.contentDocument?.defaultView : globalThis;
+    if (!page) {
+      return;
+    }
+    const signal = AbortSignal.any([this.#life.signal, this.#load.signal]);
+    this.#view = { document: page.document, frame, signal, window: page };
+    this.#attach();
+  }
+
+  /**
+  Close the sockets and, with a server, open them: the page in the thread socket's URL, the page's state as its first frame, one thread per frame after, and under a shell the reload socket. A dropped socket retries with backoff until the element leaves, the server changes or the frame shows another page.
   */
   #open(): void {
     this.#socket.abort();
     this.#socket = new AbortController();
+    this.#path = this.#view.window.location.pathname;
     this.#take([]);
     const url = this.server;
     if (url === undefined) {
       return;
     }
     url.protocol = url.protocol.replace('http', 'ws');
-    url.searchParams.set('page', location.pathname);
-    connect(url, this.#socket.signal, (frame) => {
-      this.#take(frame);
-    });
+    this.#hear(url, this.#path);
   }
 
   /**
@@ -346,7 +512,7 @@ class HudLink extends HTMLElement {
   async #post(action: string, fields: Readonly<Record<string, unknown>>): Promise<void> {
     const url = this.#http(action);
     const response = await fetch(url, {
-      body: JSON.stringify({ action, ...fields, page: location.pathname }),
+      body: JSON.stringify({ action, ...fields, page: this.#view.window.location.pathname }),
       method: 'POST',
       signal: this.signal,
     });
@@ -422,6 +588,7 @@ export type { Asking } from './inspect.js';
 export type { Mode } from './picker.js';
 export type { Look } from './pins.js';
 export type { Rect, Shoot } from './shot.js';
+export type { View } from './view.js';
 export {
   HudLink,
   type Inspect,

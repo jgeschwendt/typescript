@@ -508,7 +508,7 @@ test("the rail's head carries the `resolved` filter, the element's own: on, reso
   ]);
 });
 
-test("the rail's foot lists every other page with open threads and how many wait on the user, each a link there, from one `GET` of the server's `?pages`, on connect and again only when this page's counts or server change", async () => {
+test("the rail's foot lists every other page with open threads and how many wait on the user, each a link the tab follows there (a framed page's frame, under a shell), from one `GET` of the server's `?pages`, on connect and again only when this page's counts or server change", async () => {
   wire.pages = [
     { open: 2, page: '/docs/', yours: 1 },
     { open: 1, page: '/', yours: 0 },
@@ -523,6 +523,10 @@ test("the rail's foot lists every other page with open threads and how many wait
     ['/blog/', '/blog/3 open'],
   ]);
   expect(one(element, '#rail .foot').hidden).toBe(false);
+  // unframed, the tab itself goes there: the click is left to the link
+  const click = new PointerEvent('click', { cancelable: true });
+  links[0]!.onclick!(click);
+  expect(click.defaultPrevented).toBe(false);
   say(thread('a', '#top', { messages: [said('user', 'edited')] }));
   await settle();
   expect(wire.asked.length).toBe(2);

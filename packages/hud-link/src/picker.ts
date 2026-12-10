@@ -1,13 +1,14 @@
 // The picker and compose, by hand: `c` aims a comment at an element of the page, a click a point and a drag a box, and
 // a popover beside a hollow pin takes its words. A comment aimed asks the page for its state (`hud:context`), and a box
 // is painted as it is released. Its machine is one table of modes, its draft lives in the tab, and everything it
-// attaches lives one connection, on the element's `signal`.
+// attaches lives one page, on the `signal` of the element's `view`.
 import { boxOf, holding, isClipped, isVisible, placeOf, pointOf, resolve } from './anchor.js';
 import { contextOf } from './context.js';
 import { glyph } from './glyph.js';
 import { inspectOf } from './inspect.js';
-import type { Aim, HudLink, Inspect, Opening, Point, Rect, Span } from './link.js';
+import type { Aim, HudLink, Inspect, Opening, Point, Rect, Span, View } from './link.js';
 import { dragSlop, follow, isContext, moveTo, stretch } from './pins.js';
+import { cover, documentsOf, isElement, placeIn } from './view.js';
 
 // the popover keeps this far from the viewport's edges, in pixels
 const edge = 8;
@@ -65,7 +66,7 @@ What a hollow pin stands on: its aim on the element `selector` names, and the fr
 type Ghost = [Aim & { selector: string }, HTMLElement];
 
 /**
-One connection's picker: the box it draws in, the `outline` of what the pointer aims at, where a press went `down`, every hollow pin `placed` with its aim and its frame, those `sent` and waiting for their thread by its id, and the `page`'s own cursor and selection while the picker holds them.
+One page's picker: the box it draws in, the `outline` of what the pointer aims at, where a press went `down`, every hollow pin `placed` with its aim and its frame, those `sent` and waiting for their thread by its id, the `page`'s own cursor and selection while the picker holds them, and the page itself, its `view`.
 */
 type Layer = {
   box: HTMLElement;
@@ -78,6 +79,7 @@ type Layer = {
   placed: Map<HTMLButtonElement, Ghost>;
   root: ShadowRoot;
   sent: Map<string, HTMLButtonElement>;
+  view: View;
 };
 
 /**
@@ -113,24 +115,25 @@ Every kind the tab keeps, forgotten together when compose closes.
 const keptKinds: Kept[] = ['compose', 'image', 'inspect'];
 
 /**
-Where the tab keeps this page's draft, or what rides beside it: sessionStorage, by the page's path, so a reload finds it and another page never does.
+Where the tab keeps the draft of the layer's page, or what rides beside it: sessionStorage, by the page's path, the frame's when it is framed, so a reload finds it and another page never does.
 */
-const keyOf = (kind: Kept = 'compose'): string => `hud:${kind}:${location.pathname}`;
+const keyOf = ({ view }: Layer, kind: Kept = 'compose'): string =>
+  `hud:${kind}:${view.window.location.pathname}`;
 
-const keep = (draft: Draft): void => {
-  sessionStorage.setItem(keyOf(), JSON.stringify(draft));
+const keep = (layer: Layer, draft: Draft): void => {
+  sessionStorage.setItem(keyOf(layer), JSON.stringify(draft));
 };
 
 /**
 Keep `value` beside the draft, or forget it for none; one too big for the tab's storage rides this load only.
 */
-const stow = (kind: Kept, value: string | undefined): void => {
-  sessionStorage.removeItem(keyOf(kind));
+const stow = (layer: Layer, kind: Kept, value: string | undefined): void => {
+  sessionStorage.removeItem(keyOf(layer, kind));
   if (value === undefined) {
     return;
   }
   try {
-    sessionStorage.setItem(keyOf(kind), value);
+    sessionStorage.setItem(keyOf(layer, kind), value);
   } catch {
     // too big for the tab: the draft goes on without it after a reload
   }
@@ -152,8 +155,8 @@ const parsed = (text: string): unknown => {
 /**
 The draft the tab kept for this page, undefined for none or for anything that is not one.
 */
-const recall = (): Draft | undefined => {
-  const kept = parsed(sessionStorage.getItem(keyOf()) ?? 'null');
+const recall = (layer: Layer): Draft | undefined => {
+  const kept = parsed(sessionStorage.getItem(keyOf(layer)) ?? 'null');
   return isDraft(kept) ? kept : undefined;
 };
 
@@ -166,10 +169,10 @@ const isInspect = (value: unknown): value is Inspect =>
 /**
 What the tab kept beside this page's draft: its image, and its inspect when that is a JSON object.
 */
-const recallAttached = (): Attached => {
-  const inspect = parsed(sessionStorage.getItem(keyOf('inspect')) ?? 'null');
+const recallAttached = (layer: Layer): Attached => {
+  const inspect = parsed(sessionStorage.getItem(keyOf(layer, 'inspect')) ?? 'null');
   return {
-    image: sessionStorage.getItem(keyOf('image')) ?? undefined,
+    image: sessionStorage.getItem(keyOf(layer, 'image')) ?? undefined,
     inspect: isInspect(inspect) ? inspect : undefined,
   };
 };
@@ -180,7 +183,7 @@ const isIn = ({ mode }: Layer, ...among: Mode[]): boolean => among.includes(mode
 The page's cursor is a crosshair and its text unselectable while a comment is aimed; what the page had is kept.
 */
 const cross = (layer: Layer): void => {
-  const { style } = document.documentElement;
+  const { style } = layer.view.document.documentElement;
   layer.page ??= { cursor: style.cursor, userSelect: style.userSelect };
   Object.assign(style, { cursor: 'crosshair', userSelect: 'none' });
 };
@@ -189,7 +192,7 @@ const cross = (layer: Layer): void => {
 Give the page its own cursor and selection back, and hide the outline.
 */
 const uncross = (layer: Layer): void => {
-  Object.assign(document.documentElement.style, layer.page);
+  Object.assign(layer.view.document.documentElement.style, layer.page);
   layer.page = undefined;
   layer.outline.hidden = true;
 };
@@ -215,7 +218,7 @@ const close = (layer: Layer): void => {
     drop(layer, pin);
   }
   for (const kind of keptKinds) {
-    sessionStorage.removeItem(keyOf(kind));
+    sessionStorage.removeItem(keyOf(layer, kind));
   }
 };
 
@@ -266,10 +269,11 @@ const hollow = (layer: Layer, at: Ghost[0]): HTMLButtonElement => {
 };
 
 /**
-Put the popover beside its pin at `at`: on its right, on its left where the right has no room, and inside the viewport either way; its tie to the pin is drawn only where it stands beside it.
+Put the popover beside its pin at `at`: on its right, on its left where the right has no room, and inside the page's viewport either way; its tie to the pin is drawn only where it stands beside it.
 */
 const beside = (layer: Layer, popover: HTMLElement, at: Point): void => {
   const { height, width } = popover.getBoundingClientRect();
+  const { innerHeight, innerWidth } = layer.view.window;
   const side = at.left + gap + width > innerWidth - edge ? 'left' : 'right';
   const wanted = {
     left: side === 'left' ? at.left - gap - width : at.left + gap,
@@ -288,7 +292,7 @@ Put a hollow pin at its aim on its element, as a thread's pin is: a point's at t
 */
 const put = (layer: Layer, pin: HTMLButtonElement, [aim, frame]: Ghost): Point | undefined => {
   const { height = 0, left, selector, top, width = 0 } = aim;
-  const found = resolve(selector);
+  const found = resolve(selector, layer.view.document);
   const element = found && isVisible(found) ? found : undefined;
   const at = element && placeOf(element, { left: left + width, top: top + height });
   pin.hidden = !element || !at || isClipped(element, at);
@@ -301,9 +305,10 @@ const put = (layer: Layer, pin: HTMLButtonElement, [aim, frame]: Ghost): Point |
 };
 
 /**
-Place every hollow pin, and the popover beside its own while that one is placed.
+Lay the box over the page, then place every hollow pin, and the popover beside its own while that one is placed.
 */
 const place = (layer: Layer): void => {
+  cover(layer.view, layer.box);
   for (const [pin, ghost] of layer.placed) {
     const at = put(layer, pin, ghost);
     if (at && pin === layer.compose?.pin) {
@@ -327,10 +332,10 @@ const settle = (layer: Layer): void => {
 Open the thread a compose describes, by the element's own `open`, its image and inspect beside its aim: its id, or undefined when the server refuses it, the connection ends first, or its element is gone.
 */
 const post = async (
-  { link }: Layer,
+  { link, view }: Layer,
   { attached, draft: { selector, text, ...at } }: Compose,
 ): Promise<string | undefined> => {
-  const element = resolve(selector);
+  const element = resolve(selector, view.document);
   const opened = (): Promise<string> | undefined =>
     element && link.open(element, text.trim(), { ...at, ...attached });
   try {
@@ -365,13 +370,13 @@ const send = async (layer: Layer, compose: Compose): Promise<void> => {
 /**
 The box a draft's words are typed in: each keystroke kept in the tab, never sent.
 */
-const areaOf = (draft: Draft): HTMLTextAreaElement => {
+const areaOf = (layer: Layer, draft: Draft): HTMLTextAreaElement => {
   const area = document.createElement('textarea');
   Object.assign(area, { placeholder: 'comment', rows: 2, value: draft.text });
   area.setAttribute('aria-label', 'comment');
   area.addEventListener('input', () => {
     draft.text = area.value;
-    keep(draft);
+    keep(layer, draft);
     Object.assign(area.dataset, { failed: 'false' });
   });
   return area;
@@ -394,7 +399,7 @@ Show the compose's image in its popover, hidden while it has none, and keep it i
 */
 const display = (layer: Layer, { attached: { image }, picture }: Compose): void => {
   Object.assign(picture, { hidden: image === undefined, src: image ?? '' });
-  stow('image', image);
+  stow(layer, 'image', image);
   place(layer);
 };
 
@@ -402,7 +407,7 @@ const display = (layer: Layer, { attached: { image }, picture }: Compose): void 
 The compose of `draft` with what is `attached` to it: its hollow pin, and its popover's picture and box.
 */
 const composeOf = (layer: Layer, draft: Draft, attached: Attached): Compose => {
-  const area = areaOf(draft);
+  const area = areaOf(layer, draft);
   const picture = Object.assign(document.createElement('img'), { alt: 'screenshot of the box' });
   return {
     area,
@@ -430,8 +435,8 @@ const open = (layer: Layer, draft: Draft, attached: Attached): Compose => {
   });
   layer.box.append(compose.popover);
   layer.compose = compose;
-  keep(draft);
-  stow('inspect', attached.inspect && JSON.stringify(attached.inspect));
+  keep(layer, draft);
+  stow(layer, 'inspect', attached.inspect && JSON.stringify(attached.inspect));
   display(layer, compose);
   area.focus();
   return compose;
@@ -457,10 +462,10 @@ const landed = async (pending: Promise<string>): Promise<string | undefined> => 
 };
 
 /**
-Paint the viewport `rect` now, as the page looks as the box is released, by the element's `shoot`; the image joins `compose` when it lands, unless compose has closed or the paint failed.
+Paint the page's viewport `rect` now, as the page looks as the box is released, by the element's `shoot`; the image joins `compose` when it lands, unless compose has closed or the paint failed.
 */
 const capture = async (layer: Layer, compose: Compose, rect: Rect): Promise<void> => {
-  const image = await landed(layer.link.shoot(rect));
+  const image = await landed(layer.link.shoot(rect, { window: layer.view.window }));
   if (image === undefined || layer.compose !== compose) {
     return;
   }
@@ -470,12 +475,13 @@ const capture = async (layer: Layer, compose: Compose, rect: Rect): Promise<void
 };
 
 /**
-The element's `compose`: a point comment aimed at `element`, as a click while picking would, or, where an open thread of the page is already anchored on it, that thread selected. An element of hud's own or out of the document is ignored, and so is any while a press is held or a comment is being composed.
+The element's `compose`: a point comment aimed at `element`, as a click while picking would, or, where an open thread of the page is already anchored on it, that thread selected. An element of hud's own, out of the document or not in the page (the shell's own, when framed) is ignored, and so is any while a press is held or a comment is being composed.
 */
 const composeAt = (layer: Layer, element: Element, { left, top }: Point): void => {
-  const { link, root } = layer;
+  const { link, root, view } = layer;
   if (
     !element.isConnected ||
+    element.ownerDocument !== view.document ||
     link.contains(element) ||
     root.contains(element) ||
     !isIn(layer, 'idle', 'picking')
@@ -486,7 +492,9 @@ const composeAt = (layer: Layer, element: Element, { left, top }: Point): void =
     .values()
     .find(
       ({ context, status }) =>
-        status !== 'resolved' && isContext(context) && resolve(context.selector) === element,
+        status !== 'resolved' &&
+        isContext(context) &&
+        resolve(context.selector, view.document) === element,
     );
   if (held) {
     link.selected = held.id;
@@ -498,20 +506,24 @@ const composeAt = (layer: Layer, element: Element, { left, top }: Point): void =
 };
 
 /**
-The element an event aims at while picking: its target, unless the event came through hud itself.
+The element an event aims at while picking: its target, an element of the page, unless the event came through hud itself.
 */
 const pickable = (layer: Layer, event: Event): Element | undefined => {
   const { target } = event;
   return !event.composedPath().includes(layer.link) &&
-    target instanceof Element &&
+    isElement(target) &&
+    target.ownerDocument === layer.view.document &&
     isIn(layer, 'marking', 'picking')
     ? target
     : undefined;
 };
 
+/**
+Whether keys pressed in `target` are typing: a field, or anything editable; from any window, the page's or the element's own.
+*/
 const isEditable = (target: EventTarget | undefined): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || target.matches('input, select, textarea'));
+  isElement(target) &&
+  (Reflect.get(target, 'isContentEditable') === true || target.matches('input, select, textarea'));
 
 /**
 Escape ends the picker or compose, the nearest thing open, so it is spent (its default prevented) and nothing under it closes too; `c` alone, not held and not typed into a field, turns the picker on, or off again.
@@ -539,13 +551,13 @@ const onKey = (layer: Layer, event: KeyboardEvent): void => {
 };
 
 /**
-The rectangle a press at `down` has dragged out to `event`.
+The rectangle a press at `down` has dragged out to `at`.
 */
-const spanOf = ({ left, top }: Point, event: PointerEvent): Span => ({
-  bottom: Math.max(top, event.clientY),
-  left: Math.min(left, event.clientX),
-  right: Math.max(left, event.clientX),
-  top: Math.min(top, event.clientY),
+const spanOf = ({ left, top }: Point, at: Point): Span => ({
+  bottom: Math.max(top, at.top),
+  left: Math.min(left, at.left),
+  right: Math.max(left, at.left),
+  top: Math.min(top, at.top),
 });
 
 /**
@@ -576,16 +588,17 @@ The outline follows the pointer: the element under it while picking, the dragged
 const onHover = (layer: Layer, event: PointerEvent): void => {
   claim(layer, event);
   const { down, outline } = layer;
+  const at = placeIn(layer.view, event);
   if (
     down &&
     isIn(layer, 'marking') &&
-    Math.hypot(event.clientX - down.left, event.clientY - down.top) > dragSlop
+    Math.hypot(at.left - down.left, at.top - down.top) > dragSlop
   ) {
     step(layer, 'move');
   }
   const span =
     down && isIn(layer, 'boxing')
-      ? spanOf(down, event)
+      ? spanOf(down, at)
       : pickable(layer, event)?.getBoundingClientRect();
   outline.hidden = span === undefined;
   if (span !== undefined) {
@@ -609,7 +622,7 @@ const onPress = (layer: Layer, event: PointerEvent): void => {
   if (!target) {
     return;
   }
-  layer.down = { left: event.clientX, target, top: event.clientY };
+  layer.down = { ...placeIn(layer.view, event), target };
   step(layer, 'press');
   claim(layer, event);
 };
@@ -617,9 +630,9 @@ const onPress = (layer: Layer, event: PointerEvent): void => {
 /**
 The click that follows a drag's release is swallowed, once: it is no pick, and the page never sees it.
 */
-const swallow = (): void => {
+const swallow = ({ view }: Layer): void => {
   const once = new AbortController();
-  document.addEventListener(
+  view.document.addEventListener(
     'click',
     (click) => {
       click.preventDefault();
@@ -637,24 +650,18 @@ The release of a drag aims a box, on the smallest element that holds it, asking 
 */
 const onRelease = (layer: Layer, event: PointerEvent): void => {
   claim(layer, event);
-  const { down } = layer;
-  if (!down || !isIn(layer, 'boxing')) {
+  if (!layer.down || !isIn(layer, 'boxing')) {
     return;
   }
-  const span = spanOf(down, event);
-  const holder = holding(down.target, span);
+  const at = placeIn(layer.view, event);
+  const span = spanOf(layer.down, at);
+  const holder = holding(layer.down.target, span);
   const rect = rectOf(span);
-  swallow();
+  swallow(layer);
   const compose = aimAt(
     layer,
     { ...boxOf(holder, span), selector: contextOf(holder).selector, text: '' },
-    {
-      inspect: inspectOf(
-        holder,
-        pointOf(holder, { left: event.clientX, top: event.clientY }),
-        rect,
-      ),
-    },
+    { inspect: inspectOf(holder, pointOf(holder, at), rect) },
   );
   void capture(layer, compose, rect);
 };
@@ -669,7 +676,7 @@ const onPick = (layer: Layer, event: MouseEvent): void => {
   }
   event.preventDefault();
   event.stopPropagation();
-  const point = pointOf(target, { left: event.clientX, top: event.clientY });
+  const point = pointOf(target, placeIn(layer.view, event));
   aimAt(
     layer,
     { ...point, selector: contextOf(target).selector, text: '' },
@@ -678,53 +685,55 @@ const onPick = (layer: Layer, event: MouseEvent): void => {
 };
 
 /**
-Hear the keys and the pointer on the page, ahead of the page's own listeners, until the element's `signal` aborts.
+Hear the keys and the pointer, ahead of the page's own listeners, in the page and, framed, in the element's own document around it, until the view's `signal` aborts: only an element of the page is picked.
 */
 const watch = (layer: Layer): void => {
-  const options = { capture: true, signal: layer.link.signal };
-  document.addEventListener(
-    'click',
-    (event) => {
-      onPick(layer, event);
-    },
-    options,
-  );
-  document.addEventListener(
-    'keydown',
-    (event) => {
-      onKey(layer, event);
-    },
-    options,
-  );
-  document.addEventListener(
-    'pointerdown',
-    (event) => {
-      onPress(layer, event);
-    },
-    options,
-  );
-  document.addEventListener(
-    'pointermove',
-    (event) => {
-      onHover(layer, event);
-    },
-    options,
-  );
-  document.addEventListener(
-    'pointerup',
-    (event) => {
-      onRelease(layer, event);
-    },
-    options,
-  );
+  const options = { capture: true, signal: layer.view.signal };
+  for (const page of documentsOf(layer.view)) {
+    page.addEventListener(
+      'click',
+      (event) => {
+        onPick(layer, event);
+      },
+      options,
+    );
+    page.addEventListener(
+      'keydown',
+      (event) => {
+        onKey(layer, event);
+      },
+      options,
+    );
+    page.addEventListener(
+      'pointerdown',
+      (event) => {
+        onPress(layer, event);
+      },
+      options,
+    );
+    page.addEventListener(
+      'pointermove',
+      (event) => {
+        onHover(layer, event);
+      },
+      options,
+    );
+    page.addEventListener(
+      'pointerup',
+      (event) => {
+        onRelease(layer, event);
+      },
+      options,
+    );
+  }
 };
 
 /**
-Follow the page and the element for one connection: hollow pins placed again as the layout moves, a sent one gone and the composed one numbered again on each of the page's `threads`; when the `signal` aborts the page gets its cursor back and all of it goes, the draft staying in the tab.
+Follow the page and the element for one page load: hollow pins placed again as the layout moves, a sent one gone and the composed one numbered again on each of the page's `threads`; when the view's `signal` aborts the page gets its cursor back and all of it goes, the draft staying in the tab.
 */
 const listen = (layer: Layer): void => {
-  const { link } = layer;
-  follow(link.signal, () => {
+  const { link, view } = layer;
+  follow(view, () => {
     place(layer);
   });
   link.addEventListener(
@@ -733,9 +742,9 @@ const listen = (layer: Layer): void => {
       settle(layer);
       renumber(layer, layer.compose?.pin);
     },
-    { signal: link.signal },
+    { signal: view.signal },
   );
-  link.signal.addEventListener('abort', () => {
+  view.signal.addEventListener('abort', () => {
     uncross(layer);
     layer.box.remove();
   });
@@ -745,12 +754,12 @@ const listen = (layer: Layer): void => {
 A draft the tab kept for this page, its element still there, opens compose again with its words, its image and its inspect; the page is not asked again.
 */
 const restore = (layer: Layer): void => {
-  const kept = recall();
-  if (!kept || !resolve(kept.selector)) {
+  const kept = recall(layer);
+  if (!kept || !resolve(kept.selector, layer.view.document)) {
     return;
   }
   // read before `enter`, whose close forgets them
-  const attached = recallAttached();
+  const attached = recallAttached(layer);
   enter(layer);
   aimAt(layer, kept, attached);
 };
@@ -766,7 +775,7 @@ const outlineOf = (): HTMLElement => {
 };
 
 /**
-Put the picker on `link`, in its shadow `root`, for one connection: all of it ends when the element's `signal` aborts. Compose opens again on the draft the tab kept.
+Put the picker on `link`, in its shadow `root`, for the page the element shows now, its `view`: all of it ends when the view's `signal` aborts, as the frame loads the next page or the element leaves the document. Compose opens again on the draft the tab kept for the page.
 */
 const picker = (link: HudLink, root: ShadowRoot): Picker => {
   const layer: Layer = {
@@ -780,6 +789,7 @@ const picker = (link: HudLink, root: ShadowRoot): Picker => {
     placed: new Map(),
     root,
     sent: new Map(),
+    view: link.view,
   };
   layer.box.id = 'picker';
   layer.box.append(layer.outline);

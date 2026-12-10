@@ -145,7 +145,7 @@ afterAll(async () => {
 });
 
 test('the box shot paints the page with its live state: cloned, styles inlined, drawn through an svg onto a canvas and cropped to the box; hud, scripts and fonts it does not use are left out', async () => {
-  const url = await paint({ height: 20.4, left: 10, top: 12, width: 100.2 }, 2);
+  const url = await paint({ height: 20.4, left: 10, top: 12, width: 100.2 }, { scale: 2 });
   const [svg = ''] = loaded;
   expect(url).toBe('data:image/png;base64,PAINT');
   expect(drawn).toHaveLength(1);
