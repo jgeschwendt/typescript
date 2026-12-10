@@ -304,18 +304,25 @@ const pass = (from: Headers, names: string[], to = new Headers()): Headers => {
 };
 
 /**
-Whether a request came to this server from one of its own pages or from no page at all: its Host is the bound address or localhost on the listening port, and its Origin, when it carries one, is the same. Anything else is another site in the browser reaching for the threads: refused, but for a page of an allowed origin (`--origin`) at `<hud-link-next>`'s way in, its `POST` or its socket, which is that origin, the one its answer names.
+Whether a request came to this server from one of its own pages or from no page at all: its Host is the bound address or localhost on the listening port, and its Origin, when it carries one, is the same. Anything else is another site in the browser reaching for the threads: refused, but for a page of an allowed origin (`--origin`) at `<hud-link-next>`'s way in, its `POST`, its socket or its `GET` of `?pages`, which is that origin, the one its answer names.
 */
 const own = (request: Request, bun: Bun.Server<string>): boolean | string => {
   const origins = new Set([bun.url.origin, bun.url.origin.replace('127.0.0.1', 'localhost')]);
   const { headers: sent, method, url } = request;
   const origin = sent.get('origin') ?? bun.url.origin;
   // a request with no Host has a bare path, no origin: refused
-  const { origin: host, pathname } = URL.parse(url) ?? { origin: '', pathname: '' };
+  const {
+    origin: host,
+    pathname,
+    search,
+  } = URL.parse(url) ?? { origin: '', pathname: '', search: '' };
   if (!origins.has(host) || origins.has(origin)) {
     return origins.has(host);
   }
-  const isDoor = method === 'POST' || sent.get('upgrade') === 'websocket';
+  const isDoor =
+    method === 'POST' ||
+    sent.get('upgrade') === 'websocket' ||
+    (method === 'GET' && search === '?pages');
   return pathname === routes.link && isDoor && allowed.has(origin) && origin;
 };
 
@@ -455,6 +462,27 @@ const inspecting = async ({ searchParams: query }: URL): Promise<Response> => {
     return fail(504, 'no reply');
   }
   return state === null ? fail(404, 'no such element') : Response.json({ state }, { headers });
+};
+
+/**
+`GET <routes.link>?pages`: every page holding an open thread, `{ page, open, yours }` by page, `yours` those waiting on the user; no thread crosses. Any other `GET` of the way in is 404.
+*/
+const counted = ({ search }: URL): Response => {
+  if (search !== '?pages') {
+    return missing();
+  }
+  const open = threads.filter(({ status }) => status === 'open');
+  const tally = Map.groupBy(open, ({ page }) => page);
+  return Response.json(
+    [...tally]
+      .toSorted(([one], [two]) => one.localeCompare(two))
+      .map(([page, held]) => ({
+        open: held.length,
+        page,
+        yours: held.filter(({ turn }) => turn === 'user').length,
+      })),
+    { headers },
+  );
 };
 
 const pages: Record<string, (url: URL) => Promise<Response> | Response> = {
@@ -655,7 +683,9 @@ const posted = async (
       ? locked()
       : asked(bun, route, await request.text());
   }
-  return pathname === routes.link ? answerTo(cors, door(bun, await request.text())) : undefined;
+  return pathname === routes.link && request.method === 'POST'
+    ? answerTo(cors, door(bun, await request.text()))
+    : undefined;
 };
 
 const server = Bun.serve<string>({
@@ -672,6 +702,7 @@ const server = Bun.serve<string>({
     }
     return (
       (await posted(request, bun, cors)) ??
+      (pathname === routes.link ? answerTo(cors, counted(url)) : undefined) ??
       (await shotFile(pathname)) ??
       pages[pathname]?.(url) ??
       framing(request) ??

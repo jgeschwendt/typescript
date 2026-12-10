@@ -183,6 +183,11 @@ const line = <T>(): { push: (item: T) => void; take: () => Promise<T> } => {
 type Peer = Bun.ServerWebSocket<string>;
 
 /**
+What the test server answers a `GET` of `?pages` with.
+*/
+const counts: { pages: unknown } = { pages: [] };
+
+/**
 A hud server reduced to the wire: each socket it accepts, its upgrade URL as data, and each it sees close.
 */
 const serve = (
@@ -200,6 +205,13 @@ const serve = (
       // happy-dom preflights even a simple request, which a browser never does
       if (request.method === 'OPTIONS') {
         return new BUN_RESPONSE(null, { headers: { 'access-control-allow-origin': '*' } });
+      }
+      // the other pages, counted: what the test put in `counts`
+      if (request.url.endsWith('?pages')) {
+        return new BUN_RESPONSE(JSON.stringify(counts.pages), {
+          headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+          status: status === 204 ? 200 : status,
+        });
       }
       if (request.method !== 'POST') {
         return bun.upgrade(request, { data: request.url })
@@ -434,6 +446,27 @@ test('a write with no `server` rejects', async () => {
   expect(await failure(element.open(element, 'lost'))).toEqual(
     new Error('hud: open needs a server'),
   );
+});
+
+test('`pages` reads the other pages from one `GET` of the server with `?pages`: each its path, its open threads and those waiting on the user, anything else in the answer dropped', async () => {
+  const { server } = serve();
+  const element = linked(server);
+  const listed = { open: 2, page: '/docs/', yours: 1 };
+  counts.pages = [listed, { open: 1, page: 5, yours: 0 }, null, 'x'];
+  expect(await element.pages()).toEqual([listed]);
+  counts.pages = { pages: [listed] };
+  expect(await element.pages()).toEqual([]);
+  counts.pages = [];
+  await server.stop(true);
+});
+
+test('`pages` rejects with no `server`, or with the status the server refused it with', async () => {
+  const { server } = serve(0, 503);
+  expect(await failure(host().pages())).toEqual(new Error('hud: pages needs a server'));
+  expect(await failure(linked(server).pages())).toEqual(
+    new Error('hud: the server refused the pages, 503'),
+  );
+  await server.stop(true);
 });
 
 test("a server's refusal rejects `open` with its status", async () => {

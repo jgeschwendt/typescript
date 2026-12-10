@@ -408,11 +408,14 @@ const isEditable = (target: EventTarget | undefined): boolean =>
   (target.isContentEditable || target.matches('input, select, textarea'));
 
 /**
-Escape ends the picker or compose; `c` alone, not held and not typed into a field, turns the picker on, or off again.
+Escape ends the picker or compose, the nearest thing open, so it is spent (its default prevented) and nothing under it closes too; `c` alone, not held and not typed into a field, turns the picker on, or off again.
 */
 const onKey = (layer: Layer, event: KeyboardEvent): void => {
   const [target] = event.composedPath();
   if (event.key === 'Escape') {
+    if (!isIn(layer, 'idle')) {
+      event.preventDefault();
+    }
     step(layer, 'cancel');
     return;
   }

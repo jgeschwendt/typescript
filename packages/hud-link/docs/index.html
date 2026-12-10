@@ -326,6 +326,7 @@
           <a class="pill" href="#element">element</a>
           <a class="pill" href="#pins">pins</a>
           <a class="pill" href="#picker">picker</a>
+          <a class="pill" href="#panel">panel</a>
           <a class="pill" href="#server">server</a>
           <a class="pill" href="#spec">spec</a>
         </nav>
@@ -480,6 +481,16 @@
                   of its messages (its opening message has the thread's id), mark the agent's latest
                   reply read, or resolve, reopen or delete the thread, the same way: the thread
                   comes back whole; deleted, the page's state comes back without it
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">pages()</code></td>
+                <td>
+                  the server's count of the pages with open threads,
+                  <code class="code">[{ page, open, yours }]</code>, from one
+                  <code class="code">GET</code> of its URL with <code class="code">?pages</code>;
+                  rejects with no server or with the status it was refused with. The rail's foot
+                  reads it (<a href="#panel">Panel</a>)
                 </td>
               </tr>
             </tbody>
@@ -671,6 +682,90 @@
           </button>
         </p>
         <pre class="snippet" id="picker-live"><code>loading…</code></pre>
+      </section>
+
+      <section class="docs-section" id="panel">
+        <header><h2 class="h2">Panel</h2></header>
+        <p class="docs-note">
+          The rail docks beside the page, 380 pixels of its right edge, and under it as a bottom
+          sheet at 700 pixels or less; ✕ gives the page its width back, and a chip that stays on
+          screen opens it again. Its head tallies the open threads and those waiting on the user,
+          unread; <code class="code">+</code> enters the picker, and its checkbox is the element's
+          <code class="code">resolved</code>. A card per thread carries its number, its badge, where
+          it is (<code class="code">⌀ unplaced</code> when its element is not on the page) and its
+          latest message, by its author.
+        </p>
+        <div class="table-wrap">
+          <table data-table>
+            <thead>
+              <tr>
+                <th>what the user does</th>
+                <th>what the panel does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>a card's click</td>
+                <td>
+                  expands its thread in the rail, its messages and a reply box, closing any popover;
+                  selects it and brings its element into view; a second click collapses it
+                </td>
+              </tr>
+              <tr>
+                <td>a pin's click</td>
+                <td>
+                  opens its thread in a popover right of the pin, left where the right has no room,
+                  under it on a narrow screen, inside the viewport; an expanded card collapses, so
+                  one thread is open at a time (㉕); a second click closes it. An unplaced thread
+                  opens as a floating window
+                </td>
+              </tr>
+              <tr>
+                <td>the pointer on a card</td>
+                <td>hovers its thread, lighting its pin; the pointer on a pin lights its card</td>
+              </tr>
+              <tr>
+                <td>Enter in a reply box</td>
+                <td>
+                  <code class="code">reply</code>; Shift+Enter a new line. Refused, the words stay
+                  and the thread says its send failed
+                </td>
+              </tr>
+              <tr>
+                <td>Edit on the user's own message</td>
+                <td>a box whose Enter sends <code class="code">edit</code>, Escape cancelling</td>
+              </tr>
+              <tr>
+                <td>Resolve, Reopen, Delete thread</td>
+                <td>
+                  the element's writes; a delete asks once more in place, Yes or No, never a dialog
+                </td>
+              </tr>
+              <tr>
+                <td>Escape</td>
+                <td>closes the nearest: the popover, then an expanded card</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="docs-note">
+          A thread waiting on the user, unread, is marked read once a visible tab shows it, expanded
+          or in a popover: one <code class="code">read</code> per agent reply, never a second. The
+          agent's status shows as a turning glyph and its words. The rail's foot lists each other
+          page with open threads and how many wait on the user, each a link there, from
+          <code class="code">pages()</code>, asked on connect and again when this page's counts
+          change.
+        </p>
+        <p class="docs-note">
+          Live, on this page's own element: the rail is beside this page now. Open a card or a pin,
+          reply, and the page's fake agent answers after a status. The second row's thread is pinned
+          to an id the page does not have, so it opens as a floating window.
+        </p>
+        <div class="pins-stage" id="panel-stage">
+          <p id="panel-row">a row with a conversation on it</p>
+          <p>a row whose thread lost its element</p>
+        </div>
+        <pre class="snippet" id="panel-live"><code>loading…</code></pre>
       </section>
 
       <section class="docs-section" id="server">
@@ -1431,8 +1526,9 @@
           </li>
           <li>
             ⑳ the UI grows on this element in this order: pins (built: <a href="#pins">Pins</a>),
-            the picker and compose (built: <a href="#picker">Picker</a>), the panel, the box shot
-            and <code>hud:context</code>, frames, the pop-out
+            the picker and compose (built: <a href="#picker">Picker</a>), the panel (built:
+            <a href="#panel">Panel</a>), the box shot and <code>hud:context</code>, frames, the
+            pop-out
           </li>
           <li>㉑ the UI's state is hand tables, as <code>thread.ts</code>, never xstate</li>
           <li>
@@ -1456,9 +1552,13 @@
           </li>
         </ol>
         <p class="docs-note">
-          Reads ride the socket; each write is one <code class="code">POST</code> to the same URL,
-          answered <code class="code">204</code>, its result arriving over the socket like any other
-          change: <code class="code">open</code>, <code class="code">edit</code>,
+          Reads ride the socket, but for ㉒'s count of the pages, one
+          <code class="code">GET</code> of the same URL with
+          <code class="code">?pages</code> answered
+          <code class="code">[{ page, open, yours }]</code>, sorted by page, no thread in it; each
+          write is one <code class="code">POST</code> to the same URL, answered
+          <code class="code">204</code>, its result arriving over the socket like any other change:
+          <code class="code">open</code>, <code class="code">edit</code>,
           <code class="code">read</code>, <code class="code">resolve</code> and
           <code class="code">reopen</code> send the thread, whole;
           <code class="code">delete</code> sends the page's state, which drops it, so the wire needs
@@ -1520,13 +1620,39 @@
       const host = 'pins.example.test';
       const agent = { read: false, status: 'open', turn: 'agent' };
       const user = { ...agent, turn: 'user' };
+      const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const word = (author, text, minutes = 0) => ({
+        at: at(minutes),
+        author,
+        id: crypto.randomUUID(),
+        text,
+      });
       const on = (id, life) => ({
         context: { label: '', selector: `#pin-${id}`, tag: 'p' },
         id,
         left: 96,
+        messages: [{ ...word('user', `a pin ${id}`, 9), id }],
         top: 50,
         ...life,
       });
+      // the Panel section's: a conversation, and a thread pinned to an id the page does not have, so never re-pinned
+      const talk = {
+        ...user,
+        context: { label: 'a row with a conversation on it', selector: '#panel-row', tag: 'p' },
+        id: 'talk',
+        left: 96,
+        messages: [
+          { ...word('user', 'can this row say what it holds?', 30), id: 'talk' },
+          word('agent', 'it now names the thread it carries', 4),
+        ],
+        top: 50,
+      };
+      const gone = {
+        ...agent,
+        context: { label: '', selector: '#panel-gone', tag: 'p' },
+        id: 'gone',
+        messages: [{ ...word('user', 'this paragraph was removed', 60), id: 'gone' }],
+      };
       // the last thread's selector matches nothing: the page re-pins it from its label once it has settled
       const lost = { label: 'lost its element', selector: '#pins-stage > s', tag: 'p' };
       const stored = new Map(
@@ -1537,10 +1663,54 @@
           on('work', { ...agent, activity: 'checking the post', read: true }),
           on('resolved', { ...agent, status: 'resolved' }),
           on('lost', { ...agent, context: lost }),
+          talk,
+          gone,
         ].map((thread) => [thread.id, thread]),
       );
       const sockets = new Set();
       let wrote = 'none';
+      const tell = (id, change) => {
+        if (!stored.has(id)) return;
+        stored.set(id, { ...stored.get(id), ...change(stored.get(id)) });
+        for (const socket of sockets) socket.send(stored.get(id));
+      };
+      // the page's fake agent: a reply gets a status, then an answer, unread
+      const answer = (id) => {
+        setTimeout(() => tell(id, () => ({ activity: 'reading your reply', read: true })), 900);
+        setTimeout(
+          () =>
+            tell(id, ({ messages }) => ({
+              activity: undefined,
+              messages: [...messages, word('agent', 'noted: done on the page')],
+              read: false,
+              turn: 'user',
+            })),
+          2600,
+        );
+      };
+      // each write but open, anchor and delete: what it changes on the thread, as hud's server does
+      const moves = {
+        edit: ({ messages }, { message, text }) => ({
+          messages: messages.map((each) =>
+            each.id === message ? { ...each, edited: at(0), text } : each,
+          ),
+          read: false,
+          status: 'open',
+          turn: 'agent',
+        }),
+        read: () => ({ read: true }),
+        reopen: () => ({ status: 'open' }),
+        reply: ({ id, messages }, { message, text }) => {
+          answer(id);
+          return {
+            messages: [...messages, { ...word('user', text), id: message }],
+            read: false,
+            status: 'open',
+            turn: 'agent',
+          };
+        },
+        resolve: () => ({ activity: undefined, status: 'resolved' }),
+      };
       let opened = 'none';
       class PinSocket extends EventTarget {
         constructor() {
@@ -1568,7 +1738,24 @@
       globalThis.fetch = async (input, init) => {
         if (URL.parse(String(input.url ?? input), location.href)?.hostname !== host)
           return realFetch(input, init);
+        // the rail's foot: the server's count of the other pages, made up here
+        if (init?.body === undefined)
+          return Response.json([
+            { open: 2, page: '/hud/', yours: 1 },
+            { open: 1, page: '/stele/', yours: 0 },
+          ]);
         const { action, context, id, left, top, ...more } = JSON.parse(init.body);
+        if (Object.hasOwn(moves, action) && stored.has(id)) {
+          stored.set(id, { ...stored.get(id), ...moves[action](stored.get(id), more) });
+          wrote = `${action} ${id}`;
+          for (const socket of sockets) socket.send(stored.get(id));
+          return new Response(null, { status: 204 });
+        }
+        if (action === 'delete' && stored.delete(id)) {
+          wrote = `delete ${id}`;
+          for (const socket of sockets) socket.send([...stored.values()]);
+          return new Response(null, { status: 204 });
+        }
         if (action === 'open') {
           // the picker's send: a thread under the id the page made, at the point or the box it was aimed at
           const { height, text, width } = more;
@@ -1622,9 +1809,33 @@
       for (const name of ['click', 'input', 'keydown', 'pointerup'])
         addEventListener(name, () => queueMicrotask(showPicker));
       link.addEventListener('threads', showPicker);
+      /* the Panel section: the same element and fake server; the readout shows the panel's state as the element
+         carries it and the last write any card or popover sent. */
+      const showPanel = () => {
+        const shadow = link.shadowRoot;
+        const view = shadow.querySelector('#popover:not([hidden])')
+          ? 'popover'
+          : shadow.querySelector('#rail .card[data-open="true"]')
+            ? 'card'
+            : 'none';
+        const pages = [...shadow.querySelectorAll('#rail .foot a')].map((a) =>
+          a.getAttribute('href'),
+        );
+        document.querySelector('#panel-live > code').textContent = [
+          `rail      ${shadow.querySelector('#rail')?.hidden ? 'shut' : 'docked'}`,
+          `open      ${view}${link.selected === undefined ? '' : ` · ${link.selected}`}`,
+          `foot      ${pages.join(', ') || 'none'}`,
+          `wrote     ${wrote}`,
+        ].join('\n');
+      };
+      for (const name of ['click', 'keydown'])
+        addEventListener(name, () => queueMicrotask(showPanel));
+      for (const name of ['selected', 'threads'])
+        link.addEventListener(name, () => setTimeout(showPanel));
       link.setAttribute('server', `wss://${host}/hud`);
       show();
       showPicker();
+      showPanel();
     </script>
     <script type="module">
       /* show the element link.js left, again on each of its frames */
