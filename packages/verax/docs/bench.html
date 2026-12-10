@@ -159,7 +159,8 @@
         </p>
         <pre class="snippet"><code>mise x -- bun packages/verax/bench/run.ts
 mise x -- node packages/verax/bench/run.ts --filter list --time 3000
-mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --json out.json</code></pre>
+mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --json out.json
+mise x -- bun packages/verax/bench/run.ts --from out.json --fail-over 5</code></pre>
         <table data-table>
           <thead>
             <tr>
@@ -173,8 +174,20 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
               <td>A/B against the copy whose <code>index.ts</code> is in the dir</td>
             </tr>
             <tr>
+              <td><code>--fail-over &lt;pct&gt;</code></td>
+              <td>with a baseline, exit 1 naming each case whose Δ exceeds ± plus the percent</td>
+            </tr>
+            <tr>
               <td><code>--filter &lt;text&gt;</code></td>
               <td>only cases whose name contains the text</td>
+            </tr>
+            <tr>
+              <td><code>--from &lt;path&gt;</code></td>
+              <td>
+                compare against a <code>--json</code> file instead of <code>--base</code>: only the
+                working copy runs, so drift between the two runs is not cancelled; a case missing
+                from the file shows —
+              </td>
             </tr>
             <tr>
               <td><code>--json &lt;path&gt;</code></td>
@@ -342,11 +355,23 @@ mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --
       <section class="docs-section" id="add">
         <header><h2 class="h2">Add a case, compare a change</h2></header>
         <p class="docs-note">
-          A case group is one entry in <code>groups</code> inside <code>cases()</code>: a name, a
-          schema built from the copy being measured, a valid input and an input that fails only at
-          its end. It yields six cases and joins the warm-up by itself; the harness throws if the
-          valid input fails or the invalid one passes. To measure a change, snapshot the source
-          before it and A/B on both runtimes:
+          A case group is a file, <code>bench/&lt;group&gt;.bench.ts</code>, found by name. Its
+          default export takes the copy of verax being measured and returns a schema built from it,
+          a valid input and an input that fails only at its end; shared inputs live in
+          <code>bench/inputs.ts</code>. It yields six cases and joins the warm-up by itself; the
+          harness throws if the valid input fails or the invalid one passes:
+        </p>
+        <pre class="snippet"><code>import { type Bench, fill } from './inputs.js';
+
+const bench: Bench = ({ int, list }) =&gt; [
+  list(int()),
+  fill(1000, (at) =&gt; at),
+  fill(1000, (at) =&gt; at, 1.5),
+];
+
+export default bench;</code></pre>
+        <p class="docs-note">
+          To measure a change, snapshot the source before it and A/B on both runtimes:
         </p>
         <pre class="snippet"><code>git archive &lt;sha&gt; packages/verax/src | tar -x -C /tmp/base
 mise x -- bun packages/verax/bench/run.ts --base /tmp/base/packages/verax/src --time 3000
