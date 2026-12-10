@@ -31,10 +31,11 @@ jobs:
       # bun runs the configs and JS plugins here, as it does locally; the node jobs below prove node
       - run: bun --bun oxfmt --check
       - run: bun --bun oxlint
-      # --isolate: hud's happy-dom tests leave the VM's global lookups ~10× slower for every later file, and
-      # verax's bounded-work tests time out behind them; bunfig has no isolate key on bun 1.4.4 (probed 2026-11-14)
+      # --parallel implies --isolate: hud's happy-dom tests leave the VM's global lookups ~10× slower for every
+      # later file, and verax's bounded-work tests time out behind them; bunfig has no isolate key on bun 1.4.4
+      # (probed 2026-11-14); --parallel's workers overlap verax's bounds test with the rest (probed 2026-12-09)
       # discovery skips dot directories: ./.changeset is named (probed 2026-11-25)
-      - run: bun test --isolate . ./.changeset
+      - run: bun test --parallel . ./.changeset
       # ※ verax-type-tests
       # verax's type-level tests (`true satisfies Equal<…>`) only fail under tsc.
       # Run inside the package so bunx resolves the lockfile's compiler.
