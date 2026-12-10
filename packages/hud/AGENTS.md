@@ -6,7 +6,7 @@ purpose: "@jlg/hud — comment layer: mount() renders pins, a picker and a threa
 commands:
   demo: bun run --filter '@jlg/hud' demo
   glyphs: bun run --filter '@jlg/hud' glyphs
-  serve: bun packages/hud/src/serve.ts <dir> [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…
+  serve: bun packages/hud/src/serve.ts <dir> [--layer next] [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…
   test: bun run --filter '@jlg/hud' test
 edges:
   depends: [packages/oxlint]
