@@ -1,5 +1,7 @@
 // The box shot, by hand: the page under a box comment painted as it looks at the release, live form state and all. The
-// DOM is cloned with its computed styles inlined, drawn through an SVG `foreignObject` onto a canvas, and cropped.
+// DOM is cloned with its computed styles inlined, drawn through an SVG `foreignObject` onto a canvas, and cropped. The
+// page is the view's, a frame's included: its nodes are read with its own window's classes, never this one's.
+import type { View } from './view.js';
 
 /**
 A rectangle of the viewport, in CSS pixels: where a box comment was drawn.
@@ -7,14 +9,17 @@ A rectangle of the viewport, in CSS pixels: where a box comment was drawn.
 type Rect = Pick<DOMRect, 'height' | 'left' | 'top' | 'width'>;
 
 /**
-What paints the viewport `rect` at `scale` device pixels to the CSS pixel, as a PNG data URL: `paint` on a page, a stub in a test, which cannot paint.
+What paints the `rect` of a page's viewport, the `window`'s (this one's by default, a frame's for a framed page), at `scale` device pixels to the CSS pixel (the screen's by default), as a PNG data URL: `paint` on a page, a stub in a test, which cannot paint.
 */
-type Shoot = (rect: Rect, scale?: number) => Promise<string>;
+type Shoot = (
+  rect: Rect,
+  options?: Partial<Pick<View, 'window'>> & { scale?: number },
+) => Promise<string>;
 
 /**
-Where a paint is gathered: the font families the clone uses, and the fetches that inline its images.
+Where a paint is gathered: the font families the clone uses, the fetches that inline its images, and the page's `window`.
 */
-type Job = { families: Set<string>; tasks: Promise<unknown>[] };
+type Job = { families: Set<string>; tasks: Promise<unknown>[]; window: typeof globalThis };
 
 /**
 What is never drawn: scripts and the like, and hud's own elements.
@@ -133,25 +138,25 @@ const inline = (job: Job, url: string, apply: (data: string) => void): void => {
 /**
 A fixed box is placed absolutely where it sits, since the clone's page is one tall sheet; its rect already holds its margin and transform.
 */
-const fixed = (source: Element, computed: CSSStyleDeclaration): string => {
+const fixed = ({ window }: Job, source: Element, computed: CSSStyleDeclaration): string => {
   if (computed.position !== 'fixed') {
     return '';
   }
   const { left, top } = source.getBoundingClientRect();
-  return `position:absolute;left:${left + scrollX}px;top:${top + scrollY}px;right:auto;bottom:auto;margin:0;transform:none;`;
+  return `position:absolute;left:${left + window.scrollX}px;top:${top + window.scrollY}px;right:auto;bottom:auto;margin:0;transform:none;`;
 };
 
 /**
 Whether `source` paints what the clone cannot: a frame or a video, drawn as a blank box.
 */
-const isHollow = (source: Element): boolean =>
-  source instanceof HTMLIFrameElement || source instanceof HTMLVideoElement;
+const isHollow = ({ window }: Job, source: Element): boolean =>
+  source instanceof window.HTMLIFrameElement || source instanceof window.HTMLVideoElement;
 
 /**
 The empty copy of `source`: a canvas becomes the image of its pixels, a frame or video a blank box.
 */
-const shell = (source: Element): Element => {
-  if (source instanceof HTMLCanvasElement) {
+const shell = (job: Job, source: Element): Element => {
+  if (source instanceof job.window.HTMLCanvasElement) {
     const image = document.createElement('img');
     try {
       image.src = source.toDataURL();
@@ -160,7 +165,7 @@ const shell = (source: Element): Element => {
     }
     return image;
   }
-  const copy = isHollow(source)
+  const copy = isHollow(job, source)
     ? document.createElement('div')
     : document.createElementNS(source.namespaceURI, source.localName);
   for (const { name, value } of source.attributes) {
@@ -172,13 +177,13 @@ const shell = (source: Element): Element => {
 /**
 What the user has typed or picked is not in the markup: copy it in.
 */
-const typed = (source: Element, copy: Element): void => {
-  if (source instanceof HTMLInputElement) {
+const typed = ({ window }: Job, source: Element, copy: Element): void => {
+  if (source instanceof window.HTMLInputElement) {
     copy.setAttribute('value', source.value);
     copy.toggleAttribute('checked', source.checked);
-  } else if (source instanceof HTMLTextAreaElement) {
+  } else if (source instanceof window.HTMLTextAreaElement) {
     copy.textContent = source.value;
-  } else if (source instanceof HTMLOptionElement) {
+  } else if (source instanceof window.HTMLOptionElement) {
     copy.toggleAttribute('selected', source.selected);
   }
 };
@@ -187,14 +192,15 @@ const typed = (source: Element, copy: Element): void => {
 Inline the pictures a copy draws: an image's source and a background image's first URL.
 */
 const pictures = (job: Job, source: Element, copy: Element): void => {
-  if (source instanceof HTMLImageElement) {
+  if (source instanceof job.window.HTMLImageElement) {
     copy.removeAttribute('srcset');
     copy.removeAttribute('sizes');
     inline(job, source.currentSrc || source.src, (data) => {
       copy.setAttribute('src', data);
     });
   }
-  inline(job, found(backdrop, getComputedStyle(source).backgroundImage) ?? '', (data) => {
+  const { backgroundImage } = job.window.getComputedStyle(source);
+  inline(job, found(backdrop, backgroundImage) ?? '', (data) => {
     copy.setAttribute('style', `${copy.getAttribute('style')};background-image:url("${data}")`);
   });
 };
@@ -202,8 +208,8 @@ const pictures = (job: Job, source: Element, copy: Element): void => {
 /**
 A pseudo-element of `source` that says words, as a span; none for one that does not.
 */
-const pseudo = (source: Element, which: '::after' | '::before'): Element[] => {
-  const computed = getComputedStyle(source, which);
+const pseudo = ({ window }: Job, source: Element, which: '::after' | '::before'): Element[] => {
+  const computed = window.getComputedStyle(source, which);
   const words = found(quoted, computed.content);
   if (words === undefined) {
     return [];
@@ -233,27 +239,31 @@ const scrolled = (source: Element, copy: Element, children: Node[]): void => {
 The clone of one node, as a list: none for what is never drawn, its styles inlined as they computed.
 */
 const twin = (node: Node, job: Job): Node[] => {
-  if (node instanceof Text) {
+  if (node instanceof job.window.Text) {
     return [document.createTextNode(node.data)];
   }
-  if (!(node instanceof Element) || idle.has(node.tagName)) {
+  if (!(node instanceof job.window.Element) || idle.has(node.tagName)) {
     return [];
   }
-  const computed = getComputedStyle(node);
-  const copy = shell(node);
-  copy.setAttribute('style', styleOf(computed, node) + fixed(node, computed));
+  const computed = job.window.getComputedStyle(node);
+  const copy = shell(job, node);
+  copy.setAttribute('style', styleOf(computed, node) + fixed(job, node, computed));
   for (const family of computed.fontFamily.split(',')) {
     job.families.add(family.replaceAll(/["']/gu, '').trim());
   }
-  typed(node, copy);
+  typed(job, node, copy);
   pictures(job, node, copy);
   if (
-    !(node instanceof HTMLCanvasElement || node instanceof HTMLTextAreaElement || isHollow(node))
+    !(
+      node instanceof job.window.HTMLCanvasElement ||
+      node instanceof job.window.HTMLTextAreaElement ||
+      isHollow(job, node)
+    )
   ) {
     scrolled(node, copy, [
-      ...pseudo(node, '::before'),
+      ...pseudo(job, node, '::before'),
       ...[...node.childNodes].flatMap((child) => twin(child, job)),
-      ...pseudo(node, '::after'),
+      ...pseudo(job, node, '::after'),
     ]);
   }
   return [copy];
@@ -289,16 +299,19 @@ const unquote = (value: string): string => value.replaceAll(/["']/gu, '').trim()
 /**
 The web fonts the clone uses, as @font-face rules with their files inline: each sheet's faces, each with the URL its file is read against, the used ones fetched; one whose file fails is left out.
 */
-const fonts = async ({ families }: Job): Promise<string> => {
+const fonts = async ({ families, window }: Job): Promise<string> => {
   /**
   A web font the page declares, and the URL its file is read against.
   */
   type Face = [rule: CSSFontFaceRule, base: string];
+  // a sheet fetched again is this window's, the page's own the page window's
+  const isFace = (rule: CSSRule): rule is CSSFontFaceRule =>
+    rule instanceof CSSFontFaceRule || rule instanceof window.CSSFontFaceRule;
   const sheets = await Promise.all(
-    [...document.styleSheets].map(async (sheet): Promise<Face[]> => {
+    [...window.document.styleSheets].map(async (sheet): Promise<Face[]> => {
       const rules = await rulesOf(sheet);
       return rules.flatMap((rule): Face[] =>
-        rule instanceof CSSFontFaceRule ? [[rule, sheet.href ?? location.href]] : [],
+        isFace(rule) ? [[rule, sheet.href ?? window.location.href]] : [],
       );
     }),
   );
@@ -321,23 +334,24 @@ const fonts = async ({ families }: Job): Promise<string> => {
 /**
 The page's own background: the root's or the body's, white where both are transparent.
 */
-const colour = (): string =>
-  [document.documentElement, document.body]
-    .map((element) => getComputedStyle(element).backgroundColor)
+const colour = ({ window }: Job): string =>
+  [window.document.documentElement, window.document.body]
+    .map((element) => window.getComputedStyle(element).backgroundColor)
     .find((value) => !transparent.has(value)) ?? '#fff';
 
 /**
 The whole page as one sheet at its own size, the clone in it, ready to serialize.
 */
-const sheetOf = (tree: Node[], css: string): string => {
+const sheetOf = (job: Job, tree: Node[], css: string): string => {
+  const { body, documentElement } = job.window.document;
   const page = document.createElement('div');
-  const width = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
-  const height = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+  const width = Math.max(documentElement.scrollWidth, body.scrollWidth);
+  const height = Math.max(documentElement.scrollHeight, body.scrollHeight);
   const style = document.createElement('style');
   style.textContent = css;
   page.setAttribute(
     'style',
-    `position:relative;overflow:hidden;width:${width}px;height:${height}px;background:${colour()}`,
+    `position:relative;overflow:hidden;width:${width}px;height:${height}px;background:${colour(job)}`,
   );
   page.append(style, ...tree);
   const serializer = new XMLSerializer();
@@ -359,15 +373,15 @@ const decode = async (source: string): Promise<HTMLImageElement> => {
 };
 
 /**
-A PNG data URL of the viewport `rect` as the page looks now, live form state and all, at `scale` device pixels to the CSS pixel. The clone is taken before the first await, so the page is caught at the call; cross-origin images without CORS, frames, video and shadow DOM come out blank.
+A PNG data URL of the `rect` of the `window`'s viewport (this one's by default, a frame's for a framed page) as the page looks now, live form state and all, at `scale` device pixels to the CSS pixel. The clone is taken before the first await, so the page is caught at the call; cross-origin images without CORS, frames inside the page, video and shadow DOM come out blank.
 */
-const paint: Shoot = async (rect, scale = devicePixelRatio) => {
-  const job: Job = { families: new Set(), tasks: [] };
-  const tree = twin(document.body, job);
+const paint: Shoot = async (rect, { scale = devicePixelRatio, window: page = globalThis } = {}) => {
+  const job: Job = { families: new Set(), tasks: [], window: page };
+  const tree = twin(page.document.body, job);
   const css = await fonts(job);
   await Promise.all(job.tasks);
   const [width, height] = [Math.round(rect.width), Math.round(rect.height)];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="${rect.left + scrollX} ${rect.top + scrollY} ${width} ${height}">${sheetOf(tree, css)}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="${rect.left + page.scrollX} ${rect.top + page.scrollY} ${width} ${height}">${sheetOf(job, tree, css)}</svg>`;
   const image = await decode(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   const canvas = Object.assign(document.createElement('canvas'), {
     height: Math.round(height * scale),

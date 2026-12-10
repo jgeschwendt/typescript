@@ -288,19 +288,37 @@ const client = `<script type="module" src="${routes.client}"></script>`;
 const shell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}iframe{border:0;display:block;height:100%;width:100%}</style></head><body><hud-link server shell></hud-link>${client}</body></html>`;
 // a page that loads hud itself, `<hud-link>` and a `data-hud` script: the server marks the host served and puts its own build, or under the shell nothing, in the script's place
 const owned = /<script\b[^>]*\bdata-hud\b[^>]*><\/script>/u;
-// `--layer next`: each page gets `<hud-link-next>` on this server's door, never the old layer or its shell; a page that
-// loads hud itself (`data-hud`) keeps its own element. The reload socket's changed path reloads the page whole.
+// `--layer next`: `<hud-link-next>` on this server's door, never the old layer. A tab navigating to a page gets the
+// next shell, whose element frames that same URL and holds the reload socket; a page that loads hud itself (`data-hud`)
+// keeps its own element, unframed, and the reload socket's changed path reloads it whole.
 const isNext = option('layer') === 'next';
 const nextClient = `<script data-server="${routes.link}" src="${routes.next}" type="module"></script>`;
+const nextShell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}</style></head><body><hud-link-next server="${routes.link}" shell></hud-link-next>${nextClient}</body></html>`;
 const reloader = `<script type="module">new WebSocket(new URL('${routes.reload}', location.href.replace(/^http/u, 'ws'))).addEventListener('message', () => location.reload());</script>`;
 
 /**
-The page with its `<hud-link server>`: for the shell's frame the element alone, where the page's scripts meet the layer above them; for a client that does not say what it loads the page for (no `Sec-Fetch-Dest`: curl, an old browser), the layer's script too, the page reloading whole as it did before the shell.
+Under `--layer next`, what a page's HTML becomes: for a tab's own navigation (`Sec-Fetch-Dest: document`, a `GET`) the next shell in its place, but for a page that loads hud itself; for the shell's frame (`iframe`) the page alone, its own hud script dropped, no element and no script, the shell driving its reload; for anything else (a `data-hud` page navigated to, or no `Sec-Fetch-Dest`: curl, an old browser) the page with `<hud-link-next>`'s script, unless it loads hud itself, and the reload script.
 */
-const inject = (html: string, { headers: sent }: Request): string => {
-  if (isNext) {
-    return html.replace('</body>', () => `${owned.test(html) ? '' : nextClient}${reloader}</body>`);
+const injectNext = (html: string, { headers: sent, method }: Request): string => {
+  const destination = sent.get('sec-fetch-dest');
+  const isOwned = owned.test(html);
+  if (destination === 'iframe') {
+    return html.replace(owned, '');
   }
+  if (destination === 'document' && method === 'GET' && !isOwned) {
+    return nextShell;
+  }
+  return html.replace('</body>', () => `${isOwned ? '' : nextClient}${reloader}</body>`);
+};
+
+/**
+The page with its `<hud-link server>`: for the shell's frame the element alone, where the page's scripts meet the layer above them; for a client that does not say what it loads the page for (no `Sec-Fetch-Dest`: curl, an old browser), the layer's script too, the page reloading whole as it did before the shell. Under `--layer next`, `injectNext`.
+*/
+const inject = (html: string, request: Request): string => {
+  if (isNext) {
+    return injectNext(html, request);
+  }
+  const { headers: sent } = request;
   const script = sent.get('sec-fetch-dest') === 'iframe' ? '' : client;
   return owned.test(html)
     ? html.replace(owned, () => script).replace(/<hud-link(?=[\s>])/u, '<hud-link server')

@@ -78,7 +78,10 @@ const isClipped = (node: Element | null, at: Point): boolean => {
     return false;
   }
   const { bottom, left, right, top } = node.getBoundingClientRect();
-  const { overflowX, overflowY } = getComputedStyle(node);
+  // the node's own window computes its style: a frame's node is not this window's
+  const { overflowX, overflowY } = (node.ownerDocument.defaultView ?? globalThis).getComputedStyle(
+    node,
+  );
   return (
     (!/^(?:visible)*$/u.test(overflowX + overflowY) &&
       (at.left < left || at.left > right || at.top < top || at.top > bottom)) ||
@@ -87,10 +90,10 @@ const isClipped = (node: Element | null, at: Point): boolean => {
 };
 
 /**
-The element `selector` names in the page, or undefined, for an invalid selector too.
+The element `selector` names in the `page`, this document by default, or undefined, for an invalid selector too.
 */
-const resolve = (selector: string): Element | undefined => {
-  const find = (): Element | undefined => document.querySelector(selector) ?? undefined;
+const resolve = (selector: string, page: Document = document): Element | undefined => {
+  const find = (): Element | undefined => page.querySelector(selector) ?? undefined;
   try {
     return find();
   } catch {
@@ -123,14 +126,13 @@ const sectionOf = (heading: Element, all: Element[]): Element[] => {
 };
 
 /**
-The live element a lost thread belongs on, read from its context: first an element of its `tag` whose alt, aria-label or text starts with its `label`; else the first visible figure or visual block under its `heading`'s section, the section's first element, or the heading itself; undefined when neither is found.
+The live element of the `page`, this document by default, a lost thread belongs on, read from its context: first an element of its `tag` whose alt, aria-label or text starts with its `label`; else the first visible figure or visual block under its `heading`'s section, the section's first element, or the heading itself; undefined when neither is found.
 */
-const nearest = ({
-  heading: title,
-  label,
-  tag,
-}: Readonly<Omit<Context, 'selector'>>): Element | undefined => {
-  const all = [...document.querySelectorAll('*')];
+const nearest = (
+  { heading: title, label, tag }: Readonly<Omit<Context, 'selector'>>,
+  page: Document = document,
+): Element | undefined => {
+  const all = [...page.querySelectorAll('*')];
   const named = all.find(
     (element) =>
       label !== '' &&

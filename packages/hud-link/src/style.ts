@@ -13,7 +13,9 @@ const css = `
 }
 [hidden] { display: none !important; }
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
-#picker, #pins { inset: 0; overflow: clip; pointer-events: none; position: fixed; z-index: 2147483647; }
+#frame { border: 0; display: block; height: 100%; left: 0; position: fixed; top: 0; width: 100%; }
+#frame[data-rail="open"] { width: calc(100% - 380px); }
+#picker, #pins { inset: 0; overflow: clip; pointer-events: none; position: fixed; z-index: 2147483646; }
 #picker button, #pins button {
   align-items: center;
   background: var(--bg);
@@ -219,6 +221,7 @@ const css = `
 #popover .scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 2px 12px; }
 #popover .note { border-bottom: 1px dashed var(--line); color: var(--muted); flex: none; padding: 6px 12px; }
 @media (max-width: 700px) {
+  #frame[data-rail="open"] { height: calc(100% - 42vh); width: 100%; }
   #rail { border-left: 0; border-top: 1px solid var(--line); height: 42vh; left: 0; top: auto; width: auto; }
 }
 `;

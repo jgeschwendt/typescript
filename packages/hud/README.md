@@ -117,7 +117,7 @@ Set on `<hud-link>`; each falls back to the dark default.
 bun packages/hud/src/serve.ts <dir|url> [--layer next] [--origin <url>]… [--port 8765] [--store FILE] [--watch <dir>]…
 ```
 
-`--layer next` serves the rebuild instead of the layer: each page gets `<hud-link-next>` from `/__hud/next.js` on `/__hud/link`, with no shell, and a page that loads hud itself (`data-hud`) keeps its own element; a change on `/__hud/reload` reloads the page.
+`--layer next` serves the rebuild instead of the layer, through the same two documents: a tab's own navigation gets the next shell, `<hud-link-next server="/__hud/link" shell>` and `/__hud/next.js`, whose element frames the tab's URL and holds the reload socket, reloading the frame alone or swapping a stylesheet in place; the frame's request gets the page with no hud element or script, its scripts reaching hud through `window.parent`; a request that says neither gets the page with `/__hud/next.js` and the reloader, as before. A page that loads hud itself (`data-hud`) is never framed and keeps its own element (hud-link's docs, § Frames).
 
 Live reload: a served `<dir>` and every repeatable `--watch <dir>` (the only watch against a url) are watched, dotfiles, `node_modules` and the store ignored, debounced 50 ms. A change publishes, once per new mtime, size or deletion (an event that leaves the file as it was, a late echo or a chmod, sends nothing), `{"reload": "<path under the watched dir>"}` on `/__hud/ws` and the path alone, plain text, on `/__hud/reload`: a `.css` swaps the stylesheets whose URL ends with that path in place (all of them when none does), keeping JS state; anything else reloads the page's frame, scroll kept, and nothing of the layer: the panel, a comment being typed and its keystrokes stay.
 

@@ -180,16 +180,16 @@ const wasTaken = async (write: Promise<unknown>): Promise<boolean> => {
 };
 
 /**
-The element a thread is pinned to, when it is on the page.
+The element a thread is pinned to, when it is on the page the element shows.
 */
-const elementOf = ({ context }: Thread): Element | undefined =>
-  isContext(context) ? resolve(context.selector) : undefined;
+const elementOf = ({ view }: HudLink, { context }: Thread): Element | undefined =>
+  isContext(context) ? resolve(context.selector, view.document) : undefined;
 
 /**
-Whether a thread's element is on this page and shown; one that is not is unplaced.
+Whether a thread's element is on the page the element shows, and shown; one that is not is unplaced.
 */
-const isPlaced = (thread: Thread): boolean => {
-  const element = elementOf(thread);
+const isPlaced = (link: HudLink, thread: Thread): boolean => {
+  const element = elementOf(link, thread);
   return element !== undefined && isVisible(element);
 };
 
@@ -247,7 +247,7 @@ const numberOf = ({ link }: Layer, thread: Thread): HTMLElement =>
   make('span', [
     'num',
     { textContent: labelOf(link, thread) },
-    { placed: String(isPlaced(thread)) },
+    { placed: String(isPlaced(link, thread)) },
   ]);
 
 /**
@@ -518,7 +518,7 @@ const onCard = (layer: Layer, thread: Thread): void => {
   const { id } = thread;
   go(layer, layer.id === id && layer.view === 'card' ? 'again' : 'card', id);
   if (layer.view === 'card') {
-    elementOf(thread)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    elementOf(layer.link, thread)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 };
 
@@ -527,7 +527,7 @@ A card's head: the thread's number, badge, where it is pinned and its latest mes
 */
 const headOf = (layer: Layer, thread: Thread, isExpanded: boolean): HTMLElement => {
   const last = messagesOf(thread).at(-1);
-  const where = isPlaced(thread) ? whereOf(thread) : `⌀ unplaced · ${whereOf(thread)}`;
+  const where = isPlaced(layer.link, thread) ? whereOf(thread) : `⌀ unplaced · ${whereOf(thread)}`;
   const head = make(
     'button',
     [
@@ -593,14 +593,28 @@ const cardOf = (layer: Layer, thread: Thread): HTMLElement => {
 };
 
 /**
+Go to the page at `href` in the frame, when the page is framed, so the shell and its panel stay; unframed, the link goes as any link does.
+*/
+const onPage = ({ view: { frame } }: HudLink, event: MouseEvent, href: string): void => {
+  if (!frame) {
+    return;
+  }
+  event.preventDefault();
+  frame.src = href;
+};
+
+/**
 The rail's foot: every other page with open threads, how many, and how many wait on the user, each a link there.
 */
-const footOf = ({ pages }: Layer): HTMLElement[] =>
+const footOf = ({ link, pages }: Layer): HTMLElement[] =>
   pages
-    .filter(({ open, page }) => open > 0 && page !== location.pathname)
+    .filter(({ open, page }) => open > 0 && page !== link.view.window.location.pathname)
     .map(({ open, page, yours }) => {
       const count = `${open} open${yours > 0 ? ` · ${yours} waiting on you` : ''}`;
-      return make('a', ['page', { href: page }], say('where', page), say('mut', count));
+      const onclick = (event: MouseEvent): void => {
+        onPage(link, event, page);
+      };
+      return make('a', ['page', { href: page, onclick }], say('where', page), say('mut', count));
     });
 
 /**
@@ -694,7 +708,8 @@ const place = (layer: Layer): void => {
   const { height } = popover.getBoundingClientRect();
   const [left, top, side] = spotOf(layer, id, [room, width, height]);
   const fitted = Math.max(edge, Math.min(top, innerHeight - edge - height));
-  moveTo(layer, popover, { left, top: fitted });
+  // in the element's own viewport, beside the pin wherever the page is
+  moveTo({ box: layer.box }, popover, { left, top: fitted });
   Object.assign(popover.dataset, { side: fitted === top ? side : 'none' });
 };
 
@@ -728,7 +743,7 @@ const drawPopover = (layer: Layer, thread: Thread | undefined): void => {
   popover.replaceChildren(
     make('div', ['bar'], numberOf(layer, thread), badgeOf(thread), where, say('sp', ''), close),
     ...imageOf(layer, thread),
-    ...(isPlaced(thread) ? [] : [unplaced]),
+    ...(isPlaced(layer.link, thread) ? [] : [unplaced]),
     scroll,
     composerOf(layer, thread),
   );
@@ -775,12 +790,13 @@ const refocus = ({ root }: Layer, active: Element | null): void => {
 };
 
 /**
-The rail over the page while it is open (㉖: unframed, it overlays), and the chip, with the tally, shown while it is shut.
+The rail while it is open, over the page unframed and beside the frame framed (㉖), the frame told which (`data-rail`) so it takes the width, or the height, the rail leaves; and the chip, with the tally, shown while it is shut.
 */
 const drawChip = ({ chip, link, rail, shut }: Layer): void => {
   rail.hidden = shut;
   chip.hidden = !shut;
   chip.textContent = `hud · ${tallyOf(link)}`;
+  Object.assign(link.view.frame?.dataset ?? {}, { rail: shut ? 'shut' : 'open' });
 };
 
 /**
@@ -879,14 +895,36 @@ const onHovered = ({ link, list }: Layer): void => {
 Escape closes what is open, unless something nearer spent it first: compose, the picker, an edit.
 */
 const onKey = (layer: Layer, event: Event): void => {
-  const isEscape = event instanceof KeyboardEvent && event.key === 'Escape';
+  // read by name: a key pressed in a frame is that window's KeyboardEvent, not this one's
+  const isEscape = Reflect.get(event, 'key') === 'Escape';
   if (isEscape && !event.defaultPrevented && layer.view !== 'none') {
     go(layer, 'close');
   }
 };
 
 /**
-Hear the element, the page and the keys for one connection: a render on each of the element's events, the other pages counted again as the threads change, a read once the tab is shown, Escape, a pin's click, and the popover following its pin; when the `signal` aborts all of it goes and the page has its width back.
+Each page the element shows, as it shows it: the popover follows its pin as the page moves, Escape is heard in the page as around it, and the panel is drawn again, its unplaced threads and its foot read against the new page; all of it, but the drawing, lives the page's load.
+*/
+const onView = (layer: Layer): void => {
+  const { view } = layer.link;
+  follow(view, () => {
+    place(layer);
+  });
+  // the element's own document is heard for the whole connection
+  if (view.document !== document) {
+    view.document.addEventListener(
+      'keydown',
+      (event) => {
+        onKey(layer, event);
+      },
+      { signal: view.signal },
+    );
+  }
+  layer.draw();
+};
+
+/**
+Hear the element, the page and the keys for one connection: a render on each of the element's events, the other pages counted again as the threads change, a read once the tab is shown, Escape, a pin's click, and each page the element shows; when the `signal` aborts all of it goes.
 */
 const listen = (layer: Layer): void => {
   const { link, root } = layer;
@@ -930,6 +968,13 @@ const listen = (layer: Layer): void => {
       },
     ],
     [
+      link,
+      'view',
+      (): void => {
+        onView(layer);
+      },
+    ],
+    [
       root,
       'click',
       (event): void => {
@@ -948,9 +993,6 @@ const listen = (layer: Layer): void => {
     },
     { capture: true, signal },
   );
-  follow(signal, () => {
-    place(layer);
-  });
   signal.addEventListener('abort', () => {
     layer.box.remove();
   });
@@ -1001,7 +1043,7 @@ const panel = (link: HudLink, root: ShadowRoot): void => {
   root.append(layer.box);
   listen(layer);
   onSelected(layer);
-  layer.draw();
+  onView(layer);
   void recount(layer);
 };
 

@@ -328,6 +328,7 @@
           <a class="pill" href="#picker">picker</a>
           <a class="pill" href="#shot">box shot</a>
           <a class="pill" href="#panel">panel</a>
+          <a class="pill" href="#frames">frames</a>
           <a class="pill" href="#server">server</a>
           <a class="pill" href="#spec">spec</a>
         </nav>
@@ -491,11 +492,28 @@
                 </td>
               </tr>
               <tr>
-                <td><code class="code">shoot(rect, scale?)</code></td>
+                <td><code class="code">shoot(rect, { scale?, window? })</code></td>
                 <td>
-                  paints the viewport's <code class="code">rect</code> as a PNG data URL, the box
-                  shot's painter; a script may replace it
+                  paints the <code class="code">rect</code> of a viewport, the
+                  <code class="code">window</code>'s (this one's by default, the frame's for a
+                  framed page), as a PNG data URL, the box shot's painter; a script may replace it
                 </td>
+              </tr>
+              <tr>
+                <td><code class="code">shell</code> attribute</td>
+                <td>
+                  the element's document is a shell around the page: the element frames the tab's
+                  own URL and every load of the frame is the page (<a href="#frames">Frames</a>)
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">view</code></td>
+                <td>
+                  the page every component works on,
+                  <code class="code">{ document, frame, signal, window }</code>: the element's own
+                  document and window with no frame, or the framed page's, its
+                  <code class="code">signal</code> aborted when the next load comes; a
+                  <code class="code">view</code> event announces each one
               </tr>
               <tr>
                 <td><code class="code">hud:context</code> event</td>
@@ -751,12 +769,12 @@
         <header><h2 class="h2">Panel</h2></header>
         <p class="docs-note">
           The rail overlays the page's right 380 pixels (㉖), and its bottom as a sheet at 700
-          pixels or less; ✕ shuts it, and a chip that stays on screen opens it again. Its head
-          tallies the open threads and those waiting on the user, unread;
-          <code class="code">+</code> enters the picker, and its checkbox is the element's
-          <code class="code">resolved</code>. A card per thread carries its number, its badge, where
-          it is (<code class="code">⌀ unplaced</code> when its element is not on the page) and its
-          latest message, by its author.
+          pixels or less, or docks beside a framed page (<a href="#frames">Frames</a>); ✕ shuts it,
+          and a chip that stays on screen opens it again. Its head tallies the open threads and
+          those waiting on the user, unread; <code class="code">+</code> enters the picker, and its
+          checkbox is the element's <code class="code">resolved</code>. A card per thread carries
+          its number, its badge, where it is (<code class="code">⌀ unplaced</code> when its element
+          is not on the page) and its latest message, by its author.
         </p>
         <div class="table-wrap">
           <table data-table>
@@ -829,6 +847,71 @@
           <p>a row whose thread lost its element</p>
         </div>
         <pre class="snippet" id="panel-live"><code>loading…</code></pre>
+      </section>
+
+      <section class="docs-section" id="frames">
+        <header><h2 class="h2">Frames</h2></header>
+        <p class="docs-note">
+          Under <code class="code">--layer next</code>, hud's review server answers every page a tab
+          navigates to with a shell: <code class="code">&lt;hud-link-next shell&gt;</code> and hud's
+          script. The element frames the tab's own URL, and the server answers the frame's request
+          with the page itself, with no hud of its own; a page's script reaches hud through
+          <code class="code">window.parent</code>, and <code class="code">hud:context</code> still
+          fires on the framed page's elements. A page that loads its own hud is never framed.
+        </p>
+        <div class="table-wrap">
+          <table data-table>
+            <thead>
+              <tr>
+                <th>framed</th>
+                <th>what hud does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>the page</td>
+                <td>
+                  the frame's document and window, the element's <code class="code">view</code>:
+                  pins sit over the frame, offset by its box; the picker, Escape and a pin's drag
+                  are heard in the frame and around it; anchors resolve there; the box shot paints
+                  the frame's viewport; layout is followed by the frame's scroll and resize
+                </td>
+              </tr>
+              <tr>
+                <td>each load</td>
+                <td>
+                  a new page: what the last attached ends, the socket reopens for the frame's path
+                  (<code class="code">?page=</code>, and every write's
+                  <code class="code">page</code>), the tab takes its address and title, and ⑲ counts
+                  from it
+                </td>
+              </tr>
+              <tr>
+                <td>the rail</td>
+                <td>
+                  docks beside the frame (㉖): open, the frame is 380 pixels narrower, or sits above
+                  the bottom sheet at 700 pixels or less; shut, it takes the whole width. Its foot's
+                  links go to another page in the frame, the shell and the panel staying
+                </td>
+              </tr>
+              <tr>
+                <td>a watched change</td>
+                <td>
+                  the element holds the reload socket, the server's sibling
+                  <code class="code">reload</code>: a stylesheet is swapped in place, anything else
+                  reloads the frame alone, its scroll kept
+                </td>
+              </tr>
+              <tr>
+                <td>another origin</td>
+                <td>no document to read: no pins and no picker until the frame comes back</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="docs-note">
+          No live demo: this page's own element would frame the page it sits on.
+        </p>
       </section>
 
       <section class="docs-section" id="server">
@@ -1591,7 +1674,7 @@
             ⑳ the UI grows on this element in this order: pins (built: <a href="#pins">Pins</a>),
             the picker and compose (built: <a href="#picker">Picker</a>), the panel (built:
             <a href="#panel">Panel</a>), the box shot and <code>hud:context</code> (built:
-            <a href="#shot">Box shot</a>), frames, the pop-out
+            <a href="#shot">Box shot</a>), frames (built: <a href="#frames">Frames</a>), the pop-out
           </li>
           <li>㉑ the UI's state is hand tables, as <code>thread.ts</code>, never xstate</li>
           <li>
