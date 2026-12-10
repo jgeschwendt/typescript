@@ -1671,9 +1671,10 @@
             answered with CORS
           </li>
           <li>
-            ⑧ hud and hud-link stay two packages until the cutover; the thread machine is written by
-            hand in hud-link as a table, which hud's server imports in place of its xstate one, and
-            old consumers read a <code>state</code> derived from it until the old way in closes
+            ⑧ hud and hud-link stay two packages until the cutover, then merge into one,
+            <code>@jlg/hud</code>; the thread machine is written by hand beside the element as a
+            table, which hud's server imports in place of its xstate one, and old consumers read a
+            <code>state</code> derived from it until the old way in closes
           </li>
           <li>
             ⑨ the agent's reply or resolve on an unread thread, and a second read, answer

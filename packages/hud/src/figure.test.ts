@@ -1,7 +1,7 @@
 // docs/hud.html's figure (docs/charts/stack.js) draws its card faces and, on a static host, its sample threads from
 // docs/data: both are pinned here to the thread machine and the store's shape.
-import { type Life, stateOf, turns, works } from '@jlg/hud-link/thread';
 import { expect, test } from 'bun:test';
+import { type Life, stateOf, turns, works } from './thread.js';
 
 type Face = { ends: string[]; groups: { name: string; states: string[] }[]; work: string[] };
 

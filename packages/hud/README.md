@@ -1,6 +1,6 @@
 # @jlg/hud
 
-The review server: it serves a directory or an upstream with hud-link's `<hud-link>` on its pages, keeps the threads in one store, and gives the agent its routes and its watch.
+Mark and thread an element—pinpoint context: `<hud-link>`, the host element, and the review server that serves a directory or an upstream with it on its pages, keeps the threads in one store, and gives the agent its routes and its watch.
 
 ## Serve
 
@@ -8,7 +8,7 @@ The review server: it serves a directory or an upstream with hud-link's `<hud-li
 bun packages/hud/src/serve.ts <dir|url> [--origin <url>]… [--port 8765] [--store FILE] [--watch <dir>]…
 ```
 
-The server puts `<hud-link>` on its pages: a tab's own navigation (`Sec-Fetch-Dest: document`, a `GET`) gets the shell, `<hud-link server="/__hud/link" shell>` and `/__hud/link.js` (the element, built from hud-link's source on request), whose element frames the tab's URL and holds the reload socket, reloading the frame alone or swapping a stylesheet in place; the frame's request (`iframe`) gets the page with no hud element or script, its scripts reaching hud through `window.parent`; a request that says neither (curl, a form posted from the tab) gets the page with `/__hud/link.js` and the reloader. A page that loads hud itself (`data-hud`) is never framed and keeps its own element (hud-link's docs, § Frames). `/__hud/*` is never framed.
+The server puts `<hud-link>` on its pages: a tab's own navigation (`Sec-Fetch-Dest: document`, a `GET`) gets the shell, `<hud-link server="/__hud/link" shell>` and `/__hud/link.js` (the element, built from `src/link.ts` on request), whose element frames the tab's URL and holds the reload socket, reloading the frame alone or swapping a stylesheet in place; the frame's request (`iframe`) gets the page with no hud element or script, its scripts reaching hud through `window.parent`; a request that says neither (curl, a form posted from the tab) gets the page with `/__hud/link.js` and the reloader. A page that loads hud itself (`data-hud`) is never framed and keeps its own element (`docs/index.html`, § Frames). `/__hud/*` is never framed.
 
 Live reload: a served `<dir>` and every repeatable `--watch <dir>` (the only watch against a url) are watched, dotfiles, `node_modules` and the store ignored, debounced 50 ms. A change publishes, once per new mtime, size or deletion (an event that leaves the file as it was, a late echo or a chmod, sends nothing), the path under the watched dir, plain text, on `/__hud/reload`.
 
@@ -20,7 +20,7 @@ Threads live in one JSON file, written via tmp and rename: `--store`, else `${XD
 type Thread = {
   id: string;
   page: string;
-  // the thread machine's fields (`@jlg/hud-link/thread`): `read` is the one receipt, whoever's turn it is having
+  // the thread machine's fields (`@jlg/hud/thread`): `read` is the one receipt, whoever's turn it is having
   // read the other's latest; `activity` the agent's status words while its work is in flight
   status: 'open' | 'resolved';
   turn: 'agent' | 'user';
@@ -69,4 +69,4 @@ reply <id8> <page> | <text>
 status <id8> open
 ```
 
-A program that talks to the server imports the wire instead of spelling it: `@jlg/hud/protocol` exports `routes` (every path above by name), `token` (the header's name) and the types of each body, thread and watch line (`AgentMove`, `AgentRequest`, `AgentResponse`, `Inspect`, `Message`, `Name`, `Refusal`, `Thread`, `WatchLine`); `@jlg/hud` re-exports them, and `Bun.resolveSync('@jlg/hud/serve', dir)` is the server's file to run. `./protocol` and `./serve` resolve to source and need no build; the types of `.` come from `dist/`.
+A program that talks to the server imports the wire instead of spelling it: `@jlg/hud/protocol` exports `routes` (every path above by name), `token` (the header's name) and the types of each body, thread and watch line (`AgentMove`, `AgentRequest`, `AgentResponse`, `Inspect`, `Message`, `Name`, `Refusal`, `Thread`, `WatchLine`); `@jlg/hud` re-exports them, and `Bun.resolveSync('@jlg/hud/serve', dir)` is the server's file to run. `./protocol` and `./serve` resolve to source and need no build; the types of `.` come from `dist/`. The element's own modules resolve to source too: `@jlg/hud/link` (`<hud-link>` and `mount`), `@jlg/hud/context` (an element's context) and `@jlg/hud/thread` (the thread machine).

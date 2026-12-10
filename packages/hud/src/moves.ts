@@ -1,6 +1,6 @@
-import type { Context } from '@jlg/hud-link/context';
-import { type Event, type Life, born, stateOf, step } from '@jlg/hud-link/thread';
+import type { Context } from './context.js';
 import type { Message, Name, Thread, WatchLine } from './protocol.js';
+import { type Event, type Life, born, stateOf, step } from './thread.js';
 
 // a thread as the store holds it
 type Stored = Thread;

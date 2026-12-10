@@ -1,7 +1,7 @@
 // The wire between the review server (serve.ts), `<hud-link>` and the agent: every path, shape and line by name, so a
 // consumer imports them and a rename breaks its build.
-import type { Context } from '@jlg/hud-link/context';
-import type { Life } from '@jlg/hud-link/thread';
+import type { Context } from './context.js';
+import type { Life } from './thread.js';
 
 /**
 The paths the server answers itself, ahead of the directory or upstream it serves. `link` is `<hud-link>`'s, a socket and its `POST`, and `script` that element built for the browser. `reload` is a socket that carries each changed path as text. `shot` is a prefix: a thread's screenshot is `<shot><thread id>.png`. `watch` is the agent's socket, an actor's with `?token=<its own>`.
