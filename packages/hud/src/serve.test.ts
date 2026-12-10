@@ -83,6 +83,19 @@ const listen = async (
   await Bun.sleep(20);
   return { frames, socket };
 };
+/**
+Send an `open` frame on the old socket and return the thread it made, from the first frame that holds a thread the latest frame before the send lacked: a broadcast of an earlier move still in flight is never taken for it.
+*/
+const opening = async (
+  { frames, socket }: { frames: string[]; socket: WebSocket },
+  detail: object,
+): Promise<Wired> => {
+  const listed = (): Wired[] => (frames.length === 0 ? [] : parse(frames.at(-1)!));
+  const known = new Set(listed().map(({ id }) => id));
+  socket.send(JSON.stringify({ ...detail, name: 'open' }));
+  await until(() => listed().some(({ id }) => !known.has(id)));
+  return listed().find(({ id }) => !known.has(id))!;
+};
 const watch = async (): Promise<string[]> => {
   const { frames, socket } = await listen('watch');
   socket.close();
@@ -553,7 +566,8 @@ test('a changed file reaches the browser as a reload frame; the client swaps css
 });
 
 test('threads move by the thread machine: receipts, refusals, edits, boxes and deletes', async () => {
-  const { frames, socket } = await listen('ws');
+  const tab = await listen('ws');
+  const { frames, socket } = tab;
   const latest = (id: string): Wired => parse(frames.at(-1)!).find((found) => found.id === id)!;
   const move = async (name: string, detail: object): Promise<void> => {
     const count = frames.length;
@@ -567,8 +581,15 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
     return result;
   };
   const open = async (): Promise<string> => {
-    await move('open', { context: 'h1', page: '/m', selector: 'h1', text: 'hi', x: 1, y: 2 });
-    return parse(frames.at(-1)!).at(-1)!.id;
+    const { id } = await opening(tab, {
+      context: 'h1',
+      page: '/m',
+      selector: 'h1',
+      text: 'hi',
+      x: 1,
+      y: 2,
+    });
+    return id;
   };
   const states = (id: string): string[] => [latest(id).state, latest(id).status];
 
@@ -706,14 +727,11 @@ test('threads move by the thread machine: receipts, refusals, edits, boxes and d
 const line = (id: string, words: string): string => `comment ${id.slice(0, 8)} /w  | ${words}`;
 
 test('the first watch with a token is the actor and holds the lock until it drops: another actor is refused 409 and so is an agent’s move without the holder’s token, observers hear the same lines, and with no actor a move is taken', async () => {
-  const { frames, socket } = await listen('ws');
+  const tab = await listen('ws');
+  const { frames, socket } = tab;
   const open = async (words: string): Promise<string> => {
-    const count = frames.length;
-    socket.send(
-      JSON.stringify({ name: 'open', page: '/w', selector: 'h1', text: words, x: 1, y: 2 }),
-    );
-    await until(() => frames.length > count);
-    return parse(frames.at(-1)!).at(-1)!.id;
+    const { id } = await opening(tab, { page: '/w', selector: 'h1', text: words, x: 1, y: 2 });
+    return id;
   };
   const held = [409, { error: 'the lock is held' }];
   // nobody watches: an agent's move is taken, with a token or none
@@ -731,7 +749,7 @@ test('the first watch with a token is the actor and holds the lock until it drop
   // each is sent the backlog; neither's line reads the thread
   expect(actor.frames.at(-1)).toBe(line(first, 'before the actor'));
   expect(observer.frames).toEqual(actor.frames);
-  expect(parse(frames.at(-1)!).at(-1)).toMatchObject({ id: first, read: false });
+  expect(parse(frames.at(-1)!).find(({ id }) => id === first)).toMatchObject({ read: false });
   // a second actor is refused while the lock is held; the holder's own token, or none (empty is none), connects
   expect([
     await statusOf('__hud/watch?token=two', { headers: { upgrade: 'websocket' } }),
@@ -782,7 +800,8 @@ test('the first watch with a token is the actor and holds the lock until it drop
 });
 
 test('a box comment stores its shot beside the store and serves it back; a delete removes it', async () => {
-  const { frames, socket } = await listen('ws');
+  const tab = await listen('ws');
+  const { frames, socket } = tab;
   const pixels = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
   const shot = `data:image/png;base64,${Buffer.from(pixels).toString('base64')}`;
   const status = async (path: string): Promise<number> => {
@@ -794,10 +813,8 @@ test('a box comment stores its shot beside the store and serves it back; a delet
     socket.send(JSON.stringify(detail));
     await until(() => frames.length > count);
   };
-  const open = async (extra: object): Promise<Wired> => {
-    await move({ name: 'open', page: '/s', selector: 'h1', text: 'look', x: 1, y: 2, ...extra });
-    return parse(frames.at(-1)!).at(-1)!;
-  };
+  const open = async (extra: object): Promise<Wired> =>
+    opening(tab, { page: '/s', selector: 'h1', text: 'look', x: 1, y: 2, ...extra });
   const boxed = await open({ height: 5, shot, width: 5 });
   const fake = await open({ shot: 'data:text/html;base64,PGI+' });
   const plain = await open({});
@@ -834,23 +851,22 @@ const inspectOf = async (): Promise<unknown[]> => {
 };
 
 test('a comment stores the state its page attached; a re-pin replaces it', async () => {
-  const { frames, socket } = await listen('ws');
-  const move = async (detail: object): Promise<Wired> => {
+  const tab = await listen('ws');
+  const { frames, socket } = tab;
+  const move = async (detail: object): Promise<void> => {
     const count = frames.length;
     socket.send(JSON.stringify(detail));
     await until(() => frames.length > count);
-    return parse(frames.at(-1)!).at(-1)!;
   };
-  const { id } = await move({
+  const { id } = await opening(tab, {
     inspect: { camera: { zoom: 2 } },
-    name: 'open',
     page: '/i',
     selector: 'h1',
     text: 'look',
     x: 1,
     y: 2,
   });
-  const plain = await move({ name: 'open', page: '/i', selector: 'h1', text: 'bare', x: 1, y: 2 });
+  const plain = await opening(tab, { page: '/i', selector: 'h1', text: 'bare', x: 1, y: 2 });
   const stored = await saved();
   expect(await inspectOf()).toEqual([{ camera: { zoom: 2 } }, undefined]);
   expect(stored.find((found) => found.id === id)?.inspect).toEqual({ camera: { zoom: 2 } });
