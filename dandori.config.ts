@@ -2,7 +2,7 @@
 import type { Gate } from '@jlg/dandori';
 
 // each gate's cost measured on this repo, its place in the order until the log has history
-const bunTestMs = 30_000;
+const bunTestMs = 23_000;
 const oxfmtMs = 100;
 const oxlintMs = 2400;
 const steleMs = 200;
@@ -31,7 +31,8 @@ const gates: readonly Gate[] = [
     name: 'bun fmt --check',
   },
   {
-    command: span('bun.test', 'bun test --isolate . ./.changeset'),
+    // a worker per core, each file isolated; coverage and its threshold merge across workers
+    command: span('bun.test', 'bun test --parallel . ./.changeset'),
     ms: bunTestMs,
     name: 'bun test',
   },
