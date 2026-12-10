@@ -33,7 +33,7 @@ const old = JSON.stringify([
   { ...legacy('two read', 'open', 'user'), read: true, seen: true, turn: 'agent' },
   // stored with the one flag: as it is
   { ...legacy('one', 'open', 'user', 'agent'), read: false, turn: 'user' },
-  // the old wire's context strings: one under a heading, one in no form `heard` reads
+  // the old shape's context strings: one under a heading, one in no form `heard` reads
   {
     ...legacy('spoken', 'open', 'user', 'agent', 'user'),
     context: 'img "Five "big" stations" · under "Data root"',
@@ -71,7 +71,6 @@ type Life = {
   activity?: string;
   id: string;
   read: boolean;
-  state?: string;
   turn: string;
 };
 const parse: (text: string) => Life[] = JSON.parse;
@@ -110,13 +109,12 @@ test("an old store's threads take the thread machine's fields from their state, 
     ['spoken', 'agent', false, undefined],
     ['unspoken', 'agent', false, undefined],
   ]);
-  // the store holds the machine's fields alone: the old `state` is derived for the wire, never kept, and the one
+  // the store holds the machine's fields alone: never the old `state`, and the one
   // receipt, never a `seen` beside it
   expect(stored.some((thread) => 'state' in thread || 'seen' in thread)).toBe(false);
 });
 
 test("an old store's threads take the new element's shape: the selector and context string a context, x and y a point, each message an id, the opening one's the thread's", async () => {
-  type Wired = { context?: string; id: string; selector: string; x: number; y: number };
   const stored = shapedOf(await Bun.file(path).text());
   const [closed, spoken, unspoken] = ['closed', 'spoken', 'unspoken'].map((id) =>
     stored.find((thread) => thread.id === id)!,
@@ -133,7 +131,7 @@ test("an old store's threads take the new element's shape: the selector and cont
     top: 2,
     width: 3,
   });
-  // a string in no form anchor.ts reads, or none, is kept whole as the label, under no tag
+  // a string in no form `heard` reads, or none, is kept whole as the label, under no tag
   expect([unspoken!.context, closed!.context]).toEqual([
     { label: 'a figure', selector: 'h1', tag: '' },
     { label: '', selector: 'h1', tag: '' },
@@ -150,19 +148,9 @@ test("an old store's threads take the new element's shape: the selector and cont
   expect(stored.every(({ messages }) => messages.every(({ id }) => typeof id === 'string'))).toBe(
     true,
   );
-  // the old wire says each as it always did: the string again, none where there was none
+  // the agent reads the store as it was rewritten
   const response = await fetch(`${server.url.href}__hud/threads`);
-  const wired: (text: string) => Wired[] = JSON.parse;
-  const served = wired(await response.text());
-  expect(
-    served
-      .filter(({ id }) => ['closed', 'spoken', 'unspoken'].includes(id))
-      .map(({ context, selector, x, y }) => [context, selector, x, y]),
-  ).toEqual([
-    [undefined, 'h1', 1, 2],
-    ['img "Five "big" stations" · under "Data root"', 'h1', 1, 2],
-    ['a figure', 'h1', 1, 2],
-  ]);
+  expect(shapedOf(await response.text())).toEqual(stored);
 });
 
 test("a store in the new element's shape, every message under an id, is left as it is: no copy, the ids kept", async () => {
@@ -235,7 +223,7 @@ test('a store whose threads all have a turn, one still with the two receipts, is
   expect(rewritten?.messages).toMatchObject([{ author: 'user', id: 'two' }, { author: 'agent' }]);
 });
 
-test('a store whose thread still keeps its screenshot as `shot` is rewritten with it as `image`, the store as it was kept beside it, and the old wire still says it as `shot`', async () => {
+test('a store whose thread still keeps its screenshot as `shot` is rewritten with it as `image`, the store as it was kept beside it, and the agent reads it as `image`', async () => {
   const shot = `${directory}/shot.json`;
   const url = '/__hud/shot/boxed.png';
   const thread = { ...shaped, id: 'boxed', messages: [{ ...shaped.messages[0]!, id: 'boxed' }] };
@@ -256,34 +244,9 @@ test('a store whose thread still keeps its screenshot as `shot` is rewritten wit
   const [boxed] = wired(await response.text());
   second.kill();
   await second.exited;
-  expect([boxed?.shot, boxed?.image]).toEqual([url, undefined]);
+  expect([boxed?.shot, boxed?.image]).toEqual([undefined, url]);
   expect(await Bun.file(`${shot}.bak`).json()).toEqual([{ ...thread, shot: url }]);
   expect(await Bun.file(shot).json()).toEqual([{ ...thread, image: url }]);
-});
-
-test('the old wire still carries a state, derived from the fields', async () => {
-  const response = await fetch(`${server.url.href}__hud/threads`);
-  const threads = parse(await response.text());
-  expect(threads.map(({ id, state }) => [id, state])).toEqual([
-    ['closed', 'resolved'],
-    ['answered', 'open.yours.read'],
-    ['asked', 'open.waiting.queued'],
-    ['empty', 'open.waiting.queued'],
-    ['current', 'open.status'],
-    ['kept', 'open.waiting.read'],
-    ['unseen', 'open.yours.unread'],
-    ['working', 'open.status'],
-    // a status over an unread receipt: the receipt shows through
-    ['followed', 'open.yours.unread'],
-    ['odd', 'open.waiting.queued'],
-    ['two unseen', 'open.yours.unread'],
-    ['two seen', 'open.yours.read'],
-    ['two queued', 'open.waiting.queued'],
-    ['two read', 'open.waiting.read'],
-    ['one', 'open.yours.unread'],
-    ['spoken', 'open.waiting.queued'],
-    ['unspoken', 'open.waiting.queued'],
-  ]);
 });
 
 test('a watch connects to a migrated store and is sent its backlog: each thread waiting on the agent’s read as open, the store holding no line of theirs', async () => {

@@ -2,17 +2,16 @@
 
 ```stele
 kind: container
-purpose: "@jlg/hud — old comment layer: mount() renders pins, a picker and a panel into <hud-link-old>; serve.ts hosts a dir for review with hud-link's <hud-link> (--layer old: this one) and its thread machine."
+purpose: "@jlg/hud — the review server: serve.ts hosts a dir or an upstream with hud-link's <hud-link>, keeps the threads in one store on hud-link's thread machine, and gives the agent its routes and watch."
 commands:
-  demo: bun run --filter '@jlg/hud' demo
   glyphs: bun run --filter '@jlg/hud' glyphs
-  serve: bun packages/hud/src/serve.ts <dir> [--layer old] [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…
+  serve: bun packages/hud/src/serve.ts <dir> [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…
   test: bun run --filter '@jlg/hud' test
 edges:
   depends: [packages/oxlint]
 ```
 
-hud runs its layer, draft and socket machines on xstate for now; once they settle it swaps in its own interpreter, pinned to xstate by a test. The thread machine is hud-link's, written by hand (`@jlg/hud-link/thread`): `moves.ts` runs it for the server and the local link alike, the store holds its fields in `<hud-link>`'s shape, which that element reads and writes at `/__hud/link` (README § Serve), and the old wire's own shape, its `state` included, is derived from them by `wire`, to go when that wire closes.
+The thread machine is hud-link's, written by hand (`@jlg/hud-link/thread`): `moves.ts` runs it for the server, and the store holds its fields in `<hud-link>`'s shape, the one shape every way out sends, `<hud-link>`'s at `/__hud/link` and the agent's alike (README § Serve). `glyphs` writes hud-link's `src/outlines.ts` from the `@ibm/plex-mono` devDependency.
 
 <!-- @stele -->
 <!-- @end -->

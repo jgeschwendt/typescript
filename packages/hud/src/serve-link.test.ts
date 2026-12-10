@@ -29,16 +29,11 @@ afterAll(async () => {
   await server.stop(true);
 });
 
-test('by default a tab navigating to a page gets the shell: <hud-link> on the door, marked `shell`, and its script, never the page, the old layer or a reload script', async () => {
+test('a tab navigating to a page gets the shell: <hud-link> on the door, marked `shell`, and its script, never the page or a reload script', async () => {
   const html = await load('', 'document');
   expect(html).toContain('<hud-link server="/__hud/link" shell></hud-link>');
   expect(html).toContain(element);
-  for (const part of [
-    '<p>plain</p>',
-    '/__hud/client.js',
-    '<hud-link-old',
-    "new URL('/__hud/reload'",
-  ]) {
+  for (const part of ['<p>plain</p>', "new URL('/__hud/reload'"]) {
     expect(html).not.toContain(part);
   }
 });

@@ -38,9 +38,5 @@ const outlines = new Map(${JSON.stringify([...outline('0123456789'), ...outline(
 
 export { outlines };
 `;
-// one copy each: hud's build takes no source from outside its own src, and hud-link's pins draw the same digits
-await Promise.all(
-  ['src', '../hud-link/src'].map(async (home) =>
-    Bun.write(`${import.meta.dir}/${home}/outlines.ts`, generated),
-  ),
-);
+// hud-link's pins draw them
+await Bun.write(`${import.meta.dir}/../hud-link/src/outlines.ts`, generated);

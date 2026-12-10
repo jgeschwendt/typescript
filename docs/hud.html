@@ -7,8 +7,6 @@
     <link rel="stylesheet" href="https://gigantic.dev/ui/ui.css" />
     <link rel="stylesheet" href="https://gigantic.dev/ui/docs.css" />
     <script src="https://gigantic.dev/ui/theme.js"></script>
-    <link rel="stylesheet" href="charts/chart.css" />
-    <script type="module" src="build/hud.js" data-hud></script>
   </head>
   <body data-page="docs">
     <svg xmlns="http://www.w3.org/2000/svg" style="display: none" aria-hidden="true">
@@ -33,43 +31,31 @@
         <h1 class="h1">h.u.d.</h1>
         <p class="lead docs-lead">Mark and thread an element—pinpoint context</p>
         <nav class="row docs-toc" aria-label="sections">
-          <a class="pill" href="#stack">try right here</a>
           <a class="pill" href="#thread">thread</a>
-          <a class="pill" href="hud-machines.html">machines</a>
+          <a class="pill" href="hud-link/">the element</a>
         </nav>
       </header>
-
-      <section class="docs-section" id="stack">
-        <header><h2 class="h2">Try right here:</h2></header>
-        <div class="row">
-          <p class="docs-note">
-            Press <kbd class="kbd">c</kbd> then click an element or drag open a box on it to start a
-            thread—or click this button to
-          </p>
-          <button class="btn btn-primary" type="button" id="try-hud">open a thread</button>
-        </div>
-        <p class="docs-note">
-          With no agent wired this page runs hud locally: threads stay in this browser. Served by
-          hud's server, the panel's link button goes local only, sending the server nothing and
-          taking nothing from it, and back shows the server's threads again. A thread whose element
-          is gone is moved onto the nearest live one under its heading.
-        </p>
-      </section>
 
       <section class="docs-section" id="thread">
         <header><h2 class="h2">Thread</h2></header>
         <p class="docs-note">
-          A thread is one state machine,
-          <a class="link" href="hud-machines.html#machines">kept on the server</a> or, with none, in
-          the browser. While <code>open</code> it records whose move it is: the owner has spoken and
-          it is <code>waiting</code> on the agent, or the agent has answered and it is
-          <code>yours</code>. Beside the turn, a <code>status</code> is the agent's work in flight,
-          moving no turn. The agent's turn runs read, then any statuses, then a reply or a resolve,
-          which ends the status; the owner speaking meanwhile leaves it standing. Read receipts go
-          both ways: the owner's comment is <code>queued</code> until an agent reads it, and the
-          agent's answer <code>unread</code> until the owner does; each then turns
-          <code>read</code>. Opening a <code>resolved</code> thread, by a word or the button, queues
-          it for the agent.
+          The review server keeps every thread in one store, in one shape, and sends that shape
+          everywhere: to <code>&lt;hud-link&gt;</code> on its page's socket, and to the agent from
+          <code>GET /__hud/threads</code> and each of its moves. A thread is pinned by the element's
+          <code>context</code> (its <code>selector</code>, <code>tag</code>, <code>label</code> and
+          <code>heading</code>) and a point on it, <code>left</code> and <code>top</code> in percent
+          of its box, or the box it starts; a box comment carries its screenshot as
+          <code>image</code>, and the page's state as <code>inspect</code>.
+        </p>
+        <p class="docs-note">
+          Its life is <a class="link" href="hud-link/#server">hud-link's thread machine</a>, held in
+          four fields. While <code>open</code>, <code>turn</code> says whose move it is: the owner
+          has spoken and it waits on the <code>agent</code>, or the agent has answered and it waits
+          on the <code>user</code>. <code>read</code> is the one receipt: whoever's turn it is has
+          read the other's latest, and the agent's first move on an unread thread is its read.
+          Beside the turn, <code>activity</code> is the agent's work in flight, moving no turn; a
+          reply or a resolve ends it, and the owner speaking meanwhile leaves it standing. Opening a
+          <code>resolved</code> thread, by a word or the button, hands it to the agent, unread.
         </p>
       </section>
 
@@ -80,14 +66,5 @@
         >
       </nav>
     </main>
-    <hud-link-old></hud-link-old>
-    <script>
-      /* The try-it button opens a comment on itself through hud's `hud:compose`. */
-      document.querySelector('#try-hud').addEventListener('click', ({ currentTarget }) => {
-        document
-          .querySelector('hud-link-old')
-          ?.dispatchEvent(new CustomEvent('hud:compose', { detail: { target: currentTarget } }));
-      });
-    </script>
   </body>
 </html>
