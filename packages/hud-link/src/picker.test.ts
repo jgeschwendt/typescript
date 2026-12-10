@@ -512,7 +512,7 @@ test('`pick()` enters the picker, as `c` does, and already picking it stays; fro
   expect([popoverOf(element), cursor()]).toEqual([null, ['crosshair', 'none']]);
 });
 
-test('`compose(element, point)` aims a point comment at the element, its centre without a point, and opens compose there, picking or not; on an element an open thread of the page is anchored on, that thread is `selected` instead', () => {
+test('`compose(element, point)` aims a point comment at the element, its centre without a point, and opens compose there, picking or not, the selected thread closed (㉕); on an element an open thread of the page is anchored on, that thread is `selected` instead', () => {
   const element = start(thread('a', '#top'), thread('r', 'main > p', { status: 'resolved' }), {
     id: 'no element named',
   });
@@ -520,7 +520,11 @@ test('`compose(element, point)` aims a point comment at the element, its centre 
   expect([element.selected, popoverOf(element)]).toEqual(['a', null]);
   element.pick();
   element.compose(query('p'));
-  expect([kept(), cursor()]).toEqual([{ left: 50, selector: 'p', text: '', top: 50 }, ['', '']]);
+  expect([kept(), cursor(), element.selected]).toEqual([
+    { left: 50, selector: 'p', text: '', top: 50 },
+    ['', ''],
+    undefined,
+  ]);
 });
 
 test('`compose` ignores an element of hud’s own or out of the document, and any while a comment is being composed or the element itself is out of the document', () => {

@@ -223,14 +223,16 @@ const close = (layer: Layer): void => {
 };
 
 /**
-Take each of `steps` in turn, one its mode does not list refused, then bring the page to the mode: the crosshair while a comment is aimed, and no compose outside `composing`.
+Take each of `steps` in turn, one its mode does not list refused, then bring the page to the mode: the crosshair while a comment is aimed, no compose outside `composing`, and no thread open beside it (㉕).
 */
 const step = (layer: Layer, ...steps: Step[]): void => {
   for (const each of steps) {
     layer.mode = modes[layer.mode][each] ?? layer.mode;
   }
   (isIn(layer, 'boxing', 'marking', 'picking') ? cross : uncross)(layer);
-  if (!isIn(layer, 'composing')) {
+  if (isIn(layer, 'composing')) {
+    layer.link.selected = undefined;
+  } else {
     close(layer);
   }
 };
