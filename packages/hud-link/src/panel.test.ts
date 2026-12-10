@@ -185,27 +185,23 @@ const box = (element: Element, rect: DOMRect): void => {
   element.getBoundingClientRect = (): DOMRect => rect;
 };
 /**
-What the document adopted to dock the rail, rule by rule; none while the page has its whole width.
+What hud did to the page's own layout: its adopted sheets and its root's right margin, which the rail never touches (㉖).
 */
-const docked = (): string[] =>
-  document.adoptedStyleSheets.flatMap((sheet) => [...sheet.cssRules].map(({ cssText }) => cssText));
-const dock = [
-  ':root { margin-right: 380px; }',
-  '@media (max-width: 700px) {\n  :root { margin-right: 0px; padding-bottom: 42vh; }\n}',
+const touched = (): unknown[] => [
+  document.adoptedStyleSheets.length,
+  getComputedStyle(document.documentElement).marginRight,
 ];
+const untouched = [0, ''];
 
-test('the rail docks beside the page and lists every thread of it, an unplaced one marked ⌀ unplaced and its number dashed; its head tallies the open threads and those waiting on the user, unread', async () => {
+test('the rail overlays the page, its whole width kept, and lists every thread of it, an unplaced one marked ⌀ unplaced and its number dashed; its head tallies the open threads and those waiting on the user, unread', async () => {
   const element = await start(
     thread('a', '#top', { context: { label: 'Title', selector: '#top', tag: 'h1' } }),
     thread('b', '#gone', { read: false, turn: 'user' }),
     thread('c', '#one', { status: 'resolved' }),
     { id: 'bare', messages: [] },
   );
-  // beside the page on a wide screen, under it as a bottom sheet at 700 pixels or less
-  expect([docked(), getComputedStyle(document.documentElement).marginRight]).toEqual([
-    dock,
-    '380px',
-  ]);
+  // over the page's right edge, its layout untouched: unframed, the rail overlays (㉖)
+  expect(touched()).toEqual(untouched);
   expect(cards(element)).toEqual([
     `1agent · •h1 Titlenowyou about a`,
     `2you · unread⌀ unplaced · #gonenowyou about b`,
@@ -526,19 +522,18 @@ test('Escape closes the popover, then an expanded card; one spent nearer, by an 
   expect(element.selected).toBeUndefined();
 });
 
-test("✕ shuts the rail and gives the page its width back; the chip that stays on screen tallies the page's threads and opens the rail again", async () => {
+test("✕ shuts the rail; the chip that stays on screen tallies the page's threads and opens the rail again", async () => {
   const element = await start(thread('a', '#top', { turn: 'user' }));
   const chip = one(element, '#panel .chip');
   expect(chip.hidden).toBe(true);
   button(one(element, '#rail .rbar'), '✕').click();
-  expect([one(element, '#rail').hidden, chip.hidden, text(chip), docked()]).toEqual([
+  expect([one(element, '#rail').hidden, chip.hidden, text(chip)]).toEqual([
     true,
     false,
     'hud · 1 open · 1 unread',
-    [],
   ]);
   chip.click();
-  expect([one(element, '#rail').hidden, chip.hidden, docked()]).toEqual([false, true, dock]);
+  expect([one(element, '#rail').hidden, chip.hidden, touched()]).toEqual([false, true, untouched]);
 });
 
 test("the rail head's + enters the picker, as `c` does", async () => {
@@ -584,8 +579,8 @@ test('the views are one table: a card and a popover never stand open together, a
   });
 });
 
-test('leaving the document takes the panel off and gives the page its width back', async () => {
+test('leaving the document takes the panel off', async () => {
   const element = await start(thread('a', '#top'));
   element.remove();
-  expect<unknown[]>([one(element, '#panel'), docked()]).toEqual([undefined, []]);
+  expect(one(element, '#panel')).toBeUndefined();
 });
