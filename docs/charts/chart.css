@@ -1,0 +1,144 @@
+/* the docs charts (docs/charts/*.js): tokens only */
+.chart {
+  font-size: 12px;
+  margin: var(--ui-space-5) 0 0;
+  position: relative;
+}
+.chart-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-3);
+  justify-content: space-between;
+  margin-bottom: var(--ui-space-3);
+}
+.chart-button,
+.chart-toggle {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-fg-muted);
+  cursor: pointer;
+  font: inherit;
+  padding: 4px 10px;
+}
+.chart-button {
+  color: var(--ui-fg);
+  font-size: 13px;
+}
+.chart-button:hover {
+  background: var(--ui-surface-raised);
+}
+.chart-button[aria-pressed='true'] {
+  background: var(--ui-surface-raised);
+  border-color: var(--ui-accent);
+}
+.chart-frame {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  padding: var(--ui-space-4);
+}
+/* the figure's own spot in its picture of the page: hatched, so it reads as the place the figure sits */
+.chart-frame.is-painting {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--ui-border-strong) 0 1px,
+    transparent 1px 10px
+  );
+}
+.chart-key {
+  fill: none;
+  stroke: var(--ui-fg-muted);
+  stroke-width: 2;
+}
+.chart-legend {
+  display: flex;
+  gap: var(--ui-space-4);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chart-legend li {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+.chart-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chart-table {
+  overflow-x: auto;
+}
+.chart-table td {
+  font-family: var(--ui-font-mono);
+  font-size: 12px;
+  vertical-align: top;
+}
+
+/* the stack figure (docs/charts/stack.js): three.js draws the page, coins, halo, stems, boxes and the cards (slab and
+   painted face) on the canvas, in one depth buffer; each card and pin also has an invisible element in a CSS3D layer
+   over it, sharing its camera, for the keyboard and the screen reader */
+.stack-card,
+.stack-pin {
+  pointer-events: none !important;
+}
+.stack-card {
+  border-radius: var(--ui-radius-lg);
+}
+.stack-card:focus-visible,
+.stack-pin:focus-visible,
+.stack-scene:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.stack-css,
+.stack-gl {
+  inset: 0;
+  position: absolute;
+}
+.stack-css {
+  pointer-events: none;
+}
+/* a coin's button: drawn by the canvas, so this one is only the keyboard's and the screen reader's handle on it */
+.stack-pin {
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  height: 24px;
+  padding: 0;
+  width: 24px;
+}
+.stack-scene {
+  cursor: grab;
+  display: block;
+  overflow: clip;
+  position: relative;
+  touch-action: pan-y;
+  width: 100%;
+}
+.stack-scene:active {
+  cursor: grabbing;
+}
+.stack-scroll {
+  overflow-x: auto;
+}
+.stack-source {
+  color: var(--ui-fg-muted);
+  font: 12px var(--ui-font-sans);
+  margin: 0 0 var(--ui-space-2);
+}
+.stack-tools {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-3);
+  margin-bottom: var(--ui-space-3);
+}
+.stack-view {
+  font: 12px var(--ui-font-mono);
+  margin-left: var(--ui-space-3);
+}

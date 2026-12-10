@@ -1,0 +1,57 @@
+[
+  {
+    "context": { "heading": "", "label": "h.u.d.", "selector": "main > header > h1", "tag": "h1" },
+    "id": "sample-1",
+    "left": 92,
+    "messages": [
+      { "ago": 42, "author": "user", "text": "sample: can the title say what hud is?" },
+      { "ago": 30, "author": "agent", "text": "sample: the lead under it says so" }
+    ],
+    "read": false,
+    "status": "open",
+    "top": 50,
+    "turn": "user"
+  },
+  {
+    "activity": "checking the button",
+    "context": {
+      "heading": "Try it",
+      "label": "open a thread",
+      "selector": "#try-hud",
+      "tag": "button"
+    },
+    "id": "sample-2",
+    "messages": [{ "ago": 18, "author": "user", "text": "sample: should this say what it opens?" }],
+    "read": true,
+    "status": "open",
+    "turn": "agent"
+  },
+  {
+    "context": { "heading": "Thread", "label": "", "selector": "#thread > p", "tag": "p" },
+    "height": 60,
+    "id": "sample-3",
+    "left": 6,
+    "messages": [{ "ago": 9, "author": "user", "text": "sample: a box over the store's sentence" }],
+    "read": false,
+    "status": "open",
+    "top": 10,
+    "turn": "agent",
+    "width": 44
+  },
+  {
+    "context": {
+      "heading": "Thread",
+      "label": "Thread",
+      "selector": "#thread > header > h2",
+      "tag": "h2"
+    },
+    "id": "sample-4",
+    "messages": [
+      { "ago": 120, "author": "user", "text": "sample: spell the heading out" },
+      { "ago": 110, "author": "agent", "text": "sample: it reads Thread now" }
+    ],
+    "read": true,
+    "status": "resolved",
+    "turn": "user"
+  }
+]
