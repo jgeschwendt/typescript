@@ -1148,6 +1148,34 @@ test("the new element's socket is its page's alone: the page's state on connect,
   await Bun.sleep(50);
 });
 
+test("`GET /__hud/link?pages` counts each page's open threads and those waiting on the user, `yours`, by page and sorted, with no thread in it: a resolved thread, and a page with none open, uncounted; any other GET of the way in is 404", async () => {
+  const placed = ['/count-b', '/count-a', '/count-a', '/count-c'];
+  const opened = placed.map(() => crypto.randomUUID());
+  await Promise.all(
+    opened.map(async (id, place) =>
+      write({ action: 'open', context: figure, id, page: placed[place], text: 'counted' }),
+    ),
+  );
+  const [answered] = opened;
+  await post('read', { id: answered });
+  await post('reply', { id: answered, text: 'yours now' });
+  await write({ action: 'resolve', id: opened.at(-1), page: '/count-c' });
+  const answer = await get(`${base}__hud/link?pages`);
+  const counts = await answer.text();
+  expect([answer.headers.get('cache-control'), counts.includes('/count-c')]).toEqual([
+    'no-store',
+    false,
+  ]);
+  expect(counts).toContain(
+    '{"open":2,"page":"/count-a","yours":0},{"open":1,"page":"/count-b","yours":1}',
+  );
+  const others = await Promise.all(
+    ['', '?page=/count-a'].map(async (search) => get(`${base}__hud/link${search}`)),
+  );
+  expect(others.map(({ status }) => status)).toEqual([404, 404]);
+  await Promise.all(opened.map(async (id) => post('delete', { id })));
+});
+
 const spoken = 'img "Five stations" · under "Data root"';
 // a write of the page `/n`, taken
 const said = async (body: object): Promise<void> => {
@@ -1421,6 +1449,11 @@ test('a page of an allowed origin reaches the new element’s way in, its POST a
     await opens('__hud/watch', allowedOrigin),
     await opens('__hud/reload', allowedOrigin),
   ]).toEqual([true, false, false, false, false]);
+  // its count of the pages too, a simple GET answered by that origin's name; never to any other origin
+  expect([
+    await crossed('__hud/link?pages', from),
+    await crossed('__hud/link?pages', { origin: foreign }),
+  ]).toEqual([`200 ${allowedOrigin} Origin`, '403 none none']);
   // the Host is still the server's own, and nothing but the way in is opened: its GET, the agent's routes, a page
   expect([
     await crossed('__hud/link', { ...from, host: 'evil.example' }, body('reopen')),

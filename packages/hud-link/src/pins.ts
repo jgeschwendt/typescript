@@ -93,6 +93,9 @@ const bornAt = ({ messages }: Thread): number => {
   );
 };
 
+/**
+How a thread looks, wherever it is drawn: resolved, else by whose turn it is and that side's receipt, the agent's with a status in flight its `work`.
+*/
 const lookOf = ({ activity, read, status, turn }: Thread): Look => {
   if (status === 'resolved') {
     return 'resolved';
@@ -102,11 +105,21 @@ const lookOf = ({ activity, read, status, turn }: Thread): Look => {
 };
 
 /**
-Every thread that names an element, as a pin: an open one numbered by its place among the page's open threads, a resolved one a check.
+What a thread's pin, and its card, says: an open one its place among the page's open threads, a resolved one a check.
 */
-const pinsOf = ({ threads }: HudLink): Pin[] => {
-  const all = threads.values().toArray();
-  const open = all.filter(({ status }) => status !== 'resolved');
+const labelOf = ({ threads }: HudLink, thread: Thread): string => {
+  const open = threads
+    .values()
+    .filter(({ status }) => status !== 'resolved')
+    .toArray();
+  return open.includes(thread) ? String(open.indexOf(thread) + 1) : '✓';
+};
+
+/**
+Every thread that names an element, as a pin, labelled as `labelOf` says.
+*/
+const pinsOf = (link: HudLink): Pin[] => {
+  const all = link.threads.values().toArray();
   return all
     .map((thread) => {
       const { context, height, id, left, top, width } = thread;
@@ -116,7 +129,7 @@ const pinsOf = ({ threads }: HudLink): Pin[] => {
             context,
             height: percentOf(height, 0),
             id,
-            label: open.includes(thread) ? String(open.indexOf(thread) + 1) : '✓',
+            label: labelOf(link, thread),
             left: percentOf(left),
             look: lookOf(thread),
             top: percentOf(top),
@@ -281,7 +294,7 @@ const frameOf = (layer: Layer, id: string): HTMLElement => {
 };
 
 /**
-The pin of the thread `id`: a button that selects its thread on a click, says it hovered while the pointer is on it, and can be dragged to another element.
+The pin of the thread `id`, marked with it (`data-id`): a button that selects its thread on a click, says it hovered while the pointer is on it, and can be dragged to another element.
 */
 const make = (layer: Layer, id: string): HTMLButtonElement => {
   const { link } = layer;
@@ -354,6 +367,7 @@ const mark = (layer: Layer, { id, label, look }: Pin): void => {
   button.setAttribute('aria-label', `thread ${label} · ${look}`);
   Object.assign(button.dataset, {
     hovered: String(id === link.hovered),
+    id,
     label,
     look,
     selected: String(id === link.selected),
@@ -464,4 +478,17 @@ const pins = (link: HudLink, root: ShadowRoot): void => {
   render(layer);
 };
 
-export { type Look, dragSlop, follow, grips, isContext, looks, moveTo, pins, settleTime, stretch };
+export {
+  type Look,
+  dragSlop,
+  follow,
+  grips,
+  isContext,
+  labelOf,
+  lookOf,
+  looks,
+  moveTo,
+  pins,
+  settleTime,
+  stretch,
+};

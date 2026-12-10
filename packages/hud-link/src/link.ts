@@ -1,5 +1,6 @@
 import type { Aim, Point } from './anchor.js';
 import { contextOf } from './context.js';
+import { panel } from './panel.js';
 import { picker } from './picker.js';
 import { pins } from './pins.js';
 import { css } from './style.js';
@@ -31,6 +32,20 @@ Whether a frame's value is a thread: an object with a string `id`.
 */
 const isThread = (value: unknown): value is Thread =>
   typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string';
+
+/**
+Another page as the server counts it: its path, how many of its threads are open, and how many of those wait on the user (`yours`). No thread of it crosses.
+*/
+type Page = Readonly<{ open: number; page: string; yours: number }>;
+
+/**
+Whether a counted page is one: a string `page` and numbers `open` and `yours`.
+*/
+const isPage = (value: unknown): value is Page =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof Reflect.get(value, 'page') === 'string' &&
+  ['open', 'yours'].every((key) => typeof Reflect.get(value, key) === 'number');
 
 /**
 The first retry's wait, in milliseconds.
@@ -206,6 +221,20 @@ class HudLink extends HTMLElement {
   }
 
   /**
+  Every page of the server with open threads, this one's too, counted: one `GET` of the server's URL with `?pages`, which carries no thread. Anything in the answer that is not a counted page is dropped. Rejects with no server, or with the status the server refused it with.
+  */
+  public async pages(): Promise<Page[]> {
+    const url = this.#http('pages');
+    url.search = 'pages';
+    const response = await fetch(url, { signal: this.signal });
+    if (!response.ok) {
+      throw new Error(`hud: the server refused the pages, ${response.status}`);
+    }
+    const counted: unknown = await response.json();
+    return Array.isArray(counted) ? counted.filter((each) => isPage(each)) : [];
+  }
+
+  /**
   Enter the picker, as `c` does: the next click on the page aims a point comment, a drag a box. Already picking, it stays; out of the document, there is none to enter.
   */
   public pick(): void {
@@ -252,6 +281,7 @@ class HudLink extends HTMLElement {
     this.#life = new AbortController();
     pins(this, this.#root);
     this.#picker = picker(this, this.#root);
+    panel(this, this.#root);
     this.#open();
   }
 
@@ -280,15 +310,23 @@ class HudLink extends HTMLElement {
   }
 
   /**
-  One write: a `POST` of `action` and its fields, with the page, to the server, answered `204` once taken; its result arrives over the socket. Rejects with no server, or with the status the server refused it with.
-  The JSON goes as text, a simple request: a server on another origin answers with `Access-Control-Allow-Origin` and no preflight.
+  The server's URL over `http`, for a request named `action`; throws with no server.
   */
-  async #post(action: string, fields: Readonly<Record<string, unknown>>): Promise<void> {
+  #http(action: string): URL {
     const url = this.server;
     if (url === undefined) {
       throw new Error(`hud: ${action} needs a server`);
     }
     url.protocol = url.protocol.replace('ws', 'http');
+    return url;
+  }
+
+  /**
+  One write: a `POST` of `action` and its fields, with the page, to the server, answered `204` once taken; its result arrives over the socket. Rejects with no server, or with the status the server refused it with.
+  The JSON goes as text, a simple request: a server on another origin answers with `Access-Control-Allow-Origin` and no preflight.
+  */
+  async #post(action: string, fields: Readonly<Record<string, unknown>>): Promise<void> {
+    const url = this.#http(action);
     const response = await fetch(url, {
       body: JSON.stringify({ action, ...fields, page: location.pathname }),
       method: 'POST',
@@ -364,4 +402,4 @@ export type { Aim, Point, Span } from './anchor.js';
 export type { Context } from './context.js';
 export type { Mode } from './picker.js';
 export type { Look } from './pins.js';
-export { HudLink, type Options, type Thread, backoff, mount, tag };
+export { HudLink, type Options, type Page, type Thread, backoff, mount, tag };

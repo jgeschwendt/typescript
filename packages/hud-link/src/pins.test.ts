@@ -291,7 +291,6 @@ test('a click on a pin selects its thread: `selected` is its id, announced by a 
   });
   const [one, two] = pinsOf(element);
   one!.click();
-  one!.click();
   expect(pinsOf(element).map((pin) => data(pin, 'selected'))).toEqual(['true', 'false']);
   two!.click();
   element.selected = undefined;
@@ -521,5 +520,9 @@ test('leaving the document takes the pins off and ends what they attached; conne
   document.body.append(element);
   say([thread('b', '#top')]);
   expect(pinsOf(element).map((each) => label(each))).toEqual(['1']);
-  expect([...element.shadowRoot!.children].map(({ id }) => id)).toEqual(['pins', 'picker']);
+  expect([...element.shadowRoot!.children].map(({ id }) => id)).toEqual([
+    'pins',
+    'picker',
+    'panel',
+  ]);
 });
