@@ -223,8 +223,8 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
               <td class="table-num">2.3 s</td>
             </tr>
             <tr>
-              <td><code>bun test --isolate . ./.changeset</code></td>
-              <td class="table-num">30.5 s</td>
+              <td><code>bun test --parallel . ./.changeset</code></td>
+              <td class="table-num">23.0 s</td>
             </tr>
             <tr>
               <td>tree key</td>
@@ -232,7 +232,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
             </tr>
             <tr>
               <td><code>mise run check</code>, cold</td>
-              <td class="table-num">33.4 s</td>
+              <td class="table-num">30 s</td>
             </tr>
             <tr>
               <td><code>mise run check</code>, every gate stamped</td>

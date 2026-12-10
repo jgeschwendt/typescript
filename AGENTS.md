@@ -8,7 +8,7 @@ commands:
   check: mise run check
   format-check: bun --bun oxfmt --check
   lint: bun --bun oxlint
-  test: bun test --isolate . ./.changeset
+  test: bun test --parallel . ./.changeset
 invariants:
   - claim: "STELE UNSTAMPED — dandori.config.ts runs stele `stamp: false`: its verdict reads Git history, not only the tree"
     anchor: ※ stele-unstamped
