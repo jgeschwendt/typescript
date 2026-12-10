@@ -687,10 +687,10 @@
       <section class="docs-section" id="panel">
         <header><h2 class="h2">Panel</h2></header>
         <p class="docs-note">
-          The rail docks beside the page, 380 pixels of its right edge, and under it as a bottom
-          sheet at 700 pixels or less; ✕ gives the page its width back, and a chip that stays on
-          screen opens it again. Its head tallies the open threads and those waiting on the user,
-          unread; <code class="code">+</code> enters the picker, and its checkbox is the element's
+          The rail overlays the page's right 380 pixels (㉖), and its bottom as a sheet at 700
+          pixels or less; ✕ shuts it, and a chip that stays on screen opens it again. Its head
+          tallies the open threads and those waiting on the user, unread;
+          <code class="code">+</code> enters the picker, and its checkbox is the element's
           <code class="code">resolved</code>. A card per thread carries its number, its badge, where
           it is (<code class="code">⌀ unplaced</code> when its element is not on the page) and its
           latest message, by its author.
@@ -1542,13 +1542,18 @@
             <code>inspect</code>; the element is themed by the seven <code>--hud-*</code> properties
           </li>
           <li>
-            ㉔ the panel is a rail docked beside the page listing every thread; a rail card expands
-            its thread in place and closes any popover; a pin opens its thread in a popover beside
-            it; a selected pin is filled and ringed, never larger; a hovered one glows faintly; a
-            thread waiting on the user, read, is a gold number alone
+            ㉔ the panel is a rail beside the page listing every thread; a rail card expands its
+            thread in place and closes any popover; a pin opens its thread in a popover beside it; a
+            selected pin is filled and ringed, never larger; a hovered one glows faintly; a thread
+            waiting on the user, read, is a gold number alone
           </li>
           <li>
             ㉕ a pin click collapses a rail card that is expanded; one thread is open at a time
+          </li>
+          <li>
+            ㉖ the rail overlays the page's right edge; once the page is framed, it docks beside the
+            frame instead. It opens on every load, a reply being written lives only until a reload,
+            and a card click scrolls the thread's element into view
           </li>
         </ol>
         <p class="docs-note">

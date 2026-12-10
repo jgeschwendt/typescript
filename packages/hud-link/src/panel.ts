@@ -1,4 +1,4 @@
-// The panel, by hand: a rail docked beside the page lists every thread of it, a card expands its thread in place, and
+// The panel, by hand: a rail over the page's right edge lists every thread of it, a card expands its thread in place, and
 // a pin opens its thread in a popover beside it; one thread is open at a time. Its machine is one table of views, its
 // state the element's own (`threads`, `hovered`, `resolved`, `selected`), and everything it attaches lives one
 // connection, on the element's `signal`.
@@ -117,22 +117,6 @@ type Layer = {
   // the open thread and its count of messages when last drawn, so a new one scrolls into view
   told: string;
   view: View;
-};
-
-/**
-The page's margin for the docked rail, beside it on a wide screen and under it as a bottom sheet on a narrow one: one sheet, adopted by the document while the rail is open.
-*/
-const dock = new CSSStyleSheet();
-dock.replaceSync(
-  `:root { margin-right: ${railWidth}px; } @media (max-width: ${narrow}px) { :root { margin-right: 0; padding-bottom: 42vh; } }`,
-);
-
-/**
-Dock the rail beside the page, or give the page its whole width back.
-*/
-const docked = (isDocked: boolean): void => {
-  const others = document.adoptedStyleSheets.filter((sheet) => sheet !== dock);
-  document.adoptedStyleSheets = isDocked ? [...others, dock] : others;
 };
 
 /**
@@ -778,17 +762,16 @@ const refocus = ({ root }: Layer, active: Element | null): void => {
 };
 
 /**
-The page docked while the rail is open, and the chip, with the tally, shown while it is shut.
+The rail over the page while it is open (㉖: unframed, it overlays), and the chip, with the tally, shown while it is shut.
 */
 const drawChip = ({ chip, link, rail, shut }: Layer): void => {
-  docked(!shut);
   rail.hidden = shut;
   chip.hidden = !shut;
   chip.textContent = `hud · ${tallyOf(link)}`;
 };
 
 /**
-Draw the panel: what is open closed when its thread has left the rail, the page docked while the rail is open and the chip shown while it is shut, the rail and the popover, the focus where it was, and the open thread read when it should be.
+Draw the panel: what is open closed when its thread has left the rail, the rail shown while open and the chip while it is shut, the rail and the popover, the focus where it was, and the open thread read when it should be.
 */
 const render = (layer: Layer): void => {
   const { link, root } = layer;
@@ -956,7 +939,6 @@ const listen = (layer: Layer): void => {
     place(layer);
   });
   signal.addEventListener('abort', () => {
-    docked(false);
     layer.box.remove();
   });
 };
