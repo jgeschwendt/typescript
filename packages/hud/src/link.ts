@@ -47,7 +47,9 @@ const contextOf = (element: Element): string => {
   return spell({ heading: heading && textOf(heading), label, tag: element.localName });
 };
 
-const shotOf = ({ shot }: Detail): Pick<Detail, 'shot'> => (shot === undefined ? {} : { shot });
+// an `open` frame's screenshot, as the store keeps it: its `image`
+const shotOf = ({ shot }: Detail): { image?: string } =>
+  shot === undefined ? {} : { image: shot };
 
 const urlOf = ({ href }: HTMLLinkElement): URL => new URL(href);
 

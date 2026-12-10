@@ -14,10 +14,12 @@ type Pin = Pick<Thread, 'height' | 'inspect' | 'width'> & {
   top?: number;
 };
 // a thread as the store holds it: the thread machine's own fields and the new element's shape, never the old wire's
-// `state`, `selector`, `x`, `y` or context string, which `wire` derives
+// `state`, `selector`, `x`, `y`, context string or `shot`, which `wire` derives
 type Stored = Omit<Life, 'status'> &
-  Pick<Thread, 'id' | 'page' | 'shot' | 'status'> &
+  Pick<Thread, 'id' | 'page' | 'status'> &
   Pin & {
+    // a box thread's screenshot, the URL the server serves it at
+    image?: string | undefined;
     messages: Kept[];
     // the user re-pinned it since the agent's last read, which returns and clears it
     moved?: boolean | undefined;
@@ -25,10 +27,10 @@ type Stored = Omit<Life, 'status'> &
     news?: WatchLine | undefined;
   };
 // a thread from before the store's shape: one in the old wire's (its `selector`, `x`, `y` and context string, its
-// messages without ids), from before the machine's fields (a `state` alone), or stored with the two receipts (`seen`
-// the user's) the one `read` replaced
+// messages without ids, its screenshot as `shot`), from before the machine's fields (a `state` alone), or stored with
+// the two receipts (`seen` the user's) the one `read` replaced
 type Old = Omit<Stored, 'context' | 'messages' | 'read' | 'turn'> &
-  Partial<Pick<Thread, 'selector' | 'x' | 'y'>> & {
+  Partial<Pick<Thread, 'selector' | 'shot' | 'x' | 'y'>> & {
     context?: Context | string;
     messages: (Message & { id?: string })[];
     read?: boolean;
@@ -84,11 +86,12 @@ const stateOf = ({
 const middle = 50;
 
 /**
-A thread as the old wire carries it, derived from the stored one: its `state`, its element's `selector` and context string, and its point as `x` and `y`.
+A thread as the old wire carries it, derived from the stored one: its `state`, its element's `selector` and context string, its point as `x` and `y`, and its `image` as `shot`.
 */
-const wire = ({ context, left = middle, top = middle, ...thread }: Stored): Thread => ({
+const wire = ({ context, image, left = middle, top = middle, ...thread }: Stored): Thread => ({
   ...thread,
   ...(spell(context) !== '' && { context: spell(context) }),
+  ...(image !== undefined && { shot: image }),
   selector: context.selector,
   state: stateOf(thread),
   x: left,
@@ -108,18 +111,20 @@ const pinned = ({ context, height, inspect, selector, width, x, y }: Detail): Pi
 });
 
 /**
-A thread of the old wire's shape in the store's: pinned as `pinned` pins a frame, each message under an id, the opening one's the thread's and every other a new one. One already in the store's shape is left as it is.
+A thread of the old wire's shape in the store's: pinned as `pinned` pins a frame, its `shot` its `image`, each message under an id, the opening one's the thread's and every other a new one. One already in the store's shape is left as it is.
 */
 const settled = ({
   context,
   messages,
   selector = '',
+  shot,
   x,
   y,
   ...thread
-}: Old): Omit<Old, 'context' | 'messages' | 'selector' | 'x' | 'y'> &
+}: Old): Omit<Old, 'context' | 'messages' | 'selector' | 'shot' | 'x' | 'y'> &
   Pick<Stored, 'context' | 'messages'> => ({
   ...thread,
+  ...(shot !== undefined && { image: shot }),
   ...(typeof context === 'object'
     ? { context }
     : { context: { ...heard(context), selector }, left: x, top: y }),
@@ -132,8 +137,9 @@ const settled = ({
 /**
 Whether a stored thread is from before the store's shape, so `migrate` rewrites it.
 */
-const stale = ({ context, messages, seen, turn }: Old): boolean =>
+const stale = ({ context, messages, seen, shot, turn }: Old): boolean =>
   seen !== undefined ||
+  shot !== undefined ||
   turn === undefined ||
   typeof context !== 'object' ||
   messages.some(({ id }) => id === undefined);
@@ -275,11 +281,11 @@ const owner = (detail: Detail): Move => ({
 });
 
 /**
-A new thread on `page` under `id`, pinned by `pin`, as the machine starts one; `more` is what the caller keeps beside it, a screenshot.
+A new thread on `page` under `id`, pinned by `pin`, as the machine starts one; `more` is what the caller keeps beside it, a screenshot's `image`.
 */
 const birth = (
   { context, height, id, inspect, left, page, top, width }: Pick<Stored, 'id' | 'page'> & Pin,
-  more: Pick<Stored, 'shot'> = {},
+  more: Pick<Stored, 'image'> = {},
 ): Stored => ({
   context,
   height,

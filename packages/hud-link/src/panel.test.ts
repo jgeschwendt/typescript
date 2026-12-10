@@ -265,6 +265,30 @@ test("a card's click expands its thread in the rail, its messages and a reply bo
   ]).toEqual([undefined, 'false', null]);
 });
 
+test('a thread with an `image` shows it at the top of its expanded card and of its popover, fitted to the width, its URL read against the server’s over http; one without has none', async () => {
+  const element = await start(
+    thread('a', '#top', { image: '/__hud/shot/a.png' }),
+    thread('b', '#one', { image: 'data:image/png;base64,AA==' }),
+    thread('c', '#two', { image: 5 }),
+  );
+  const shots = (): [string | null, string | null][] =>
+    inside<HTMLImageElement>(element, '.shot').map((image) => [
+      image.getAttribute('src'),
+      image.previousElementSibling?.className ?? null,
+    ]);
+  head(element, 'a').click();
+  expect(shots()).toEqual([['http://localhost/__hud/shot/a.png', null]]);
+  expect(one(element, '.rthread').firstElementChild?.getAttribute('alt')).toBe(
+    'screenshot of the box',
+  );
+  pin(element, 'b').click();
+  expect(shots()).toEqual([['data:image/png;base64,AA==', 'bar']]);
+  pin(element, 'c').click();
+  expect(shots()).toEqual([]);
+  head(element, 'c').click();
+  expect(shots()).toEqual([]);
+});
+
 test('a thread waiting on the user, unread, is marked read once a visible tab shows it, expanded or in a popover: one read per reply, never a second, and a new reply is read again', async () => {
   const waiting = { messages: [said('agent', 'done')], turn: 'user' };
   const element = await start(

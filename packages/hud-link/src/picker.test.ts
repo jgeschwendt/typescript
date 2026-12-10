@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import { afterAll, beforeEach, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test';
 import type { HudLink as Link } from './link.js';
 
 GlobalRegistrator.register({ url: 'http://localhost/' });
@@ -547,6 +547,203 @@ test('leaving the document ends the picker: the page gets its cursor back, and n
   key('c');
   click(query('h1'));
   expect([cursor(), kept()]).toEqual([['', ''], null]);
+});
+
+// what a test listens to on the page, until it is silenced or the test ends
+const listening: AbortController[] = [];
+const silence = (): void => {
+  for (const each of listening.splice(0)) {
+    each.abort();
+  }
+};
+afterEach(silence);
+
+/**
+Listen for `hud:context` on `target` until the test's end, attaching `state` and keeping each detail asked.
+*/
+const answering = (
+  target: HTMLElement,
+  state: Record<string, unknown>,
+  asked: unknown[] = [],
+): unknown[] => {
+  const ending = new AbortController();
+  listening.push(ending);
+  target.addEventListener(
+    'hud:context',
+    ({ detail }) => {
+      asked.push({ point: detail.point, rect: detail.rect });
+      detail.attach(state);
+    },
+    { signal: ending.signal },
+  );
+  return asked;
+};
+/**
+Give the tab's storage its own `setItem`: a full one, or the real one back.
+*/
+const store = (setItem: Storage['setItem']): void => {
+  Object.defineProperty(sessionStorage, 'setItem', { configurable: true, value: setItem });
+};
+const keptOf = (kind: string): string | null => sessionStorage.getItem(`hud:${kind}:/`);
+const pictureOf = (element: Link): HTMLImageElement =>
+  element.shadowRoot!.querySelector<HTMLImageElement>('#compose img')!;
+const png = 'data:image/png;base64,AA==';
+
+/**
+Drag a box across `section`, laid out at (0, 100) and 200 × 100, from (10, 110) to (150, 190).
+*/
+const drag = (): void => {
+  const section = query('section');
+  box(section, new DOMRect(0, 100, 200, 100));
+  key('c');
+  pointer('pointerdown', section, [10, 110]);
+  pointer('pointermove', document, [150, 190]);
+  pointer('pointerup', document, [150, 190]);
+};
+
+test('a comment aimed by a click, a box or `compose()` asks its element what it knows: a `hud:context` there, bubbling and composed, with the viewport point and a box’s rect; listeners `attach` synchronously, several shallow-merge, and the state is kept in the tab with the draft and sent as `inspect`', async () => {
+  const heading = query('h1');
+  box(heading, new DOMRect(0, 100, 200, 40));
+  const asked = answering(heading, { alpha: 1, shared: 'h1' });
+  answering(document.documentElement, { beta: 2, shared: 'document' });
+  const element = start();
+  key('c');
+  click(heading, [50, 110]);
+  const merged = { alpha: 1, beta: 2, shared: 'document' };
+  expect([asked, JSON.parse(keptOf('inspect')!)]).toEqual([
+    [{ point: { left: 50, top: 110 }, rect: undefined }],
+    merged,
+  ]);
+  type(element, 'why');
+  key('Enter', { on: areaOf(element) });
+  await frame();
+  expect(wire.posted[0]).toMatchObject({ inspect: merged, left: 25, top: 25 });
+  const boxed = answering(query('section'), { boxed: true }, []);
+  drag();
+  expect([boxed, JSON.parse(keptOf('inspect')!)]).toEqual([
+    [{ point: { left: 150, top: 190 }, rect: { height: 80, left: 10, top: 110, width: 140 } }],
+    { beta: 2, boxed: true, shared: 'document' },
+  ]);
+  key('Escape');
+  const plain = answering(query('p'), {}, []);
+  box(query('p'), new DOMRect(0, 0, 100, 20));
+  element.compose(query('p'), { left: 25, top: 50 });
+  expect([plain, JSON.parse(keptOf('inspect')!)]).toEqual([
+    [{ point: { left: 25, top: 10 }, rect: undefined }],
+    { beta: 2, shared: 'document' },
+  ]);
+  // with no listener attaching anything there is no inspect, kept or sent
+  silence();
+  key('Escape');
+  element.compose(query('p'));
+  type(element, 'bare');
+  key('Enter', { on: areaOf(element) });
+  await frame();
+  expect(keptOf('inspect')).toBeNull();
+  expect(wire.posted.at(-1)).not.toHaveProperty('inspect');
+});
+
+test('a box is painted as it is released, by the element’s `shoot`, its viewport rect: the image shows above the words, is kept in the tab beside the draft and sent as `image`; a point comment has none', async () => {
+  const shot: unknown[] = [];
+  const element = start();
+  element.shoot = async (rect): Promise<string> => {
+    shot.push(rect);
+    await Promise.resolve();
+    return png;
+  };
+  drag();
+  expect([shot, pictureOf(element).hidden]).toEqual([
+    [{ height: 80, left: 10, top: 110, width: 140 }],
+    true,
+  ]);
+  await frame();
+  const picture = pictureOf(element);
+  expect([picture.hidden, picture.src, picture.alt, keptOf('image')]).toEqual([
+    false,
+    png,
+    'screenshot of the box',
+    png,
+  ]);
+  expect(popoverOf(element)!.firstElementChild).toBe(picture);
+  type(element, 'this box');
+  key('Enter', { on: areaOf(element) });
+  await frame();
+  expect(wire.posted[0]).toMatchObject({ height: 80, image: png, width: 70 });
+  expect(keptOf('image')).toBeNull();
+  element.compose(query('h1'));
+  type(element, 'a point');
+  key('Enter', { on: areaOf(element) });
+  await frame();
+  expect(shot).toHaveLength(1);
+  expect(wire.posted[1]).not.toHaveProperty('image');
+});
+
+test('a paint that fails, or lands after its compose has closed, adds nothing', async () => {
+  const element = start();
+  element.shoot = async (): Promise<string> => {
+    await Promise.resolve();
+    throw new Error('tainted');
+  };
+  drag();
+  await frame();
+  expect([pictureOf(element).hidden, keptOf('image')]).toEqual([true, null]);
+  key('Escape');
+  const late = Promise.withResolvers<string>();
+  element.shoot = async (): Promise<string> => {
+    const image = await late.promise;
+    return image;
+  };
+  drag();
+  key('Escape');
+  late.resolve(png);
+  await frame();
+  expect([popoverOf(element), keptOf('image')]).toEqual([null, null]);
+});
+
+test('the image and the inspect survive a reload with the draft and are sent after it, the page not asked again; one too big for the tab rides this load only, and a kept inspect that is no JSON object is dropped', async () => {
+  answering(query('section'), { camera: 2 });
+  const element = start();
+  element.shoot = async (): Promise<string> => {
+    await Promise.resolve();
+    return png;
+  };
+  drag();
+  await frame();
+  type(element, 'kept');
+  element.remove();
+  const asked = answering(query('section'), {}, []);
+  document.body.append(element);
+  expect([pictureOf(element).src, areaOf(element).value, asked]).toEqual([png, 'kept', []]);
+  key('Enter', { on: areaOf(element) });
+  await frame();
+  expect(wire.posted[0]).toMatchObject({ image: png, inspect: { camera: 2 }, text: 'kept' });
+  // the tab's storage is full: the draft is kept, what rides beside it only on this load
+  const setItem = sessionStorage.setItem.bind(sessionStorage);
+  store((name, value) => {
+    if (name !== draftKey) {
+      throw new Error('quota');
+    }
+    setItem(name, value);
+  });
+  drag();
+  await frame();
+  store(setItem);
+  expect([pictureOf(element).hidden, keptOf('image'), keptOf('inspect')]).toEqual([
+    false,
+    null,
+    null,
+  ]);
+  key('Escape');
+  element.remove();
+  sessionStorage.setItem(
+    draftKey,
+    JSON.stringify({ left: 1, selector: '#top', text: 'x', top: 2 }),
+  );
+  sessionStorage.setItem('hud:inspect:/', '[1]');
+  document.body.append(element);
+  key('Enter', { on: areaOf(element) });
+  await frame();
+  expect(wire.posted.at(-1)).not.toHaveProperty('inspect');
 });
 
 test('a box is a rectangle’s place and size on an element, each a percent of it, clamped, to a hundredth; its holder is the smallest element at or above the pressed one that holds it', () => {

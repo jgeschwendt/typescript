@@ -6,11 +6,13 @@ import type { AgentRequest, Answer, Detail, Name } from './protocol.js';
 type Check = (value: unknown) => boolean;
 type Fields = Record<string, unknown>;
 // a write of `<hud-link-next>`, the body of its `POST`: the action and the thread's id, with `context`, `text` and
-// maybe a point or a box (`left`, `top`, `width`, `height`) for an `open`, `context`, `left` and `top` for an
-// `anchor`, `message` and `text` for an `edit` or a `reply`
-type Write = Pick<Pin, 'context' | 'height' | 'left' | 'top' | 'width'> & {
+// maybe a point or a box (`left`, `top`, `width`, `height`), a box's `image` and the page's `inspect` for an `open`,
+// `context`, `left`, `top` and maybe `inspect` for an `anchor`, `message` and `text` for an `edit` or a `reply`
+type Write = Pick<Pin, 'context' | 'height' | 'inspect' | 'left' | 'top' | 'width'> & {
   action: Name;
   id: string;
+  // a PNG data URL
+  image?: string;
   message?: string;
   page: string;
   text?: string;
@@ -49,17 +51,22 @@ const point = { left: maybe(finite), top: maybe(finite) };
 // a point, or with a size the box it starts
 const box = { ...point, height: maybe(finite), width: maybe(finite) };
 
+// a screenshot as a page sends it: a PNG data URL, its base64 in the group `base64`
+const pngData = /^data:image\/png;base64,(?<base64>[\w+/=]+)$/u;
+const png: Check = (value) => typeof value === 'string' && pngData.test(value);
+const inspect = maybe(isRecord);
+
 const write = { action: words, id: words, page: words };
 const worded = has({ ...write, message: words, text: words });
 const writes = new Map<string, Check>([
-  ['anchor', has({ ...write, ...point, context })],
+  ['anchor', has({ ...write, ...point, context, inspect })],
   ['edit', worded],
-  ['open', has({ ...write, ...box, context, text: words })],
+  ['open', has({ ...write, ...box, context, image: maybe(png), inspect, text: words })],
   ['reply', worded],
 ]);
 
 /**
-Whether a door body is a write: its `action`, `id` and `page` strings, and what its action uses: an `open`'s `context` and `text` and its point or box (`left`, `top`, `width`, `height`: finite numbers, or none), an `anchor`'s `context` and its point (finite numbers, or none: the element itself), an `edit`'s or a `reply`'s `message` and `text`.
+Whether a door body is a write: its `action`, `id` and `page` strings, and what its action uses: an `open`'s `context` and `text`, its point or box (`left`, `top`, `width`, `height`: finite numbers, or none), its `image` (a PNG data URL, or none) and its `inspect` (an object, or none), an `anchor`'s `context`, its point (finite numbers, or none: the element itself) and its `inspect`, an `edit`'s or a `reply`'s `message` and `text`.
 */
 const isWrite = (value: unknown): value is Write =>
   isRecord(value) && (writes.get(String(value['action'])) ?? has(write))(value);
@@ -68,7 +75,7 @@ const named = { id: words };
 const pin = {
   context: maybe(words),
   height: maybe(finite),
-  inspect: maybe(isRecord),
+  inspect,
   selector: words,
   width: maybe(finite),
   x: finite,
@@ -102,4 +109,4 @@ Whether an agent's body is its `move`'s: an `id` string, `text` a string when se
 const isAgentRequest = (value: unknown, move: string): value is AgentRequest =>
   (asks.get(move) ?? has({ ...asked, context: maybe(context) }))(value);
 
-export { type Write, isAgentRequest, isFrame, isWrite, parsed };
+export { type Write, isAgentRequest, isFrame, isWrite, parsed, pngData };

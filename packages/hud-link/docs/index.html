@@ -326,6 +326,7 @@
           <a class="pill" href="#element">element</a>
           <a class="pill" href="#pins">pins</a>
           <a class="pill" href="#picker">picker</a>
+          <a class="pill" href="#shot">box shot</a>
           <a class="pill" href="#panel">panel</a>
           <a class="pill" href="#server">server</a>
           <a class="pill" href="#spec">spec</a>
@@ -436,8 +437,12 @@
                   once the server has taken it, and the thread arrives in
                   <code class="code">threads</code>; rejects with no server or with the status it
                   was refused with. <code class="code">aim</code> is where on the element,
-                  <code class="code">{ left, top, width?, height? }</code>, each a percent of its
-                  box: a point, or with a size the box that starts there
+                  <code class="code">{ left, top, width?, height?, image?, inspect? }</code>, each
+                  place a percent of its box: a point, or with a size the box that starts there; a
+                  box's <code class="code">image</code> a PNG data URL and
+                  <code class="code">inspect</code> what the page attached (<a href="#shot"
+                    >Box shot</a
+                  >)
                 </td>
               </tr>
               <tr>
@@ -480,7 +485,26 @@
                   re-pin the thread <code class="code">id</code> to a point on an element, edit one
                   of its messages (its opening message has the thread's id), mark the agent's latest
                   reply read, or resolve, reopen or delete the thread, the same way: the thread
-                  comes back whole; deleted, the page's state comes back without it
+                  comes back whole; deleted, the page's state comes back without it. A re-pin
+                  dispatches <code class="code">hud:context</code> on the element and sends what was
+                  attached as <code class="code">inspect</code>
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">shoot(rect, scale?)</code></td>
+                <td>
+                  paints the viewport's <code class="code">rect</code> as a PNG data URL, the box
+                  shot's painter; a script may replace it
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">hud:context</code> event</td>
+                <td>
+                  dispatched on the element a comment is aimed at or re-pinned to, bubbling and
+                  composed, its detail <code class="code">{ attach, point, rect? }</code> (<a
+                    href="#shot"
+                    >Box shot</a
+                  >)
                 </td>
               </tr>
               <tr>
@@ -682,6 +706,45 @@
           </button>
         </p>
         <pre class="snippet" id="picker-live"><code>loading…</code></pre>
+      </section>
+
+      <section class="docs-section" id="shot">
+        <header><h2 class="h2">Box shot and hud:context</h2></header>
+        <p class="docs-note">
+          A box, on release, is painted as the page looks inside it, live form state included (<code
+            class="code"
+            >shot.ts</code
+          >: the DOM cloned with its computed styles, drawn through an SVG
+          <code class="code">foreignObject</code>; cross-origin images without CORS, frames, video
+          and shadow DOM paint blank). The picture shows in compose above the words, is kept with
+          the draft across a reload, and goes as <code class="code">image</code>, a PNG data URL,
+          with <code class="code">open</code>; the server keeps it as a file and the thread carries
+          its URL, shown at the top of its card and its popover. A point comment has none.
+        </p>
+        <p class="docs-note">
+          Each aim (a click, a box, <code class="code">compose()</code>) and each re-pin first
+          dispatches <code class="code">hud:context</code> on the element, bubbling and composed,
+          its detail <code class="code">{ attach, point, rect? }</code>:
+          <code class="code">point</code> the aim in viewport pixels (<code class="code">left</code
+          >, <code class="code">top</code>), <code class="code">rect</code> a box's. Every
+          listener's <code class="code">attach(state)</code> is merged, shallow and synchronous,
+          into the thread's <code class="code">inspect</code>, kept with the draft (a state too big
+          for the tab's storage rides only this load) and sent with
+          <code class="code">open</code> or <code class="code">anchor</code>, whose
+          <code class="code">inspect</code> replaces the thread's.
+        </p>
+        <p class="docs-note">
+          Live: the stage below attaches its zoom on <code class="code">hud:context</code>; drag a
+          box across it, send, and open the thread.
+        </p>
+        <div class="pins-stage" id="shot-stage">
+          <p>
+            zoom <input id="shot-zoom" max="4" min="1" type="range" value="2" />
+            <span id="shot-zoom-value">2</span>
+          </p>
+          <p>a stage to drag a box across<br /><br /></p>
+        </div>
+        <pre class="snippet" id="shot-live"><code>loading…</code></pre>
       </section>
 
       <section class="docs-section" id="panel">
@@ -1527,8 +1590,8 @@
           <li>
             ⑳ the UI grows on this element in this order: pins (built: <a href="#pins">Pins</a>),
             the picker and compose (built: <a href="#picker">Picker</a>), the panel (built:
-            <a href="#panel">Panel</a>), the box shot and <code>hud:context</code>, frames, the
-            pop-out
+            <a href="#panel">Panel</a>), the box shot and <code>hud:context</code> (built:
+            <a href="#shot">Box shot</a>), frames, the pop-out
           </li>
           <li>㉑ the UI's state is hand tables, as <code>thread.ts</code>, never xstate</li>
           <li>
@@ -1717,6 +1780,7 @@
         resolve: () => ({ activity: undefined, status: 'resolved' }),
       };
       let opened = 'none';
+      let attached = 'none';
       class PinSocket extends EventTarget {
         constructor() {
           super();
@@ -1763,17 +1827,31 @@
         }
         if (action === 'open') {
           // the picker's send: a thread under the id the page made, at the point or the box it was aimed at
-          const { height, text, width } = more;
+          // with a box's image and the page's inspect: kept on the thread as sent, where a real server stashes the PNG
+          const { height, image, inspect, text, width } = more;
           const messages = [{ at: new Date().toISOString(), author: 'user', id, text }];
-          stored.set(id, { ...agent, context, height, id, left, messages, top, width });
+          stored.set(id, {
+            ...agent,
+            context,
+            height,
+            id,
+            image,
+            inspect,
+            left,
+            messages,
+            top,
+            width,
+          });
           const size = width === undefined ? '' : `, ${width}% × ${height}%`;
           opened = `open on ${context.selector} at ${left}%, ${top}%${size} “${text}”`;
+          attached = `image ${image ? `${Math.round(image.length / 1024)} KB` : 'none'} · inspect ${JSON.stringify(inspect) ?? 'none'}`;
           for (const socket of sockets) socket.send(stored.get(id));
           showPicker();
+          showShot();
           return new Response(null, { status: 204 });
         }
         if (action !== 'anchor' || !stored.has(id)) return new Response(null, { status: 404 });
-        stored.set(id, { ...stored.get(id), context, left, top });
+        stored.set(id, { ...stored.get(id), context, inspect: more.inspect, left, top });
         wrote = `anchor ${id} to ${context.selector} at ${left}%, ${top}%`;
         for (const socket of sockets) socket.send(stored.get(id));
         return new Response(null, { status: 204 });
@@ -1814,6 +1892,23 @@
       for (const name of ['click', 'input', 'keydown', 'pointerup'])
         addEventListener(name, () => queueMicrotask(showPicker));
       link.addEventListener('threads', showPicker);
+      /* the Box shot section: the stage answers `hud:context` with its zoom; the readout shows the last detail
+         asked and what the last `open` carried. */
+      let asked = 'none';
+      const zoom = document.querySelector('#shot-zoom');
+      const showShot = () => {
+        document.querySelector('#shot-zoom-value').textContent = zoom.value;
+        document.querySelector('#shot-live > code').textContent = [
+          `asked     ${asked}`,
+          `sent      ${attached}`,
+        ].join('\n');
+      };
+      zoom.addEventListener('input', showShot);
+      document.querySelector('#shot-stage').addEventListener('hud:context', ({ detail }) => {
+        detail.attach({ zoom: Number(zoom.value) });
+        asked = JSON.stringify({ point: detail.point, rect: detail.rect });
+        showShot();
+      });
       /* the Panel section: the same element and fake server; the readout shows the panel's state as the element
          carries it and the last write any card or popover sent. */
       const showPanel = () => {
@@ -1840,6 +1935,7 @@
       link.setAttribute('server', `wss://${host}/hud`);
       show();
       showPicker();
+      showShot();
       showPanel();
     </script>
     <script type="module">

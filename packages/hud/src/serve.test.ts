@@ -889,6 +889,56 @@ const write = async (body: object): Promise<[number, string]> => {
 const parseFrame: (text: string) => Kept = JSON.parse;
 const figure = { heading: 'Data root', label: 'Five stations', selector: 'img', tag: 'img' };
 
+test("the new element's `open` carries a box's `image`, a PNG data URL the server stashes beside the store, the thread carrying its URL, and the page's `inspect`, stored as is; an `anchor`'s `inspect` replaces it; the old wire says the image as `shot`; a malformed one of either is 400", async () => {
+  const page = await listen('link?page=/attached');
+  const pixels = Uint8Array.from([137, 80, 78, 71]);
+  const image = `data:image/png;base64,${Buffer.from(pixels).toString('base64')}`;
+  const id = crypto.randomUUID();
+  const fields = { context: figure, id, page: '/attached', text: 'this box' };
+  const open = { ...fields, action: 'open', height: 5, image, inspect: { camera: 2 }, width: 5 };
+  const malformed = await Promise.all(
+    [
+      { ...open, image: 'data:text/html;base64,PGI+' },
+      { ...open, image: 5 },
+      { ...open, inspect: 'camera' },
+      { ...open, inspect: [2] },
+      { ...open, action: 'anchor', image: undefined, inspect: 2 },
+    ].map(async (body) => write(body)),
+  );
+  expect(malformed).toEqual(malformed.map(() => [400, '']));
+  expect(await write(open)).toEqual([204, '']);
+  await until(() => page.frames.length === 2);
+  const url = `/__hud/shot/${id}.png`;
+  expect(parseFrame(page.frames[1]!)).toMatchObject({ image: url, inspect: { camera: 2 } });
+  expect(new Uint8Array(await Bun.file(`${store.name}.shots/${id}.png`).arrayBuffer())).toEqual(
+    pixels,
+  );
+  const served = await get(`${base}${url.slice(1)}`);
+  expect(served.status).toBe(200);
+  const wired = parse(await text('__hud/threads')).find((found) => found.id === id);
+  expect([wired?.shot, wired && 'image' in wired]).toEqual([url, false]);
+  expect(
+    await write({ ...fields, action: 'anchor', inspect: { picked: 'node' }, left: 1, top: 2 }),
+  ).toEqual([204, '']);
+  await until(() => page.frames.length === 3);
+  expect(parseFrame(page.frames[2]!)).toMatchObject({ image: url, inspect: { picked: 'node' } });
+  expect(await write({ ...fields, action: 'anchor', left: 1, top: 2 })).toEqual([204, '']);
+  await until(() => page.frames.length === 4);
+  expect(parseFrame(page.frames[3]!)).not.toHaveProperty('inspect');
+  // an open with no image stashes nothing, and a write that opens nothing stashes none it carries
+  const plain = crypto.randomUUID();
+  expect(await write({ ...fields, action: 'open', id: plain })).toEqual([204, '']);
+  const stray = crypto.randomUUID();
+  expect(await write({ ...fields, action: 'read', id: stray, image })).toEqual([404, '']);
+  expect(await Bun.file(`${store.name}.shots/${stray}.png`).exists()).toBe(false);
+  await until(() => page.frames.length === 5);
+  expect(parseFrame(page.frames[4]!)).not.toHaveProperty('image');
+  expect(await write({ action: 'delete', id, page: '/attached' })).toEqual([204, '']);
+  expect(await write({ action: 'delete', id: plain, page: '/attached' })).toEqual([204, '']);
+  expect(await Bun.file(`${store.name}.shots/${id}.png`).exists()).toBe(false);
+  page.socket.close();
+});
+
 test("the new element's socket is its page's alone: the page's state on connect, then each change as that thread, whole, as the store holds it; a write is a POST answered 204, and one sent again adds nothing", async () => {
   const page = await listen('link?page=/door');
   const other = await listen('link?page=/elsewhere');

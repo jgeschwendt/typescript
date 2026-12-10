@@ -1,9 +1,21 @@
 import type { Aim, Point } from './anchor.js';
 import { contextOf } from './context.js';
+import { inspectOf } from './inspect.js';
 import { panel } from './panel.js';
 import { picker } from './picker.js';
 import { pins } from './pins.js';
+import { paint } from './shot.js';
 import { css } from './style.js';
+
+/**
+What a page attaches to a comment through `hud:context`: a JSON object, a canvas figure's camera, view and picked object say, for the agent to read.
+*/
+type Inspect = Record<string, unknown>;
+
+/**
+What a new thread opens with: its `aim` on the element, and what rides beside it, a box's `image` (a PNG data URL of the box as the page looked) and the `inspect` the page attached through `hud:context`.
+*/
+type Opening = Aim & { image?: string | undefined; inspect?: Inspect | undefined };
 
 /**
 The tag hud's host answers to: a valid custom element name, so the element can be defined and own its shadow root.
@@ -98,6 +110,11 @@ const connect = (url: URL, signal: AbortSignal, take: (frame: unknown) => void):
 class HudLink extends HTMLElement {
   public static readonly observedAttributes = ['server'];
 
+  /**
+  What paints a box comment's `image` as the box is released: the page painter by default (`shot.ts`); a test, which cannot paint, sets its own.
+  */
+  public shoot = paint;
+
   #hovered: string | undefined;
   #life = new AbortController();
   // this connection's picker, none while the element is out of the document
@@ -184,10 +201,11 @@ class HudLink extends HTMLElement {
   }
 
   /**
-  Move the thread `id` to `point` on `element`, its `left` and `top` each a percent of the box, posting the element's context: the server answers with the thread, whole, on its new anchor.
+  Move the thread `id` to `point` on `element`, its `left` and `top` each a percent of the box, posting the element's context and, as `inspect`, what the page attaches through a `hud:context` on it there, which replaces the thread's: the server answers with the thread, whole, on its new anchor.
   */
   public async anchor(id: string, element: Element, point: Readonly<Point>): Promise<void> {
-    await this.#post('anchor', { context: contextOf(element), id, ...point });
+    const inspect = inspectOf(element, point);
+    await this.#post('anchor', { context: contextOf(element), id, inspect, ...point });
   }
 
   /**
@@ -212,9 +230,9 @@ class HudLink extends HTMLElement {
   }
 
   /**
-  Open a thread on `element` with `text`, posting the element's context under an id the page makes, so sending it again opens nothing new, and with it the `aim`, when there is one: the point on the element, each side a percent of its box, or with a `width` and a `height` the box that starts there. Resolves with the id once the server has taken it; the thread itself arrives over the socket.
+  Open a thread on `element` with `text`, posting the element's context under an id the page makes, so sending it again opens nothing new, and with it the `aim`, when there is one: the point on the element, each side a percent of its box, or with a `width` and a `height` the box that starts there, and beside it a box's `image`, a PNG data URL, and the page's `inspect`. Resolves with the id once the server has taken it; the thread itself arrives over the socket.
   */
-  public async open(element: Element, text: string, aim?: Readonly<Aim>): Promise<string> {
+  public async open(element: Element, text: string, aim?: Readonly<Opening>): Promise<string> {
     const id = crypto.randomUUID();
     await this.#post('open', { ...aim, context: contextOf(element), id, text });
     return id;
@@ -400,6 +418,18 @@ declare global {
 
 export type { Aim, Point, Span } from './anchor.js';
 export type { Context } from './context.js';
+export type { Asking } from './inspect.js';
 export type { Mode } from './picker.js';
 export type { Look } from './pins.js';
-export { HudLink, type Options, type Page, type Thread, backoff, mount, tag };
+export type { Rect, Shoot } from './shot.js';
+export {
+  HudLink,
+  type Inspect,
+  type Opening,
+  type Options,
+  type Page,
+  type Thread,
+  backoff,
+  mount,
+  tag,
+};
