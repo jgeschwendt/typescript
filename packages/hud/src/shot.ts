@@ -11,7 +11,7 @@ type Face = [rule: CSSFontFaceRule, base: string];
 
 // never drawn: scripts and the like, and the layer itself
 const idle = new Set([
-  'HUD-LINK',
+  'HUD-LINK-OLD',
   'LINK',
   'META',
   'NOSCRIPT',

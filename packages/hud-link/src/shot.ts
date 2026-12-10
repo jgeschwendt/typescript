@@ -26,7 +26,6 @@ What is never drawn: scripts and the like, and hud's own elements.
 */
 const idle = new Set([
   'HUD-LINK',
-  'HUD-LINK-NEXT',
   'LINK',
   'META',
   'NOSCRIPT',
@@ -136,14 +135,29 @@ const inline = (job: Job, url: string, apply: (data: string) => void): void => {
 };
 
 /**
-A fixed box is placed absolutely where it sits, since the clone's page is one tall sheet; its rect already holds its margin and transform.
+A sticky box's shift from its place in the flow, as a relative offset: its rect stuck, against its rect with sticking turned off for the moment it takes to measure.
 */
-const fixed = ({ window }: Job, source: Element, computed: CSSStyleDeclaration): string => {
-  if (computed.position !== 'fixed') {
-    return '';
-  }
+const stuck = (source: Element): string => {
   const { left, top } = source.getBoundingClientRect();
-  return `position:absolute;left:${left + window.scrollX}px;top:${top + window.scrollY}px;right:auto;bottom:auto;margin:0;transform:none;`;
+  const style = source.getAttribute('style');
+  source.setAttribute('style', `${style ?? ''};position:static !important`);
+  const flow = source.getBoundingClientRect();
+  source.setAttribute('style', style ?? '');
+  if (style === null) {
+    source.removeAttribute('style');
+  }
+  return `position:relative;left:${left - flow.left}px;top:${top - flow.top}px;right:auto;bottom:auto;`;
+};
+
+/**
+Where a box drawn apart from the scroll goes, since the clone's page is one unscrolled sheet: a fixed box absolutely where it sits, its rect already holding its margin and transform; a sticky box moved from its place in the flow by as far as sticking has carried it, read by unsticking it for a moment and putting its style back.
+*/
+const pinned = ({ window }: Job, source: Element, computed: CSSStyleDeclaration): string => {
+  if (computed.position === 'fixed') {
+    const { left, top } = source.getBoundingClientRect();
+    return `position:absolute;left:${left + window.scrollX}px;top:${top + window.scrollY}px;right:auto;bottom:auto;margin:0;transform:none;`;
+  }
+  return computed.position === 'sticky' ? stuck(source) : '';
 };
 
 /**
@@ -247,7 +261,7 @@ const twin = (node: Node, job: Job): Node[] => {
   }
   const computed = job.window.getComputedStyle(node);
   const copy = shell(job, node);
-  copy.setAttribute('style', styleOf(computed, node) + fixed(job, node, computed));
+  copy.setAttribute('style', styleOf(computed, node) + pinned(job, node, computed));
   for (const family of computed.fontFamily.split(',')) {
     job.families.add(family.replaceAll(/["']/gu, '').trim());
   }

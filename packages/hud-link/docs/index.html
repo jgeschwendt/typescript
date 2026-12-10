@@ -140,7 +140,7 @@
         margin-top: var(--ui-space-3);
       }
       /* hud takes this page's own tokens, so its pins follow the theme toggle */
-      hud-link-next {
+      hud-link {
         --hud-accent: var(--ui-accent);
         --hud-bg: var(--ui-bg);
         --hud-danger: var(--ui-danger);
@@ -339,9 +339,9 @@
         <header><h2 class="h2">Install</h2></header>
         <p class="docs-note">
           One line. Loaded by its own script tag, <code class="code">link.js</code> mounts hud once:
-          it defines <code class="code">&lt;hud-link-next&gt;</code> and adds one to the page, or
-          takes the one already there. <code class="code">data-server</code> is the hud server's
-          URL; empty, the page's own host. Without it there is no server, and no threads.
+          it defines <code class="code">&lt;hud-link&gt;</code> and adds one to the page, or takes
+          the one already there. <code class="code">data-server</code> is the hud server's URL;
+          empty, the page's own host. Without it there is no server, and no threads.
         </p>
         <pre class="snippet"><code data-lang="html">&lt;script
   data-server="wss://example.com/hud"
@@ -352,7 +352,7 @@
           It never blocks the page: a module script is deferred by default, fetched while the page
           parses and run once it has. Leave out <code class="code">async</code>, which would run it
           as soon as it arrives, possibly before the page's own
-          <code class="code">&lt;hud-link-next&gt;</code> is parsed.
+          <code class="code">&lt;hud-link&gt;</code> is parsed.
         </p>
         <p class="docs-note">
           Imported, it mounts nothing until you call <code class="code">mount</code>, once, with
@@ -372,9 +372,9 @@
       <section class="docs-section" id="element">
         <header><h2 class="h2">Element</h2></header>
         <p class="docs-note">
-          <code class="code">&lt;hud-link-next&gt;</code> is a custom element: it owns an open
-          shadow root, so the page's CSS stays out, and everything hud attaches to the page lives
-          one connection, until the element leaves the document.
+          <code class="code">&lt;hud-link&gt;</code> is a custom element: it owns an open shadow
+          root, so the page's CSS stays out, and everything hud attaches to the page lives one
+          connection, until the element leaves the document.
         </p>
         <div class="table-wrap">
           <table data-table>
@@ -403,8 +403,8 @@
                     class="code"
                     >:host { all: initial }</code
                   >), so the page's inherited font and spacing stop there too. A page rule on
-                  <code class="code">hud-link-next</code> itself still applies. A popped-out rail
-                  renders in a shadow root of its own in its window (<a href="#popout">Pop-out</a>)
+                  <code class="code">hud-link</code> itself still applies. A popped-out rail renders
+                  in a shadow root of its own in its window (<a href="#popout">Pop-out</a>)
                 </td>
               </tr>
               <tr>
@@ -919,10 +919,10 @@
       <section class="docs-section" id="frames">
         <header><h2 class="h2">Frames</h2></header>
         <p class="docs-note">
-          Under <code class="code">--layer next</code>, hud's review server answers every page a tab
-          navigates to with a shell: <code class="code">&lt;hud-link-next shell&gt;</code> and hud's
-          script. The element frames the tab's own URL, and the server answers the frame's request
-          with the page itself, with no hud of its own; a page's script reaches hud through
+          hud's review server answers every page a tab navigates to with a shell:
+          <code class="code">&lt;hud-link shell&gt;</code> and hud's script. The element frames the
+          tab's own URL, and the server answers the frame's request with the page itself, with no
+          hud of its own; a page's script reaches hud through
           <code class="code">window.parent</code>, and <code class="code">hud:context</code> still
           fires on the framed page's elements. A page that loads its own hud is never framed.
         </p>
@@ -1015,7 +1015,7 @@
                 <svg
                   viewBox="0 18 640 334"
                   role="img"
-                  aria-label="two switches and the socket they decide: the page, out or in, moved by connect and disconnect; the server, none or set, moved by set server and eject server; and the hud-link-next socket, closed until the element is in the page with a server set, then connecting, connected and backoff"
+                  aria-label="two switches and the socket they decide: the page, out or in, moved by connect and disconnect; the server, none or set, moved by set server and eject server; and the hud-link socket, closed until the element is in the page with a server set, then connecting, connected and backoff"
                 >
                   <defs>
                     <marker
@@ -1606,16 +1606,16 @@
           </div>
           <figcaption>
             Two switches, whether the element is in the page and whether it has a server, and under
-            them the socket of <code class="code">&lt;hud-link-next&gt;</code> they decide; a retry
-            waits longer after each try that fails to open. Under it, the messages: the element,
-            holding its threads from the start, and the server, and what crosses between them: each
-            write goes over http, pending until answered, and what it changed comes back over the
-            socket, and the agent's monitor, watching or waiting to reconnect. Last, one thread's
-            life, the one last acted on: waiting on the agent, waiting on the user, resolved; beside
-            that turn, the agent's work, idle or its status: a look at work in flight that nobody
-            waits on or reads, ended by the agent's reply. The controls drive a real element over a
-            fake server: the lit state is read off what the element does, and its retries run on its
-            own timer.
+            them the socket of <code class="code">&lt;hud-link&gt;</code> they decide; a retry waits
+            longer after each try that fails to open. Under it, the messages: the element, holding
+            its threads from the start, and the server, and what crosses between them: each write
+            goes over http, pending until answered, and what it changed comes back over the socket,
+            and the agent's monitor, watching or waiting to reconnect. Last, one thread's life, the
+            one last acted on: waiting on the agent, waiting on the user, resolved; beside that
+            turn, the agent's work, idle or its status: a look at work in flight that nobody waits
+            on or reads, ended by the agent's reply. The controls drive a real element over a fake
+            server: the lit state is read off what the element does, and its retries run on its own
+            timer.
           </figcaption>
         </figure>
         <p class="docs-note">
@@ -1743,7 +1743,8 @@
             the picker and compose (built: <a href="#picker">Picker</a>), the panel (built:
             <a href="#panel">Panel</a>), the box shot and <code>hud:context</code> (built:
             <a href="#shot">Box shot</a>), frames (built: <a href="#frames">Frames</a>), the pop-out
-            (built: <a href="#popout">Pop-out</a>)
+            (built: <a href="#popout">Pop-out</a>); built in full, the element is
+            <code class="code">&lt;hud-link&gt;</code> and the review server serves it by default
           </li>
           <li>㉑ the UI's state is hand tables, as <code>thread.ts</code>, never xstate</li>
           <li>
@@ -1771,9 +1772,9 @@
             and a card click scrolls the thread's element into view
           </li>
           <li>
-            ㉗ under <code class="code">--layer next</code> every page a tab navigates to is framed,
-            as the old shell did, but a page that loads hud itself; the framed page holds no hud
-            element, and its scripts reach hud through <code class="code">window.parent</code>
+            ㉗ every page a tab navigates to is framed, as the old shell did, but a page that loads
+            hud itself; the framed page holds no hud element, and its scripts reach hud through
+            <code class="code">window.parent</code>
           </li>
         </ol>
         <p class="docs-note">
@@ -1841,7 +1842,7 @@
       /* the Pins section: module scripts run in order, so by now link.js has mounted, with no server. The page fakes
          one on a host of its own and points its element there: the pins it draws are real ones. Each socket is sent
          the page's state; an `anchor` write re-pins its thread, which comes back whole. */
-      const link = document.querySelector('hud-link-next');
+      const link = document.querySelector('hud-link');
       const host = 'pins.example.test';
       const agent = { read: false, status: 'open', turn: 'agent' };
       const user = { ...agent, turn: 'user' };
@@ -2097,7 +2098,7 @@
     </script>
     <script type="module">
       /* show the element link.js left, again on each of its frames */
-      const link = document.querySelector('hud-link-next');
+      const link = document.querySelector('hud-link');
       // a probe inside the shadow root: the page's inherited font stops at the host when the reset holds
       const probe = link.shadowRoot.appendChild(document.createElement('p'));
       const page = getComputedStyle(document.body).fontFamily;
@@ -2105,7 +2106,7 @@
       probe.remove();
       const show = () => {
         document.querySelector('#live > code').textContent = [
-          `defined  ${customElements.get('hud-link-next') === link.constructor}`,
+          `defined  ${customElements.get('hud-link') === link.constructor}`,
           `server   ${link.server?.href ?? 'none'}`,
           `shadow   ${link.shadowRoot?.mode ?? 'missing'}`,
           `reset    ${inside === page ? 'leaking: the page font reaches in' : 'the page font stops at the host'}`,
@@ -2121,7 +2122,7 @@
          mounts nothing twice */
       import { backoff } from './build/link.js';
 
-      /* the controller: a demo <hud-link-next>, not mounted, over a fake socket the page installs for it. The page's own
+      /* the controller: a demo <hud-link>, not mounted, over a fake socket the page installs for it. The page's own
          element talks to the Pins section's server, another host. The lit state is derived from what the element and the sockets
          it made show, never from a copy of the machine. */
       const sockets = [];
@@ -2984,7 +2985,7 @@
       };
       const fresh = () => {
         demo?.remove();
-        demo = document.createElement('hud-link-next');
+        demo = document.createElement('hud-link');
         demo.setAttribute('server', demoServer);
         demo.addEventListener('threads', onThreads);
       };

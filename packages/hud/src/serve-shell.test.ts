@@ -16,7 +16,17 @@ await Bun.write(`${pages}/index.html`, sheet('One', 'first'));
 await Bun.write(`${pages}/other.html`, sheet('Other', 'elsewhere'));
 // the writes are old news by the time the server watches: no reload frame of theirs reaches the test
 await Bun.sleep(300);
-Bun.argv.splice(2, Infinity, pages, '--port', '0', '--store', `${directory}/store.json`);
+Bun.argv.splice(
+  2,
+  Infinity,
+  pages,
+  '--layer',
+  'old',
+  '--port',
+  '0',
+  '--store',
+  `${directory}/store.json`,
+);
 spyOn(console, 'log').mockReturnValue();
 // serve.js reads argv once at import, and client.js mounts once: this file needs `bun test --isolate`
 const { server } = await import('./serve.js');
@@ -52,7 +62,7 @@ test('the shell’s client frames the page it was asked for and outlives its rel
   const parsed = parser.parseFromString(html.replace(/<script.+script>/u, ''), 'text/html');
   document.body.replaceChildren(...parsed.body.childNodes);
   await import('./client.js');
-  const host = document.querySelector('hud-link')!;
+  const host = document.querySelector('hud-link-old')!;
   const pane = document.querySelector('iframe')!;
   const shadow = host.querySelector('div')!.shadowRoot!;
   const pins = (): number => shadow.querySelectorAll('button[data-status]').length;
@@ -63,8 +73,8 @@ test('the shell’s client frames the page it was asked for and outlives its rel
     true,
   ]);
   await until(() => document.title === 'One');
-  // the page's own <hud-link> is the server's, and the tab said which page it is on once the frame had it
-  expect(pane.contentDocument!.querySelector('hud-link')!.hasAttribute('server')).toBe(true);
+  // the page's own <hud-link-old> is the server's, and the tab said which page it is on once the frame had it
+  expect(pane.contentDocument!.querySelector('hud-link-old')!.hasAttribute('server')).toBe(true);
   await until(async () => (await statusOf('__hud/inspect?selector=h1&page=/')) === 200);
   host.dispatchEvent(
     new CustomEvent('hud:open', { detail: { selector: '#lead', text: 'here', x: 5, y: 6 } }),
@@ -74,8 +84,8 @@ test('the shell’s client frames the page it was asked for and outlives its rel
   expect(parse(await stored.text())).toMatchObject([
     { context: 'p "first" · under "One"', page: '/', selector: '#lead' },
   ]);
-  // a page script's moves, on the framed page's own <hud-link>, are the owner's: each written once
-  const port = pane.contentDocument!.querySelector('hud-link')!;
+  // a page script's moves, on the framed page's own <hud-link-old>, are the owner's: each written once
+  const port = pane.contentDocument!.querySelector('hud-link-old')!;
   const threads = async (): Promise<Thread[]> => {
     const listed = await get(`${base}__hud/threads`);
     return parse(await listed.text());
@@ -103,10 +113,10 @@ test('the shell’s client frames the page it was asked for and outlives its rel
   );
   await Bun.write(`${pages}/index.html`, sheet('One', 'second'));
   await until(() => inner!.mock.calls.length > 0);
-  expect([whole!.mock.calls.length, document.querySelector('hud-link > div')!.shadowRoot]).toEqual([
-    0,
-    shadow,
-  ]);
+  expect([
+    whole!.mock.calls.length,
+    document.querySelector('hud-link-old> div')!.shadowRoot,
+  ]).toEqual([0, shadow]);
   // the frame goes elsewhere: the tab takes its title and its address, and tells the server its page
   pane.src = `${base}other.html`;
   await until(() => document.title === 'Other');

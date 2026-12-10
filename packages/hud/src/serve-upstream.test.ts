@@ -56,6 +56,8 @@ Bun.argv.splice(
   2,
   Infinity,
   `http://127.0.0.1:${origin.port}/ignored`,
+  '--layer',
+  'old',
   '--port',
   '0',
   '--watch',
@@ -85,7 +87,7 @@ test('relays the upstream: html injected, other types untouched, redirects and 4
   ]);
   expect(slashes.status).toBe(404);
   expect(await page.text()).toBe(
-    '<html><body><p>docs</p><hud-link server></hud-link><script type="module" src="/__hud/client.js"></script></body></html>',
+    '<html><body><p>docs</p><hud-link-old server></hud-link-old><script type="module" src="/__hud/client.js"></script></body></html>',
   );
   expect([
     page.status,
@@ -114,11 +116,11 @@ test('relays the upstream: html injected, other types untouched, redirects and 4
 test('the shell is served without asking the upstream, which sees the frame’s request on the same path', async () => {
   const before = seen.length;
   const shell = await get('docs/?a=2', { headers: { 'sec-fetch-dest': 'document' } });
-  expect(await shell.text()).toContain('<hud-link server shell></hud-link>');
+  expect(await shell.text()).toContain('<hud-link-old server shell></hud-link-old>');
   expect(seen.slice(before)).toEqual([]);
   const page = await get('docs/?a=2', { headers: { 'sec-fetch-dest': 'iframe' } });
   expect([await page.text(), seen.slice(before)]).toEqual([
-    '<html><body><p>docs</p><hud-link server></hud-link></body></html>',
+    '<html><body><p>docs</p><hud-link-old server></hud-link-old></body></html>',
     ['GET /docs/?a=2'],
   ]);
 });

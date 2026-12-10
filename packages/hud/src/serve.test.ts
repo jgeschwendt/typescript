@@ -35,7 +35,7 @@ await Bun.write(
 await Bun.write(`${pages}/page.css`, 'p {}');
 await Bun.write(
   `${pages}/owned.html`,
-  '<body><hud-link id="h"></hud-link><script type="module" src="build/hud.js" data-hud></script></body>',
+  '<body><hud-link-old id="h"></hud-link-old><script type="module" src="build/hud.js" data-hud></script></body>',
 );
 Bun.env['XDG_STATE_HOME'] = `${directory}/state`;
 // the state dir is watched too: the store written inside a watched dir must stay silent
@@ -43,6 +43,8 @@ Bun.argv.splice(
   2,
   Infinity,
   pages,
+  '--layer',
+  'old',
   '--port',
   '0',
   '--watch',
@@ -134,12 +136,12 @@ test('serves the dir with the layer injected, nothing cached', async () => {
   );
   expect(log).toHaveBeenCalledWith(`${base} · watch ws://127.0.0.1:${server.port}/__hud/watch`);
   expect(page).toEndWith(
-    '<hud-link server></hud-link><script type="module" src="/__hud/client.js"></script></body></html>',
+    '<hud-link-old server></hud-link-old><script type="module" src="/__hud/client.js"></script></body></html>',
   );
-  // a page that mounts hud itself keeps its place for <hud-link>, the server's build replacing its script
+  // a page that mounts hud itself keeps its place for <hud-link-old>, the server's build replacing its script
   const owned = await get(`${base}owned.html`);
   expect(await owned.text()).toBe(
-    '<body><hud-link server id="h"></hud-link><script type="module" src="/__hud/client.js"></script></body>',
+    '<body><hud-link-old server id="h"></hud-link-old><script type="module" src="/__hud/client.js"></script></body>',
   );
   expect([css, client?.includes('/__hud/ws')]).toEqual(['p {}', true]);
   expect(responses.map(({ headers, status }) => [status, headers.get('cache-control')])).toEqual([
@@ -161,11 +163,11 @@ const loaded = async (path: string, destination: string, method = 'GET'): Promis
   return `${response.headers.get('cache-control')} ${await response.text()}`;
 };
 
-test('a tab’s navigation gets the shell whatever the path holds, and the frame under it the page with its <hud-link> alone', async () => {
+test('a tab’s navigation gets the shell whatever the path holds, and the frame under it the page with its <hud-link-old> alone', async () => {
   const shell = await loaded('', 'document');
   expect(shell).toStartWith('no-store <!doctype html>');
   expect(shell).toEndWith(
-    '<body><hud-link server shell></hud-link><script type="module" src="/__hud/client.js"></script></body></html>',
+    '<body><hud-link-old server shell></hud-link-old><script type="module" src="/__hud/client.js"></script></body></html>',
   );
   // the same shell for a page that is not there or is no page: the frame shows what the path holds
   expect([await loaded('nope', 'document'), await loaded('page.css', 'document')]).toEqual([
@@ -173,15 +175,15 @@ test('a tab’s navigation gets the shell whatever the path holds, and the frame
     shell,
   ]);
   expect(await loaded('', 'iframe')).toEndWith(
-    '+</button><hud-link server></hud-link></body></html>',
+    '+</button><hud-link-old server></hud-link-old></body></html>',
   );
   expect(await loaded('owned.html', 'iframe')).toBe(
-    'no-store <body><hud-link server id="h"></hud-link></body>',
+    'no-store <body><hud-link-old server id="h"></hud-link-old></body>',
   );
   // hud's own routes are never framed, and a form posted from the tab gets the page, the layer in it
   expect(await loaded('__hud/threads', 'document')).toBe('no-store []');
   expect(await loaded('', 'document', 'POST')).toEndWith(
-    '<hud-link server></hud-link><script type="module" src="/__hud/client.js"></script></body></html>',
+    '<hud-link-old server></hud-link-old><script type="module" src="/__hud/client.js"></script></body></html>',
   );
 });
 
@@ -362,11 +364,11 @@ test('browser events persist, broadcast and stream; agent replies land live', as
   const parsed = parser.parseFromString(html.replace(/<script.+script>/u, ''), 'text/html');
   document.body.replaceChildren(...parsed.body.childNodes);
   await import('./client.js');
-  const shadow = document.querySelector('hud-link > div')!.shadowRoot!;
+  const shadow = document.querySelector('hud-link-old> div')!.shadowRoot!;
   const pins = (): number => shadow.querySelectorAll('button[data-status]').length;
   // the resolved backlog thread is hidden by default
   await until(() => pins() === 2);
-  const host = document.querySelector('hud-link')!;
+  const host = document.querySelector('hud-link-old')!;
   const send = async (name: string, detail: object, count = frames.length + 1): Promise<void> => {
     host.dispatchEvent(new CustomEvent(`hud:${name}`, { detail }));
     await until(() => frames.length === count);
@@ -881,7 +883,7 @@ test('a comment stores the state its page attached; a re-pin replaces it', async
   socket.close();
 });
 
-// a write of `<hud-link-next>`: the JSON as text, answered by its status and whatever body came with it
+// a write of `<hud-link>`: the JSON as text, answered by its status and whatever body came with it
 const write = async (body: object): Promise<[number, string]> => {
   const response = await get(`${base}__hud/link`, { body: JSON.stringify(body), method: 'POST' });
   return [response.status, await response.text()];

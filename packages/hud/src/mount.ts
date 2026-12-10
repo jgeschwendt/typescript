@@ -69,7 +69,7 @@ type Inspect = Record<string, unknown>;
 type Point = { x: number; y: number };
 
 /**
-Each `hud:<name>` event's `detail`, dispatched on the `<hud-link>` host, bubbling, composed and cancelable: a host that
+Each `hud:<name>` event's `detail`, dispatched on the `<hud-link-old>` host, bubbling, composed and cancelable: a host that
 could not send it calls `preventDefault`, and the words stay in their box.
 */
 type HudEvents = {
@@ -209,7 +209,7 @@ type Layer = {
   placed: Map<HTMLElement, Aimed>;
   // the pop-out control's click: floats the panel, or docks it
   pop: () => void;
-  // where the events go out and a page script's requests come in: the host, and a framed page's own `<hud-link>`
+  // where the events go out and a page script's requests come in: the host, and a framed page's own `<hud-link-old>`
   ports: Set<Element>;
   // set once the page has settled
   ready: boolean;
@@ -248,7 +248,7 @@ const settleTime = 1500;
 // a pin at the far corner of its box, in percent
 const whole = 100;
 const editableTags = new Set(['INPUT', 'SELECT', 'TEXTAREA']);
-// the theme variables the pip window's panel reads from <hud-link>
+// the theme variables the pip window's panel reads from <hud-link-old>
 const hudVariables = [
   '--hud-accent',
   '--hud-bg',
@@ -269,7 +269,7 @@ const moves = [
   'reply',
   'resolve',
 ] as const satisfies (keyof HudEvents)[];
-// the events the layer dispatched itself, which a framed page's `<hud-link>` does not pass back to the host
+// the events the layer dispatched itself, which a framed page's `<hud-link-old>` does not pass back to the host
 const told = new WeakSet<Event>();
 const queued = 'open.waiting.queued';
 const shotKey = 'hud:shot:compose';
@@ -299,7 +299,7 @@ const tell = (port: Element, type: string, detail: unknown): boolean => {
 };
 
 /**
-Dispatch `hud:<name>` on the host, and on a framed page's own `<hud-link>`; false when either cancelled it, which is how the host says the send failed.
+Dispatch `hud:<name>` on the host, and on a framed page's own `<hud-link-old>`; false when either cancelled it, which is how the host says the send failed.
 */
 const emit = <Name extends keyof HudEvents>(
   layer: Layer,
@@ -1783,7 +1783,7 @@ const answer = async (layer: Layer, { done, rect, scale }: HudEvents['paint']): 
 };
 
 /**
-The requests a page script dispatches on `port`: the host, or a framed page's own `<hud-link>`.
+The requests a page script dispatches on `port`: the host, or a framed page's own `<hud-link-old>`.
 */
 const requests = (layer: Layer, port: Element, signal: AbortSignal): void => {
   port.addEventListener(
@@ -1819,7 +1819,7 @@ const requests = (layer: Layer, port: Element, signal: AbortSignal): void => {
 };
 
 /**
-The owner's moves a page script dispatches on `port`, a framed page's own `<hud-link>`: each is dispatched once on the host, where the layer's own are, and cancelled on `port` when the host cancels it. What the layer dispatched on `port` itself the host has already heard.
+The owner's moves a page script dispatches on `port`, a framed page's own `<hud-link-old>`: each is dispatched once on the host, where the layer's own are, and cancelled on `port` when the host cancels it. What the layer dispatched on `port` itself the host has already heard.
 */
 const relay = (layer: Layer, port: Element, signal: AbortSignal): void => {
   for (const name of moves) {
@@ -1982,7 +1982,7 @@ const settleAfter = (layer: Layer, signal: AbortSignal, settle: number): void =>
 };
 
 /**
-Put the layer on the page in `view`, whose `<hud-link>` is `port`: the tab's own at mount, a frame's on each of its loads. What listened to the last page stops, the page gets `settle` milliseconds to draw, and it is told the threads, the state and the view, as a mount tells them.
+Put the layer on the page in `view`, whose `<hud-link-old>` is `port`: the tab's own at mount, a frame's on each of its loads. What listened to the last page stops, the page gets `settle` milliseconds to draw, and it is told the threads, the state and the view, as a mount tells them.
 */
 const attach = (layer: Layer, [view, port]: [View, Element], settle: number): void => {
   layer.stop.abort();
@@ -2019,13 +2019,13 @@ const start = (layer: Layer, served: boolean): void => {
 };
 
 /**
-Render the layer into `host` (default: the page's `<hud-link>`) and return its handle. The layer's machine and every
+Render the layer into `host` (default: the page's `<hud-link-old>`) and return its handle. The layer's machine and every
 comment box are restored from sessionStorage, so a reload leaves the tab as it was. Given a `frame`, the page is the
 frame's document and the layer stays in this one: each load of the frame is the next page, `page` its path.
 */
 const mount = ({
   frame,
-  host = document.querySelector('hud-link'),
+  host = document.querySelector('hud-link-old'),
   page = location.pathname,
   served = false,
   settle = settleTime,
@@ -2033,7 +2033,7 @@ const mount = ({
   threads = [],
 }: Options = {}): Hud => {
   if (!host) {
-    throw new Error('@jlg/hud: no <hud-link> element to mount into');
+    throw new Error('@jlg/hud: no <hud-link-old> element to mount into');
   }
   const root = create('div');
   host.append(root);
@@ -2047,7 +2047,7 @@ const mount = ({
       // a frame gone to another origin shows no document: the layer falls back on its own, where nothing is pinned
       const view = frame.contentDocument?.defaultView ?? globalThis;
       layer.page = view.location.pathname;
-      attach(layer, [view, view.document.querySelector('hud-link') ?? host], settle);
+      attach(layer, [view, view.document.querySelector('hud-link-old') ?? host], settle);
     },
     { signal: controller.signal },
   );

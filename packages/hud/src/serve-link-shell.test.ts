@@ -6,7 +6,7 @@ const { tmpdir } = process.getBuiltinModule('node:os');
 
 const bunResponse = Response;
 const get = fetch;
-const directory = mkdtempSync(`${tmpdir()}/hud-next-shell-`);
+const directory = mkdtempSync(`${tmpdir()}/hud-link-shell-`);
 const pages = `${directory}/site`;
 const sheet = (title: string, words: string): string =>
   `<html><head><title>${title}</title><link href="/site.css" rel="stylesheet"></head><body><h1>${title}</h1><p id="lead">${words}</p></body></html>`;
@@ -15,17 +15,7 @@ await Bun.write(`${pages}/other.html`, sheet('Other', 'elsewhere'));
 await Bun.write(`${pages}/site.css`, 'p { color: red; }');
 // the writes are old news by the time the server watches: no reload frame of theirs reaches the test
 await Bun.sleep(300);
-Bun.argv.splice(
-  2,
-  Infinity,
-  pages,
-  '--layer',
-  'next',
-  '--port',
-  '0',
-  '--store',
-  `${directory}/store.json`,
-);
+Bun.argv.splice(2, Infinity, pages, '--port', '0', '--store', `${directory}/store.json`);
 spyOn(console, 'log').mockReturnValue();
 // serve.js reads argv once at import: this file needs `bun test --isolate`
 const { server } = await import('./serve.js');
@@ -45,7 +35,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-test('the next shell’s element frames the page it was asked for and outlives its reloads: a thread opens on the framed page, a watched change reloads the frame alone or swaps its stylesheet, and the tab and the socket follow where the frame goes', async () => {
+test('the shell’s element frames the page it was asked for and outlives its reloads: a thread opens on the framed page, a watched change reloads the frame alone or swaps its stylesheet, and the tab and the socket follow where the frame goes', async () => {
   const response = await get(base, { headers: { 'sec-fetch-dest': 'document' } });
   const html = await response.text();
   GlobalRegistrator.register({
@@ -61,7 +51,7 @@ test('the next shell’s element frames the page it was asked for and outlives i
   const parsed = parser.parseFromString(html.replace(/<script.+script>/u, ''), 'text/html');
   document.body.replaceChildren(...parsed.body.childNodes);
   const { mount } = await import('@jlg/hud-link/link');
-  const element = document.querySelector('hud-link-next')!;
+  const element = document.querySelector('hud-link')!;
   const viewed = async (): Promise<unknown> =>
     new Promise((done) => {
       element.addEventListener('view', done, { once: true });

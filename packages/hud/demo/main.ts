@@ -45,7 +45,7 @@ const hud = mount({
     ...cells,
   ],
 });
-const host = document.querySelector('hud-link');
+const host = document.querySelector('hud-link-old');
 const update = (id: string, change: (thread: Thread) => Partial<Thread>): void => {
   hud.threads = hud.threads.map((thread) =>
     thread.id === id ? { ...thread, ...change(thread) } : thread,

@@ -2,7 +2,7 @@
 
 ```stele
 kind: container
-purpose: "@jlg/hud-link — hud rebuilt one component at a time, from its host: the <hud-link-next> element, its shadow root, a per-connection signal and the socket to its server. Headed for gigantic-code/hud."
+purpose: "@jlg/hud-link — hud rebuilt one component at a time, from its host: the <hud-link> element, its shadow root, a per-connection signal and the socket to its server. Headed for gigantic-code/hud."
 commands:
   build: bun run --filter '@jlg/hud-link' build
   test: bun run --filter '@jlg/hud-link' test
@@ -19,7 +19,7 @@ Bun builds, tsrs checks: `bun build` bundles the one browser script into `docs/b
 
 One file, one mount: `link.js` mounts itself only when the page's own `<script type="module" src>` points at its URL (the one-line install), its `data-server` the server (empty: the page's own host; the install snippet always carries one, since without a server there are no threads, since 2026-12-01 · "shouldn't we specify data-server"); imported, it waits for the caller's `mount(options)`. Never both: a page never mounts twice. (since 2026-12-01 · "i don't like this double mount call"; "i still want to programmatically call mount")
 
-The tag is `<hud-link-next>`: main's `@jlg/hud` keeps `<hud-link>`, and its review server injects one into every page it serves, so the rebuild takes its own tag and the two never share an element. (since 2026-12-01 · "wait <hud-link-next> then everything can stay")
+The tag is `<hud-link>`; hud's old layer, until it goes, answers to `<hud-link-old>`, so the two never share an element.
 
 No member restates the platform: the open shadow root is `shadowRoot`, never a `root` alias. (since 2026-12-01 · "does the element need the root property or is this part of the web component")
 
@@ -31,7 +31,7 @@ Writes are one `POST` per action to the same URL, answered `204`, never a REST A
 
 ## The wire's figure
 
-Statecharts read off `link.ts`, never a timeline, driven by a controller beside them: a real `<hud-link-next>` over a fake socket that answers only the demo's `example.test` URL (a page-wide swap took hud's own comment socket), lit from what the element does, never a copied machine. (since 2026-12-01 · "timeline isn't helpful, probably a statechart"; "i want a controller for the statechart too")
+Statecharts read off `link.ts`, never a timeline, driven by a controller beside them: a real `<hud-link>` over a fake socket that answers only the demo's `example.test` URL (a page-wide swap took hud's own comment socket), lit from what the element does, never a copied machine. (since 2026-12-01 · "timeline isn't helpful, probably a statechart"; "i want a controller for the statechart too")
 
 A change to what the charts model (a state, an edge, a wire rule) is a show plan first, each option traced through real cases in the source with its cost, hud's own way of doing it read first, then built one decision at a time, each shown on the page before the next; a rule the design has not made is a card, never invented in the build. (since 2026-12-07 · "I want to make sure that we get this perfect. I don't want to mess anything up again"; "Deep compare", twice)
 
