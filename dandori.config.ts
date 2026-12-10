@@ -24,6 +24,12 @@ const span = (name: string, command: string): string =>
   `mise run span -- ${name} -- sh -c '${command.replaceAll("'", String.raw`'\''`)}'`;
 
 const gates: readonly Gate[] = [
+  // CI's fmt (bun) job: Bun's own formatter must agree with oxfmt (an unclosed tag passes oxfmt alone)
+  {
+    command: span('bun.fmt', 'bun fmt --no-script --check'),
+    ms: oxfmtMs,
+    name: 'bun fmt --check',
+  },
   {
     command: span('bun.test', 'bun test --isolate . ./.changeset'),
     ms: bunTestMs,
