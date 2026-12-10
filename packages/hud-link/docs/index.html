@@ -328,6 +328,7 @@
           <a class="pill" href="#picker">picker</a>
           <a class="pill" href="#shot">box shot</a>
           <a class="pill" href="#panel">panel</a>
+          <a class="pill" href="#popout">pop-out</a>
           <a class="pill" href="#frames">frames</a>
           <a class="pill" href="#server">server</a>
           <a class="pill" href="#spec">spec</a>
@@ -402,13 +403,15 @@
                     class="code"
                     >:host { all: initial }</code
                   >), so the page's inherited font and spacing stop there too. A page rule on
-                  <code class="code">hud-link-next</code> itself still applies.
+                  <code class="code">hud-link-next</code> itself still applies. A popped-out rail
+                  renders in a shadow root of its own in its window (<a href="#popout">Pop-out</a>)
                 </td>
               </tr>
               <tr>
                 <td><code class="code">signal</code></td>
                 <td>
-                  aborted while the element is out of the document; a fresh one on each connection
+                  aborted while the element is out of the document; a fresh one on each connection.
+                  Its abort closes a pop-out window
                 </td>
               </tr>
               <tr>
@@ -772,10 +775,12 @@
           The rail overlays the page's right 380 pixels (㉖), and its bottom as a sheet at 700
           pixels or less, or docks beside a framed page (<a href="#frames">Frames</a>); ✕ shuts it,
           and a chip that stays on screen opens it again. Its head tallies the open threads and
-          those waiting on the user, unread; <code class="code">+</code> enters the picker, and its
-          checkbox is the element's <code class="code">resolved</code>. A card per thread carries
-          its number, its badge, where it is (<code class="code">⌀ unplaced</code> when its element
-          is not on the page) and its latest message, by its author.
+          those waiting on the user, unread; <code class="code">+</code> enters the picker, its
+          checkbox is the element's <code class="code">resolved</code>, and where the browser has
+          Document Picture-in-Picture, <code class="code">⧉</code> pops the rail out into a window
+          of its own (<a href="#popout">Pop-out</a>). A card per thread carries its number, its
+          badge, where it is (<code class="code">⌀ unplaced</code> when its element is not on the
+          page) and its latest message, by its author.
         </p>
         <div class="table-wrap">
           <table data-table>
@@ -825,7 +830,19 @@
               </tr>
               <tr>
                 <td>Escape</td>
-                <td>closes the nearest: the popover, then an expanded card</td>
+                <td>
+                  closes the nearest: the popover, then an expanded card; heard in the pip window
+                  too
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">⧉</code> pop out, <code class="code">⊟</code> dock</td>
+                <td>
+                  floats the rail in a Picture-in-Picture window, or docks it back (<a
+                    href="#popout"
+                    >Pop-out</a
+                  >)
+                </td>
               </tr>
             </tbody>
           </table>
@@ -848,6 +865,55 @@
           <p>a row whose thread lost its element</p>
         </div>
         <pre class="snippet" id="panel-live"><code>loading…</code></pre>
+      </section>
+
+      <section class="docs-section" id="popout">
+        <header><h2 class="h2">Pop-out</h2></header>
+        <p class="docs-note">
+          Where the browser has Document Picture-in-Picture, the rail's head carries
+          <code class="code">⧉</code>: it floats the rail, at its size, into a window of its own,
+          styled by hud's sheet and themed by the element's
+          <code class="code">--hud-*</code> properties; <code class="code">⊟</code> there, ✕, or
+          closing the window docks it back. While it floats the page has no rail: pins, the picker
+          and the popover stay on the page, which takes the whole width, a framed page's frame too.
+        </p>
+        <div class="table-wrap">
+          <table data-table>
+            <thead>
+              <tr>
+                <th>in the window</th>
+                <th>what the rail does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>a card's click</td>
+                <td>
+                  expands its thread there, selects its pin on the page and brings its element into
+                  view
+                </td>
+              </tr>
+              <tr>
+                <td>reply, edit, resolve, delete, the image</td>
+                <td>as in the page, a field keeping its words and its focus</td>
+              </tr>
+              <tr>
+                <td><code class="code">+</code></td>
+                <td>enters the picker on the page</td>
+              </tr>
+              <tr>
+                <td>Escape</td>
+                <td>closes what is open</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="docs-note">
+          The window lives one connection. A reload closes it, and the rail opens docked, as on
+          every load (㉖). An element whose connection ends while the rail floats opens its next one
+          parked: docked, the control saying "click anywhere to pop back out", until the tab's first
+          press or key asks for a window again; a refusal docks it for good.
+        </p>
       </section>
 
       <section class="docs-section" id="frames">
@@ -891,8 +957,9 @@
                 <td>the rail</td>
                 <td>
                   docks beside the frame (㉖): open, the frame is 380 pixels narrower, or sits above
-                  the bottom sheet at 700 pixels or less; shut, it takes the whole width. Its foot's
-                  links go to another page in the frame, the shell and the panel staying
+                  the bottom sheet at 700 pixels or less; shut or popped out, it takes the whole
+                  width. Its foot's links go to another page in the frame, the shell and the panel
+                  staying
                 </td>
               </tr>
               <tr>
@@ -1676,6 +1743,7 @@
             the picker and compose (built: <a href="#picker">Picker</a>), the panel (built:
             <a href="#panel">Panel</a>), the box shot and <code>hud:context</code> (built:
             <a href="#shot">Box shot</a>), frames (built: <a href="#frames">Frames</a>), the pop-out
+            (built: <a href="#popout">Pop-out</a>)
           </li>
           <li>㉑ the UI's state is hand tables, as <code>thread.ts</code>, never xstate</li>
           <li>

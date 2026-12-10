@@ -1,10 +1,10 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import { afterAll, beforeEach, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import type { HudLink as Link } from './link.js';
 
 GlobalRegistrator.register({ url: 'http://localhost/' });
 const { mount } = await import('./link.js');
-const { views } = await import('./panel.js');
+const { floats, views } = await import('./panel.js');
 
 /**
 The server, reduced to what the panel needs: the socket the element last opened, which the test speaks on; each write it posted, answered with `status`; and the other pages it counts, `pages`, answered with `counted` and each ask kept in `asked`.
@@ -611,4 +611,274 @@ test('leaving the document takes the panel off', async () => {
   const element = await start(thread('a', '#top'));
   element.remove();
   expect(one(element, '#panel')).toBeUndefined();
+});
+
+// ─── the pop-out: the rail in a Document Picture-in-Picture window ───────────────────────────────
+
+/**
+A browser with Document Picture-in-Picture: a window of its own, each size asked kept, `request` answering in its place when a test says.
+*/
+const withPip = (
+  request?: () => Promise<unknown>,
+): { asked: unknown[]; close: ReturnType<typeof mock>; win: Window } => {
+  const win = new Window();
+  const close = mock(() => {
+    // a spy: the window's close does nothing here
+  });
+  Reflect.set(win, 'close', close);
+  const asked: unknown[] = [];
+  Reflect.set(globalThis, 'documentPictureInPicture', {
+    requestWindow: async (wanted: unknown): Promise<unknown> => {
+      asked.push(wanted);
+      await Promise.resolve();
+      return request ? request() : win;
+    },
+  });
+  return { asked, close, win };
+};
+
+/**
+The rail's shadow root in the pip window, the latest its popping out made.
+*/
+const floated = (win: Window): ShadowRoot =>
+  [...win.document.body.querySelectorAll('div')].at(-1)!.shadowRoot!;
+
+// the pop-out control, by its name docked or floating
+const popControl = '#rail .rbar [aria-label="pop out"], #rail .rbar [aria-label="dock"]';
+
+/**
+The pop-out control in the page's rail, or the pip window's.
+*/
+const control = (scope: ShadowRoot): HTMLButtonElement | undefined =>
+  [...scope.querySelectorAll<HTMLButtonElement>(popControl)][0];
+
+/**
+The first of `selector` in the rail's shadow root in the pip window.
+*/
+const afloat = (win: Window, selector: string): HTMLElement =>
+  [...floated(win).querySelectorAll<HTMLElement>(selector)][0]!;
+
+/**
+The first text box of `selector` in the rail's shadow root in the pip window.
+*/
+const afloatField = (win: Window, selector: string): HTMLTextAreaElement =>
+  [...floated(win).querySelectorAll<HTMLTextAreaElement>(selector)][0]!;
+
+/**
+The pop-out control clicked, the window it asks for given.
+*/
+const popOut = async (element: Link): Promise<void> => {
+  control(element.shadowRoot!)!.click();
+  await settle();
+};
+
+/**
+A gesture anywhere on the tab, a key or a press.
+*/
+const gesture = (kind: 'keydown' | 'pointerdown'): void => {
+  document.body.dispatchEvent(
+    kind === 'keydown'
+      ? new KeyboardEvent(kind, { bubbles: true, key: 'a' })
+      : new Event(kind, { bubbles: true }),
+  );
+};
+
+/**
+An element whose connection ended while its rail floated, connected again: the window it floated in, and the element.
+*/
+const reconnected = async (
+  isRefused = false,
+): Promise<ReturnType<typeof withPip> & { element: Link }> => {
+  let isAgain = false;
+  const floating = withPip(async () => {
+    await Promise.resolve();
+    return isAgain && isRefused ? Promise.reject(new Error('denied')) : floating.win;
+  });
+  const element = await start(thread('a', '#top'));
+  await popOut(element);
+  element.remove();
+  isAgain = true;
+  document.body.append(element);
+  return { ...floating, element };
+};
+
+afterEach(() => {
+  Reflect.deleteProperty(globalThis, 'documentPictureInPicture');
+});
+
+test('without Document Picture-in-Picture the rail has no pop-out control', async () => {
+  const element = await start();
+  expect(control(element.shadowRoot!)).toBeUndefined();
+});
+
+test("the rail head's pop-out control floats the rail into a window its size, in a shadow root of its own there, styled by hud's sheet and themed by the element's `--hud-*` properties; the page keeps the popover and no rail, and the control docks", async () => {
+  const { asked, win } = withPip();
+  const element = await start(thread('a', '#top'));
+  element.style.setProperty('--hud-accent', '#123456');
+  box(one(element, '#rail'), new DOMRect(0, 0, 380, 900.4));
+  expect([control(element.shadowRoot!)?.title, text(control(element.shadowRoot!))]).toEqual([
+    'pop out',
+    '⧉',
+  ]);
+  await popOut(element);
+  expect(asked).toEqual([{ height: 900, width: 380 }]);
+  expect(one(element, '#rail')).toBeUndefined();
+  expect(afloat(win, '#panel > #rail').id).toBe('rail');
+  expect(floated(win).adoptedStyleSheets).toHaveLength(1);
+  expect(win.document.body.style.getPropertyValue('--hud-accent')).toBe('#123456');
+  const docking = control(floated(win))!;
+  expect([docking.title, text(docking), one(element, '.chip').hidden]).toEqual(['dock', '⊟', true]);
+  // a pin still opens its thread in the page, in the whole width: on its right, where a docked rail leaves room only on its left
+  box(pin(element, 'a'), new DOMRect(1100, 200, 22, 22));
+  pin(element, 'a').click();
+  expect([popover(element).hidden, data(popover(element), 'side')]).toEqual([false, 'right']);
+});
+
+test('in the window the rail still works: a card expands its thread, selects its pin in the page and brings its element into view; the reply box, edit, resolve and delete write; + enters the picker in the page; a field keeps its focus across renders; Escape there closes what is open', async () => {
+  const { win } = withPip();
+  const element = await start(thread('a', '#top', { image: '/__hud/shot/a.png' }));
+  await popOut(element);
+  const shown = spyOn(document.querySelector('#top')!, 'scrollIntoView');
+  afloat(win, '.card[data-id="a"] .head').click();
+  expect([element.selected, data(pin(element, 'a'), 'selected'), popover(element).hidden]).toEqual([
+    'a',
+    'true',
+    true,
+  ]);
+  expect(shown).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest' });
+  expect(afloat(win, '.shot').getAttribute('src')).toBe('http://localhost/__hud/shot/a.png');
+  const area = afloatField(win, '.card textarea');
+  area.value = 'from the window';
+  area.focus();
+  say(thread('a', '#top', { read: true }));
+  expect(floated(win).activeElement).toBe(area);
+  key(area, 'Enter');
+  await settle();
+  button(afloat(win, '.card'), 'Edit').click();
+  const editing = afloatField(win, '[aria-label="Edit message"]');
+  editing.value = 'edited';
+  key(editing, 'Enter');
+  await settle();
+  button(afloat(win, '.card'), '✓ Resolve').click();
+  button(afloat(win, '.card'), 'Delete thread').click();
+  button(afloat(win, '.card'), 'Yes').click();
+  await settle();
+  expect(wire.posted.map(({ action }) => action)).toEqual(['reply', 'edit', 'resolve', 'delete']);
+  button(afloat(win, '.rbar'), '+').click();
+  expect(document.documentElement.style.cursor).toBe('crosshair');
+  key(document, 'Escape');
+  key(win.document, 'Escape');
+  expect([element.selected, data(one(element, '#pins button'), 'selected')]).toEqual([
+    undefined,
+    'false',
+  ]);
+});
+
+test('the dock control, the window closing and ✕ bring the rail back into the page and close the window; ✕ shuts it too', async () => {
+  const { close, win } = withPip();
+  const element = await start(thread('a', '#top'));
+  await popOut(element);
+  control(floated(win))!.click();
+  expect([
+    one(element, '#rail').hidden,
+    control(element.shadowRoot!)?.title,
+    close.mock.calls.length,
+  ]).toEqual([false, 'pop out', 1]);
+  await popOut(element);
+  win.dispatchEvent(new Event('pagehide'));
+  expect([one(element, '#rail').hidden, close.mock.calls.length]).toEqual([false, 2]);
+  await popOut(element);
+  button(afloat(win, '.rbar'), '✕').click();
+  expect([
+    one(element, '#rail').hidden,
+    one(element, '.chip').hidden,
+    close.mock.calls.length,
+  ]).toEqual([true, false, 3]);
+});
+
+test('a refused window leaves the rail docked; one that arrives after the connection ended is closed', async () => {
+  withPip(async () => {
+    await Promise.resolve();
+    throw new Error('denied');
+  });
+  const element = await start(thread('a', '#top'));
+  await popOut(element);
+  expect([one(element, '#rail').hidden, control(element.shadowRoot!)?.title]).toEqual([
+    false,
+    'pop out',
+  ]);
+  const arrival = Promise.withResolvers<unknown>();
+  const late = withPip(async () => {
+    await Promise.resolve();
+    return arrival.promise;
+  });
+  control(element.shadowRoot!)!.click();
+  element.remove();
+  arrival.resolve(late.win);
+  await settle();
+  expect(late.close).toHaveBeenCalledTimes(1);
+});
+
+test('a connection that ends while the rail floats closes its window, and the next opens the rail parked: docked, its control saying so, its own click asking nothing, for the gesture before it already asks', async () => {
+  const { asked, close, element } = await reconnected();
+  expect([
+    one(element, '#rail').hidden,
+    control(element.shadowRoot!)?.title,
+    close.mock.calls.length,
+  ]).toEqual([false, 'click anywhere to pop back out', 1]);
+  control(element.shadowRoot!)!.click();
+  await settle();
+  expect(asked).toHaveLength(1);
+});
+
+test.each(['pointerdown', 'keydown'] as const)(
+  'the first %s on the tab while the rail is parked pops it back out, once',
+  async (kind) => {
+    const { asked, element, win } = await reconnected();
+    gesture(kind);
+    await settle();
+    expect([asked.length, one(element, '#rail'), control(floated(win))?.title]).toEqual([
+      2,
+      undefined,
+      'dock',
+    ]);
+    gesture(kind);
+    await settle();
+    expect(asked).toHaveLength(2);
+  },
+);
+
+test('a refused window while the rail is parked docks it for good', async () => {
+  const { element } = await reconnected(true);
+  gesture('pointerdown');
+  await settle();
+  expect([one(element, '#rail').hidden, control(element.shadowRoot!)?.title]).toEqual([
+    false,
+    'pop out',
+  ]);
+});
+
+test('✕ on a parked rail ends the wait: a gesture then asks for nothing', async () => {
+  const { asked, element } = await reconnected();
+  button(one(element, '#rail .rbar'), '✕').click();
+  gesture('pointerdown');
+  await settle();
+  expect([asked.length, control(element.shadowRoot!)?.title]).toEqual([1, 'pop out']);
+});
+
+test('a new element, as a reload makes, opens its rail docked: nothing of a floating rail outlives its page', async () => {
+  withPip();
+  const element = await start(thread('a', '#top'));
+  await popOut(element);
+  element.remove();
+  const next = await start(thread('a', '#top'));
+  expect([next === element, control(next.shadowRoot!)?.title]).toEqual([false, 'pop out']);
+});
+
+test('the floats are one table: a connection ending while the rail floats leaves the next parked, never floating, and a lift a float does not list is refused there', () => {
+  expect(floats).toEqual({
+    docked: { pop: 'pip' },
+    parked: { dock: 'docked', pop: 'pip' },
+    pip: { dock: 'docked', restore: 'parked' },
+  });
 });
