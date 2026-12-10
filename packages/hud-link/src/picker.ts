@@ -1,10 +1,12 @@
 // The picker and compose, by hand: `c` aims a comment at an element of the page, a click a point and a drag a box, and
-// a popover beside a hollow pin takes its words. Its machine is one table of modes, its draft lives in the tab, and
-// everything it attaches lives one connection, on the element's `signal`.
+// a popover beside a hollow pin takes its words. A comment aimed asks the page for its state (`hud:context`), and a box
+// is painted as it is released. Its machine is one table of modes, its draft lives in the tab, and everything it
+// attaches lives one connection, on the element's `signal`.
 import { boxOf, holding, isClipped, isVisible, placeOf, pointOf, resolve } from './anchor.js';
 import { contextOf } from './context.js';
 import { glyph } from './glyph.js';
-import type { Aim, HudLink, Point, Span } from './link.js';
+import { inspectOf } from './inspect.js';
+import type { Aim, HudLink, Inspect, Opening, Point, Rect, Span } from './link.js';
 import { dragSlop, follow, isContext, moveTo, stretch } from './pins.js';
 
 // the popover keeps this far from the viewport's edges, in pixels
@@ -41,11 +43,18 @@ A comment being composed: where it is aimed, on the element `selector` names, an
 type Draft = Aim & { selector: string; text: string };
 
 /**
-The open compose: its `draft`, the hollow `pin` standing where the thread's will, and the `popover` whose `area` takes the words.
+What rides beside a draft: its box's `image` once painted, and the `inspect` the page attached as it was aimed.
+*/
+type Attached = Pick<Opening, 'image' | 'inspect'>;
+
+/**
+The open compose: its `draft` and what is `attached` to it, the hollow `pin` standing where the thread's will, and the `popover` whose `picture` shows the box's image and whose `area` takes the words.
 */
 type Compose = {
   area: HTMLTextAreaElement;
+  attached: Attached;
   draft: Draft;
+  picture: HTMLImageElement;
   pin: HTMLButtonElement;
   popover: HTMLElement;
 };
@@ -94,12 +103,37 @@ const isDraft = (value: unknown): value is Draft =>
   Object.entries(kinds).every(([key, types]) => types.includes(typeof Reflect.get(value, key)));
 
 /**
-Where the tab keeps this page's draft: sessionStorage, by the page's path, so a reload finds it and another page never does.
+What the tab keeps of a draft, each under its own key: the draft itself (`compose`), its box's `image` and its `inspect`.
 */
-const keyOf = (): string => `hud:compose:${location.pathname}`;
+type Kept = 'compose' | 'image' | 'inspect';
+
+/**
+Every kind the tab keeps, forgotten together when compose closes.
+*/
+const keptKinds: Kept[] = ['compose', 'image', 'inspect'];
+
+/**
+Where the tab keeps this page's draft, or what rides beside it: sessionStorage, by the page's path, so a reload finds it and another page never does.
+*/
+const keyOf = (kind: Kept = 'compose'): string => `hud:${kind}:${location.pathname}`;
 
 const keep = (draft: Draft): void => {
   sessionStorage.setItem(keyOf(), JSON.stringify(draft));
+};
+
+/**
+Keep `value` beside the draft, or forget it for none; one too big for the tab's storage rides this load only.
+*/
+const stow = (kind: Kept, value: string | undefined): void => {
+  sessionStorage.removeItem(keyOf(kind));
+  if (value === undefined) {
+    return;
+  }
+  try {
+    sessionStorage.setItem(keyOf(kind), value);
+  } catch {
+    // too big for the tab: the draft goes on without it after a reload
+  }
 };
 
 const json: (text: string) => unknown = JSON.parse;
@@ -121,6 +155,23 @@ The draft the tab kept for this page, undefined for none or for anything that is
 const recall = (): Draft | undefined => {
   const kept = parsed(sessionStorage.getItem(keyOf()) ?? 'null');
   return isDraft(kept) ? kept : undefined;
+};
+
+/**
+Whether a kept inspect is one: a JSON object.
+*/
+const isInspect = (value: unknown): value is Inspect =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+What the tab kept beside this page's draft: its image, and its inspect when that is a JSON object.
+*/
+const recallAttached = (): Attached => {
+  const inspect = parsed(sessionStorage.getItem(keyOf('inspect')) ?? 'null');
+  return {
+    image: sessionStorage.getItem(keyOf('image')) ?? undefined,
+    inspect: isInspect(inspect) ? inspect : undefined,
+  };
 };
 
 const isIn = ({ mode }: Layer, ...among: Mode[]): boolean => among.includes(mode);
@@ -153,7 +204,7 @@ const drop = (layer: Layer, pin: HTMLButtonElement): void => {
 };
 
 /**
-Close compose: the popover goes, with every hollow pin not waiting for its thread, and the tab forgets the draft.
+Close compose: the popover goes, with every hollow pin not waiting for its thread, and the tab forgets the draft and what rode beside it.
 */
 const close = (layer: Layer): void => {
   const waiting = new Set(layer.sent.values());
@@ -163,7 +214,9 @@ const close = (layer: Layer): void => {
   for (const pin of stale) {
     drop(layer, pin);
   }
-  sessionStorage.removeItem(keyOf());
+  for (const kind of keptKinds) {
+    sessionStorage.removeItem(keyOf(kind));
+  }
 };
 
 /**
@@ -271,14 +324,15 @@ const settle = (layer: Layer): void => {
 };
 
 /**
-Open the thread a draft describes, by the element's own `open`: its id, or undefined when the server refuses it, the connection ends first, or its element is gone.
+Open the thread a compose describes, by the element's own `open`, its image and inspect beside its aim: its id, or undefined when the server refuses it, the connection ends first, or its element is gone.
 */
 const post = async (
   { link }: Layer,
-  { selector, text, ...at }: Draft,
+  { attached, draft: { selector, text, ...at } }: Compose,
 ): Promise<string | undefined> => {
   const element = resolve(selector);
-  const opened = (): Promise<string> | undefined => element && link.open(element, text.trim(), at);
+  const opened = (): Promise<string> | undefined =>
+    element && link.open(element, text.trim(), { ...at, ...attached });
   try {
     return await opened();
   } catch {
@@ -295,7 +349,7 @@ const send = async (layer: Layer, compose: Compose): Promise<void> => {
     return;
   }
   area.disabled = true;
-  const id = await post(layer, draft);
+  const id = await post(layer, compose);
   area.disabled = false;
   Object.assign(area.dataset, { failed: String(id === undefined) });
   area.focus();
@@ -324,23 +378,48 @@ const areaOf = (draft: Draft): HTMLTextAreaElement => {
 };
 
 /**
-The popover around `area`, with the line that says its keys.
+The popover: the `picture` of its box above the `area`, and the line that says its keys.
 */
-const popoverOf = (area: HTMLTextAreaElement): HTMLElement => {
+const popoverOf = (picture: HTMLImageElement, area: HTMLTextAreaElement): HTMLElement => {
   const hint = document.createElement('small');
   const popover = document.createElement('div');
   hint.textContent = 'enter to send · esc to cancel';
   popover.id = 'compose';
-  popover.append(area, hint);
+  popover.append(picture, area, hint);
   return popover;
 };
 
 /**
-Open compose on `draft`: a hollow pin at its aim and, beside it, the popover, its box holding the draft's words and the focus. Enter sends, Shift+Enter is a new line.
+Show the compose's image in its popover, hidden while it has none, and keep it in the tab beside the draft.
 */
-const open = (layer: Layer, draft: Draft): void => {
+const display = (layer: Layer, { attached: { image }, picture }: Compose): void => {
+  Object.assign(picture, { hidden: image === undefined, src: image ?? '' });
+  stow('image', image);
+  place(layer);
+};
+
+/**
+The compose of `draft` with what is `attached` to it: its hollow pin, and its popover's picture and box.
+*/
+const composeOf = (layer: Layer, draft: Draft, attached: Attached): Compose => {
   const area = areaOf(draft);
-  const compose = { area, draft, pin: hollow(layer, draft), popover: popoverOf(area) };
+  const picture = Object.assign(document.createElement('img'), { alt: 'screenshot of the box' });
+  return {
+    area,
+    attached,
+    draft,
+    picture,
+    pin: hollow(layer, draft),
+    popover: popoverOf(picture, area),
+  };
+};
+
+/**
+Open compose on `draft` with what is `attached` to it: a hollow pin at its aim and, beside it, the popover, its box's image when it has one above the box holding the draft's words and the focus. Enter sends, Shift+Enter is a new line. Answers the compose.
+*/
+const open = (layer: Layer, draft: Draft, attached: Attached): Compose => {
+  const compose = composeOf(layer, draft, attached);
+  const { area } = compose;
   area.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.shiftKey) {
       return;
@@ -352,16 +431,42 @@ const open = (layer: Layer, draft: Draft): void => {
   layer.box.append(compose.popover);
   layer.compose = compose;
   keep(draft);
-  place(layer);
+  stow('inspect', attached.inspect && JSON.stringify(attached.inspect));
+  display(layer, compose);
   area.focus();
+  return compose;
 };
 
 /**
-Aim a comment: the press, when none is held, and its release, into compose on `draft`.
+Aim a comment: the press, when none is held, and its release, into compose on `draft`, with what is `attached` to it.
 */
-const aimAt = (layer: Layer, draft: Draft): void => {
+const aimAt = (layer: Layer, draft: Draft, attached: Attached): Compose => {
   step(layer, 'press', 'aim');
-  open(layer, draft);
+  return open(layer, draft, attached);
+};
+
+/**
+A paint's image, or undefined when it failed: a failed paint leaves the comment without one.
+*/
+const landed = async (pending: Promise<string>): Promise<string | undefined> => {
+  try {
+    return await pending;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+Paint the viewport `rect` now, as the page looks as the box is released, by the element's `shoot`; the image joins `compose` when it lands, unless compose has closed or the paint failed.
+*/
+const capture = async (layer: Layer, compose: Compose, rect: Rect): Promise<void> => {
+  const image = await landed(layer.link.shoot(rect));
+  if (image === undefined || layer.compose !== compose) {
+    return;
+  }
+
+  compose.attached.image = image;
+  display(layer, compose);
 };
 
 /**
@@ -388,7 +493,8 @@ const composeAt = (layer: Layer, element: Element, { left, top }: Point): void =
     return;
   }
   enter(layer);
-  aimAt(layer, { left, selector: contextOf(element).selector, text: '', top });
+  const inspect = inspectOf(element, { left, top });
+  aimAt(layer, { left, selector: contextOf(element).selector, text: '', top }, { inspect });
 };
 
 /**
@@ -440,6 +546,16 @@ const spanOf = ({ left, top }: Point, event: PointerEvent): Span => ({
   left: Math.min(left, event.clientX),
   right: Math.max(left, event.clientX),
   top: Math.min(top, event.clientY),
+});
+
+/**
+The rectangle `span` by its place and size, as a painter takes it.
+*/
+const rectOf = ({ bottom, left, right, top }: Span): Rect => ({
+  height: bottom - top,
+  left,
+  top,
+  width: right - left,
 });
 
 /**
@@ -517,7 +633,7 @@ const swallow = (): void => {
 };
 
 /**
-The release of a drag aims a box, on the smallest element that holds it.
+The release of a drag aims a box, on the smallest element that holds it, asking that element for its state at the release; the box is painted as it is now, its image joining compose when it lands.
 */
 const onRelease = (layer: Layer, event: PointerEvent): void => {
   claim(layer, event);
@@ -527,12 +643,24 @@ const onRelease = (layer: Layer, event: PointerEvent): void => {
   }
   const span = spanOf(down, event);
   const holder = holding(down.target, span);
+  const rect = rectOf(span);
   swallow();
-  aimAt(layer, { ...boxOf(holder, span), selector: contextOf(holder).selector, text: '' });
+  const compose = aimAt(
+    layer,
+    { ...boxOf(holder, span), selector: contextOf(holder).selector, text: '' },
+    {
+      inspect: inspectOf(
+        holder,
+        pointOf(holder, { left: event.clientX, top: event.clientY }),
+        rect,
+      ),
+    },
+  );
+  void capture(layer, compose, rect);
 };
 
 /**
-A click while picking aims a point, at its place on the element under it; the page never sees the click.
+A click while picking aims a point, at its place on the element under it, asking the element for its state there; the page never sees the click.
 */
 const onPick = (layer: Layer, event: MouseEvent): void => {
   const target = pickable(layer, event);
@@ -541,11 +669,12 @@ const onPick = (layer: Layer, event: MouseEvent): void => {
   }
   event.preventDefault();
   event.stopPropagation();
-  aimAt(layer, {
-    ...pointOf(target, { left: event.clientX, top: event.clientY }),
-    selector: contextOf(target).selector,
-    text: '',
-  });
+  const point = pointOf(target, { left: event.clientX, top: event.clientY });
+  aimAt(
+    layer,
+    { ...point, selector: contextOf(target).selector, text: '' },
+    { inspect: inspectOf(target, point) },
+  );
 };
 
 /**
@@ -613,15 +742,17 @@ const listen = (layer: Layer): void => {
 };
 
 /**
-A draft the tab kept for this page, its element still there, opens compose again with its words.
+A draft the tab kept for this page, its element still there, opens compose again with its words, its image and its inspect; the page is not asked again.
 */
 const restore = (layer: Layer): void => {
   const kept = recall();
   if (!kept || !resolve(kept.selector)) {
     return;
   }
+  // read before `enter`, whose close forgets them
+  const attached = recallAttached();
   enter(layer);
-  aimAt(layer, kept);
+  aimAt(layer, kept, attached);
 };
 
 /**

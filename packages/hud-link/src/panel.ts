@@ -554,7 +554,19 @@ const headOf = (layer: Layer, thread: Thread, isExpanded: boolean): HTMLElement 
 };
 
 /**
-A thread's card in the rail: its head and, expanded, every message and the reply box. The pointer on it lights its pin.
+A box thread's image, fitted to the width, its URL read against the server's, over `http` where the server's is `ws`: a click does nothing, the browser's own image menu opens it. None for a thread without one.
+*/
+const imageOf = ({ link }: Layer, { image }: Thread): HTMLElement[] => {
+  const url = typeof image === 'string' ? URL.parse(image, link.server) : undefined;
+  if (!url) {
+    return [];
+  }
+  url.protocol = url.protocol.replace('ws', 'http');
+  return [make('img', ['shot', { alt: 'screenshot of the box', src: url.href }])];
+};
+
+/**
+A thread's card in the rail: its head and, expanded, its box's image, every message and the reply box. The pointer on it lights its pin.
 */
 const cardOf = (layer: Layer, thread: Thread): HTMLElement => {
   const { link } = layer;
@@ -568,7 +580,7 @@ const cardOf = (layer: Layer, thread: Thread): HTMLElement => {
   };
   const messages = messagesOf(thread).map((message) => messageOf(layer, thread, message));
   const expanded = isExpanded
-    ? [make('div', ['rthread'], ...messages, composerOf(layer, thread))]
+    ? [make('div', ['rthread'], ...imageOf(layer, thread), ...messages, composerOf(layer, thread))]
     : [];
   const card = make('section', ['card', {}, data], headOf(layer, thread, isExpanded), ...expanded);
   card.addEventListener('pointerenter', () => {
@@ -698,7 +710,7 @@ const scrolled = (layer: Layer, told: string): void => {
 };
 
 /**
-The popover: a bar with the thread's number, badge, where it is pinned and ✕; an unplaced thread's note; its messages, scrolled to the latest when one arrives; and the reply box.
+The popover: a bar with the thread's number, badge, where it is pinned and ✕; its box's image; an unplaced thread's note; its messages, scrolled to the latest when one arrives; and the reply box.
 */
 const drawPopover = (layer: Layer, thread: Thread | undefined): void => {
   const { popover, scroll } = layer;
@@ -715,6 +727,7 @@ const drawPopover = (layer: Layer, thread: Thread | undefined): void => {
   scroll.replaceChildren(...messages.map((message) => messageOf(layer, thread, message)));
   popover.replaceChildren(
     make('div', ['bar'], numberOf(layer, thread), badgeOf(thread), where, say('sp', ''), close),
+    ...imageOf(layer, thread),
     ...(isPlaced(thread) ? [] : [unplaced]),
     scroll,
     composerOf(layer, thread),

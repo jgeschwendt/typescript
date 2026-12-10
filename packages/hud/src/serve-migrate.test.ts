@@ -235,6 +235,32 @@ test('a store whose threads all have a turn, one still with the two receipts, is
   expect(rewritten?.messages).toMatchObject([{ author: 'user', id: 'two' }, { author: 'agent' }]);
 });
 
+test('a store whose thread still keeps its screenshot as `shot` is rewritten with it as `image`, the store as it was kept beside it, and the old wire still says it as `shot`', async () => {
+  const shot = `${directory}/shot.json`;
+  const url = '/__hud/shot/boxed.png';
+  const thread = { ...shaped, id: 'boxed', messages: [{ ...shaped.messages[0]!, id: 'boxed' }] };
+  expect([stale({ ...thread, shot: url }), migrate({ ...thread, shot: url })]).toEqual([
+    true,
+    { ...thread, image: url },
+  ]);
+  await Bun.write(shot, JSON.stringify([{ ...thread, shot: url }]));
+  const second = Bun.spawn(
+    ['bun', `${import.meta.dir}/serve.ts`, directory, '--port', '0', '--store', shot],
+    { stdout: 'pipe' },
+  );
+  const { value } = await second.stdout.getReader().read();
+  const decoder = new TextDecoder();
+  const [served] = /http:\/\/\S+\//u.exec(decoder.decode(value))!;
+  const response = await fetch(`${served}__hud/threads`);
+  const wired: (text: string) => { image?: string; shot?: string }[] = JSON.parse;
+  const [boxed] = wired(await response.text());
+  second.kill();
+  await second.exited;
+  expect([boxed?.shot, boxed?.image]).toEqual([url, undefined]);
+  expect(await Bun.file(`${shot}.bak`).json()).toEqual([{ ...thread, shot: url }]);
+  expect(await Bun.file(shot).json()).toEqual([{ ...thread, image: url }]);
+});
+
 test('the old wire still carries a state, derived from the fields', async () => {
   const response = await fetch(`${server.url.href}__hud/threads`);
   const threads = parse(await response.text());

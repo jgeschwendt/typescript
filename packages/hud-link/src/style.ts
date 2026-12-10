@@ -72,6 +72,16 @@ const css = `
 #compose[data-side="left"]::before { right: -13px; }
 #compose[data-side="none"]::before { display: none; }
 #compose[data-side="right"]::before { left: -13px; }
+#compose img {
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  box-sizing: border-box;
+  display: block;
+  height: 124px;
+  margin: 0 0 6px;
+  object-fit: contain;
+  width: 100%;
+}
 #compose textarea {
   background: color-mix(in srgb, var(--fg) 5%, var(--bg));
   border: 1px solid var(--line);
@@ -128,6 +138,8 @@ const css = `
 #panel .msg { border-top: 1px dashed var(--line); padding: 8px 0; }
 #panel .msg:first-child { border-top: 0; }
 #panel .msg[data-author="agent"] .meta b { color: var(--accent); }
+#panel .shot { border: 1px solid var(--line); border-radius: 2px; display: block; flex: none; margin: 8px 0 4px; max-width: 100%; }
+#popover .shot { margin: 8px 12px 0; max-width: calc(100% - 24px); }
 #panel .body { font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; white-space: pre-wrap; }
 #panel .ta {
   background: color-mix(in srgb, var(--fg) 5%, var(--bg));

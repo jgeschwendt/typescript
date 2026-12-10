@@ -1,5 +1,5 @@
 import type { Event } from '@jlg/hud-link/thread';
-import { type Write, isAgentRequest, isFrame, isWrite, parsed } from './guard.js';
+import { type Write, isAgentRequest, isFrame, isWrite, parsed, pngData } from './guard.js';
 import type { Inspect } from './mount.js';
 import {
   type Move,
@@ -76,7 +76,6 @@ mkdirSync(dirname(store), { recursive: true });
 const shots = `${store}.shots`;
 const shotPath = (id: string): string => `${shots}/${id}.png`;
 const shotName = /^(?<id>[\w-]+)\.png$/u;
-const pngData = /^data:image\/png;base64,(?<base64>[\w+/=]+)$/u;
 
 /**
 The store's threads in the thread machine's fields and `<hud-link-next>`'s shape (moves.ts `migrate`). A store from before either (a thread in the old wire's shape, a message with no id), or one still holding the user's own receipt (`seen`), is rewritten at once, the file as it was kept beside it as `<store>.bak`, written once and never over an earlier copy.
@@ -208,6 +207,19 @@ const agent = (
   );
 };
 
+/**
+The screenshot of an `open`, a PNG data URL, written beside the store, and its URL as the thread's `image`; none when the open has no PNG data URL.
+*/
+const stash = (id: string, data = ''): Pick<Stored, 'image'> => {
+  const base64 = pngData.exec(data)?.groups?.['base64'];
+  if (base64 === undefined) {
+    return {};
+  }
+  mkdirSync(shots, { recursive: true });
+  writeFileSync(shotPath(id), Buffer.from(base64, 'base64'));
+  return { image: `${routes.shot}${id}.png` };
+};
+
 // a write of the new wire answered: its status and nothing else, a refusal's too
 const answer = (status: number): Response => new Response(undefined, { headers, status });
 
@@ -222,14 +234,14 @@ const unasked = (action: Name, isHeld: boolean, index: number): number | undefin
 };
 
 /**
-A write as the user's move: the machine event of its action, its message by place for an edit and by the page's id for a reply, its pin the context and the point alone.
+A write as the user's move: the machine event of its action, its message by place for an edit and by the page's id for a reply, its pin the context, the point and the page's `inspect` alone, an anchor's `inspect` replacing the thread's.
 */
 const moveOf = (
-  { action, context, left, message, text: words, top }: Write,
+  { action, context, inspect, left, message, text: words, top }: Write,
   index: number,
 ): Move => ({
   author: 'user',
-  detail: { index, message, pin: { context, left, top }, text: words },
+  detail: { index, message, pin: { context, inspect, left, top }, text: words },
   event: kinds[action],
   name: action,
 });
@@ -250,16 +262,21 @@ const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
 };
 
 /**
-A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it, pinned at the point or the box it carries; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
+A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it, pinned at the point or the box it carries with the page's `inspect`, its `image` stashed beside the store as the old wire's screenshot is; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
 */
 const door = (bun: Bun.Server<string>, body: string): Response => {
   const write = parsed(body);
   if (!isWrite(write)) {
     return answer(400);
   }
-  const { action, context, height, id, left, message, page, top, width } = write;
+  const { action, context, height, id, image, inspect, left, message, page, top, width } = write;
   const held = threads.find((thread) => thread.id === id);
-  const thread = held ?? birth({ context, height, id, left, page, top, width });
+  const thread =
+    held ??
+    birth(
+      { context, height, id, inspect, left, page, top, width },
+      action === 'open' ? stash(id, image) : {},
+    );
   const index = thread.messages.findIndex((found) => found.id === message);
   const status = thread.page === page ? unasked(action, held !== undefined, index) : 404;
   return answer(status ?? taken(bun, thread, moveOf(write, index)));
@@ -376,19 +393,6 @@ const framing = ({ headers: sent, method }: Request): Response | undefined =>
     : undefined;
 
 /**
-The screenshot of an `open` frame written beside the store, and its URL; none when the frame has no PNG data URL.
-*/
-const stash = (id: string, data = ''): Pick<Stored, 'shot'> => {
-  const base64 = pngData.exec(data)?.groups?.['base64'];
-  if (base64 === undefined) {
-    return {};
-  }
-  mkdirSync(shots, { recursive: true });
-  writeFileSync(shotPath(id), Buffer.from(base64, 'base64'));
-  return { shot: `${routes.shot}${id}.png` };
-};
-
-/**
 A thread's screenshot from disk, 404 for any id that is not a thread's with one; the id's characters cannot name another path. A UUID's file never changes, so it caches for good.
 */
 const shotFile = async (pathname: string): Promise<Response | undefined> => {
@@ -399,7 +403,7 @@ const shotFile = async (pathname: string): Promise<Response | undefined> => {
     return undefined;
   }
   const file = Bun.file(shotPath(id));
-  return threads.some((thread) => thread.id === id && thread.shot !== undefined) &&
+  return threads.some((thread) => thread.id === id && thread.image !== undefined) &&
     (await file.exists())
     ? new Response(file, {
         headers: {

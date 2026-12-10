@@ -351,6 +351,27 @@ test("a pin dragged past the slop follows the pointer and, dropped on an element
   drop.mockRestore();
 });
 
+test('a re-pin asks the element it lands on what it knows, as aiming a comment does: a `hud:context` there at the point’s place in the viewport, whatever is attached sent as `inspect` with the `anchor`, replacing the thread’s', () => {
+  const target = query('main > p');
+  box(target, new DOMRect(100, 100, 200, 100));
+  const asked: unknown[] = [];
+  const listening = new AbortController();
+  target.addEventListener(
+    'hud:context',
+    ({ detail }) => {
+      asked.push(detail.point);
+      detail.attach({ camera: { zoom: 2 } });
+    },
+    { signal: listening.signal },
+  );
+  const element = start(thread('a', '#top'));
+  void element.anchor('a', target, { left: 25, top: 75 });
+  listening.abort();
+  void element.anchor('a', target, { left: 50, top: 50 });
+  expect(asked).toEqual([{ left: 150, top: 175 }]);
+  expect(wire.posted.map(({ inspect }) => inspect)).toEqual([{ camera: { zoom: 2 } }, undefined]);
+});
+
 test('a press that travels no further than the slop is no drag, and a pin dropped on hud itself or on nothing re-pins nothing: it returns to its place', () => {
   const drop = spyOn(document, 'elementFromPoint').mockReturnValue(query('h1'));
   const element = start(thread('a', '#top'));
