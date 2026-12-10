@@ -121,6 +121,11 @@ export default defineConfig({
         'no-unused-vars': ['error', { ...unused, varsIgnorePattern: '^_key$' }],
       },
     },
+    // run.ts discovers each group's file and takes its default export
+    {
+      files: ['bench/*.bench.ts'],
+      rules: { 'import/no-default-export': 'off' },
+    },
     // the bench imports src as tests do, and names schemas like the types they validate
     {
       files: ['bench/*.ts'],
@@ -137,8 +142,9 @@ export default defineConfig({
         'no-magic-numbers': 'off',
         // a round runs one side, or both in alternating order
         'no-nested-ternary': 'off',
-        // a fixture's return type is the literal it builds
+        // a fixture's return type is the literal it builds, inputs.ts's shared ones included
         'typescript/explicit-function-return-type': 'off',
+        'typescript/explicit-module-boundary-types': 'off',
         // a validator's job is the one assertion the rule forbids: checked `unknown` becomes `T`
         'typescript/no-unsafe-type-assertion': 'off',
         // the copy of verax a case runs is handed in as its module namespace

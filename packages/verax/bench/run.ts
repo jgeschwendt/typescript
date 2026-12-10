@@ -1,5 +1,6 @@
 // verax benchmark: every sample comes from a fresh process holding one case and one copy of verax;
 // two copies in one process measured up to 35% apart on identical code, the later-compiled slower
+import type { Bench } from './inputs.js';
 import type * as Verax from '../src/index.js';
 
 const argv = process.argv.slice(2);
@@ -8,6 +9,23 @@ const option = (name: string): string | undefined => {
   return at === -1 ? undefined : argv[at + 1];
 };
 const base = option('base');
+/**
+A saved run to compare against: weaker than `--base`, as nothing interleaves it, so drift between the two runs stays in Δ.
+*/
+const from = option('from');
+/**
+Percent a case may slow past its noise before the run exits 1.
+*/
+const limit = Number(option('fail-over') ?? Infinity);
+if (Number.isNaN(limit)) {
+  throw new TypeError('--fail-over takes a percent');
+}
+if (limit !== Infinity && base === undefined && from === undefined) {
+  throw new Error('--fail-over needs a baseline: --base or --from');
+}
+if (base !== undefined && from !== undefined) {
+  throw new Error('--base and --from each name the baseline: give one');
+}
 /**
 Milliseconds of sampling per case, every process together.
 */
@@ -33,203 +51,37 @@ if (typeof Bun === 'undefined') {
   });
 }
 
+const fs = process.getBuiltinModule('node:fs');
+const SUFFIX = '.bench.ts';
 /**
-`count` items, the last one `last` when given: an invalid input fails only at its end.
+Every `bench/<group>.bench.ts`, by group name, loaded in every process: the warm-up runs every schema.
 */
-const fill = (count: number, item: (at: number) => unknown, last?: unknown): unknown[] => {
-  const items = Array.from({ length: count }, (_, at) => item(at));
-  if (last !== undefined) {
-    items[count - 1] = last;
-  }
-  return items;
-};
-
-const chain = (depth: number, note: unknown): unknown =>
-  depth === 0 ? { next: null, note } : { next: chain(depth - 1, note), note: `n${depth}` };
-
-const flat = (at: number) => ({
-  active: at % 2 === 0,
-  age: 20 + (at % 50),
-  email: `user${at}@example.com`,
-  id: `u${at}`,
-  name: `User ${at}`,
-  score: at * 1.5,
-});
-
-const item = (at: number) => ({
-  discount: at % 3 === 0 ? null : 0.1,
-  note: at % 2 === 0 ? undefined : `note ${at}`,
-  price: 9.99 + at,
-  quantity: at + 1,
-  sku: `sku-${at}`,
-  status: at % 4 === 0 ? 'BACKORDER' : 'IN_STOCK',
-});
-
-const order = (last?: unknown) => ({
-  customer: { id: 'c1', name: 'Customer' },
-  id: 'o1',
-  items: fill(20, item, last),
-  placedAt: '2026-11-23T00:00:00Z',
-});
-
-const TAGS = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'] as const;
-
-const tagged = (at: number) => ({ __typename: TAGS[at % TAGS.length], id: `t${at}`, value: at });
-
-const untagged = (at: number) =>
-  [at, `s${at}`, { x: at, y: -at }, { height: at, width: at + 1 }][at % 4];
-
-const wide = (zip: unknown) => ({
-  age: 40,
-  city: 'Springfield',
-  country: 'US',
-  email: 'wide@example.com',
-  first: 'Ada',
-  last: 'Lovelace',
-  phone: '555-0100',
-  street: '1 Main St',
-  tier: 'GOLD',
-  zip,
-});
+const benches = await Promise.all(
+  fs
+    .readdirSync(import.meta.dirname)
+    .filter((file) => file.endsWith(SUFFIX))
+    .map((file) => file.slice(0, -SUFFIX.length))
+    .toSorted((left, right) => left.localeCompare(right))
+    .map(async (group) => {
+      const bench = (await import(`./${group}${SUFFIX}`)) as { default: Bench };
+      return [group, bench.default] as const;
+    }),
+);
 
 /**
 Every case as a call, each group's schema run through each verb on its valid and its invalid input; built from the copy it measures, whose WeakMaps know only its own schemas.
 */
 const cases = (verax: typeof Verax) => {
-  type Linked = {
-    next: Linked | null;
-    note?: string | undefined;
-  };
-  const {
-    coerce,
-    enums,
-    float,
-    id,
-    int,
-    list,
-    literal,
-    nullable,
-    object,
-    optional,
-    record,
-    refine,
-    string,
-    tuple,
-    union,
-  } = verax;
-  const Flat = object('Flat', {
-    active: verax.boolean(),
-    age: int(),
-    email: string(),
-    id: id(),
-    name: string(),
-    score: float(),
-  });
-  const Node: Verax.Schema<Linked> = object('Node', {
-    get next() {
-      return nullable(Node);
-    },
-    note: optional(string()),
-  });
-  const groups: readonly (readonly [string, Verax.Schema, unknown, unknown])[] = [
-    ['coerce', list(coerce(int(), Number)), fill(100, String), fill(100, String, 'x')],
-    ['flat', Flat, flat(1), { ...flat(1), age: 1.5 }],
-    ['list-int', list(int()), fill(1000, (at) => at), fill(1000, (at) => at, 1.5)],
-    ['list-string', list(string()), fill(1000, (at) => `s${at}`), fill(1000, (at) => `s${at}`, 1)],
-    [
-      'nested',
-      object('Order', {
-        customer: object('Customer', { id: id(), name: string() }),
-        id: id(),
-        items: list(
-          object('Item', {
-            discount: nullable(float()),
-            note: optional(string()),
-            price: float(),
-            quantity: int(),
-            sku: id(),
-            status: enums('Status', ['BACKORDER', 'IN_STOCK']),
-          }),
-        ),
-        placedAt: string(),
-      }),
-      order(),
-      order({ ...item(19), status: 'GONE' }),
-    ],
-    [
-      'record',
-      record(float()),
-      Object.fromEntries(fill(100, (at) => [`k${at}`, at / 2]) as [string, unknown][]),
-      Object.fromEntries(
-        fill(100, (at) => [`k${at}`, at / 2], ['k99', 'x']) as [string, unknown][],
-      ),
-    ],
-    ['recursive', Node, chain(50, 'end'), chain(50, 0)],
-    [
-      'refine',
-      refine(Flat, 'Expected a name', (each) => each.name.length > 0),
-      flat(2),
-      { ...flat(2), name: '' },
-    ],
-    [
-      'reordered',
-      object('Wide', {
-        age: int(),
-        city: string(),
-        country: string(),
-        email: string(),
-        first: string(),
-        last: string(),
-        phone: string(),
-        street: string(),
-        tier: enums('Tier', ['GOLD', 'SILVER']),
-        zip: string(),
-      }),
-      wide('00001'),
-      wide(1),
-    ],
-    [
-      'tagged',
-      list(
-        union(
-          'Tagged',
-          TAGS.map((tag) => object(tag, { __typename: literal(tag), id: id(), value: int() })),
-        ),
-      ),
-      fill(60, tagged),
-      fill(60, tagged, { ...tagged(59), value: 'x' }),
-    ],
-    [
-      'tuple',
-      tuple([verax.boolean(), int(), string(), id(), string(), float()]),
-      Object.values(flat(1)),
-      [...Object.values(flat(1)).slice(0, 5), 'x'],
-    ],
-    [
-      'tuple-rows',
-      list(tuple([id(), tuple([float(), float()])])),
-      fill(100, (at) => [`p${at}`, [at, -at]]),
-      fill(100, (at) => [`p${at}`, [at, -at]], ['p99', [0, 'x']]),
-    ],
-    [
-      'untagged',
-      list(
-        union('Untagged', [
-          int(),
-          string(),
-          object('Point', { x: int(), y: int() }),
-          object('Size', { height: int(), width: int() }),
-        ]),
-      ),
-      fill(100, untagged),
-      fill(100, untagged, { height: 1 }),
-    ],
-  ];
+  const { float, id, int, list, nullable, optional, record, string } = verax;
+  const groups = benches.map(([group, build]) => [group, build(verax)] as const);
   // every verb runs every schema, beside more lists and records of leaves, before any is measured:
   // an app's call sites see many schemas, and a case measured as the only one run would flatter it
-  const lists = [fill(100, (at) => at), fill(100, String)];
+  const lists = [
+    Array.from({ length: 100 }, (_, at) => at),
+    Array.from({ length: 100 }, (_, at) => String(at)),
+  ];
   const warm: (readonly [Verax.Schema, unknown])[] = [
-    ...groups.flatMap(([, schema, valid, invalid]) => [
+    ...groups.flatMap(([, [schema, valid, invalid]]) => [
       [schema, valid] as const,
       [schema, invalid] as const,
     ]),
@@ -251,7 +103,7 @@ const cases = (verax: typeof Verax) => {
       }
     }
   }
-  return groups.flatMap(([name, schema, valid, invalid]) => {
+  return groups.flatMap(([name, [schema, valid, invalid]]) => {
     if (!verax.is(valid, schema) || verax.is(invalid, schema)) {
       throw new Error(`${name}: inputs are not one valid, one invalid`);
     }
@@ -366,9 +218,22 @@ if (only === undefined) {
   const all = await load('work');
   const names = all.map(({ name }) => name).filter((name) => name.includes(filter));
   const width = Math.max(...names.map((name) => name.length));
-  const columns = base === undefined ? ['ns/op', 'min', '±'] : ['base', 'work', 'min', 'Δ', '±'];
+  const hasBaseline = base !== undefined || from !== undefined;
+  const columns = hasBaseline ? ['base', 'work', 'min', 'Δ', '±'] : ['ns/op', 'min', '±'];
+  // a saved row's center and standard error, from `ns` alone or the `work` side of an A/B; its noise is twice the error
+  const saved = new Map(
+    (
+      JSON.parse(from === undefined ? '[]' : fs.readFileSync(from, 'utf8')) as {
+        name: string;
+        noise: number;
+        ns?: number;
+        work?: number;
+      }[]
+    ).map((row) => [row.name, [row.work ?? row.ns, row.noise / 2] as const]),
+  );
   write(`${'case'.padEnd(width)}${columns.map((column) => cell(column)).join('')}`);
   const results = [];
+  const over = [];
   for (const name of names) {
     const means = { base: [] as number[], work: [] as number[] };
     let min = Infinity;
@@ -384,16 +249,24 @@ if (only === undefined) {
       }
     }
     const [work, error] = center(means.work);
-    if (base === undefined) {
+    const [before, spread] =
+      base === undefined ? (saved.get(name) ?? [undefined, 0]) : center(means.base);
+    if (!hasBaseline) {
       // twice the standard error: a later run outside it differs
       results.push({ min, name, noise: 2 * error, ns: work });
       write(`${name.padEnd(width)}${cell(work)}${cell(min)}${cell(percent(2 * error))}`);
+    } else if (before === undefined) {
+      write(
+        `${name.padEnd(width)}${['—', work, min, '—', '—'].map((value) => cell(value)).join('')}`,
+      );
     } else {
-      const [before, spread] = center(means.base);
       const delta = work / before - 1;
       // twice the standard error of the ratio: a delta inside it is noise
       const noise = 2 * Math.hypot(error, spread);
       results.push({ base: before, delta, min, name, noise, work });
+      if (delta > noise + limit / 100) {
+        over.push(`${name}: Δ +${percent(delta)} over ± ${percent(noise)} + ${limit}%`);
+      }
       const values = [
         before,
         work,
@@ -406,11 +279,12 @@ if (only === undefined) {
   }
   const json = option('json');
   if (json !== undefined) {
-    const text = JSON.stringify(results, undefined, 2);
-    await (typeof Bun === 'undefined'
-      ? process.getBuiltinModule('node:fs').promises.writeFile(json, text)
-      : Bun.write(json, text));
+    fs.writeFileSync(json, JSON.stringify(results, undefined, 2));
   }
+  for (const line of over) {
+    write(line);
+  }
+  process.exitCode = over.length === 0 ? 0 : 1;
 } else {
   write(JSON.stringify(await measure(only, option('side') ?? 'work')));
 }
