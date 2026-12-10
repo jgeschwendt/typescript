@@ -19,8 +19,6 @@ Bun builds, tsrs checks: `bun build` bundles the one browser script into `docs/b
 
 One file, one mount: `link.js` mounts itself only when the page's own `<script type="module" src>` points at its URL (the one-line install), its `data-server` the server (empty: the page's own host; the install snippet always carries one, since without a server there are no threads, since 2026-12-01 · "shouldn't we specify data-server"); imported, it waits for the caller's `mount(options)`. Never both: a page never mounts twice. (since 2026-12-01 · "i don't like this double mount call"; "i still want to programmatically call mount")
 
-The tag is `<hud-link>`; hud's old layer, until it goes, answers to `<hud-link-old>`, so the two never share an element.
-
 No member restates the platform: the open shadow root is `shadowRoot`, never a `root` alias. (since 2026-12-01 · "does the element need the root property or is this part of the web component")
 
 The spec is the test and the test is the spec: each test's name is a sentence of the contract, and the docs page renders every one, ✓ or ✗, from the JUnit report `build` writes (`docs/build/spec.xml`) — no hand-written spec beside the tests. (since 2026-12-01 · "the spec is the test and the test is the spec")
