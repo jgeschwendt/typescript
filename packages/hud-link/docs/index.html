@@ -1511,7 +1511,7 @@
     </main>
 
     <!-- this page installs hud with the one line, from its own build of the same file -->
-    <script src="build/link.js" type="module"></script>
+    <script data-hud src="build/link.js" type="module"></script>
     <script type="module">
       /* the Pins section: module scripts run in order, so by now link.js has mounted, with no server. The page fakes
          one on a host of its own and points its element there: the pins it draws are real ones. Each socket is sent

@@ -271,11 +271,19 @@ const client = `<script type="module" src="${routes.client}"></script>`;
 const shell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}iframe{border:0;display:block;height:100%;width:100%}</style></head><body><hud-link server shell></hud-link>${client}</body></html>`;
 // a page that loads hud itself, `<hud-link>` and a `data-hud` script: the server marks the host served and puts its own build, or under the shell nothing, in the script's place
 const owned = /<script\b[^>]*\bdata-hud\b[^>]*><\/script>/u;
+// `--layer next`: each page gets `<hud-link-next>` on this server's door, never the old layer or its shell; a page that
+// loads hud itself (`data-hud`) keeps its own element. The reload socket's changed path reloads the page whole.
+const isNext = option('layer') === 'next';
+const nextClient = `<script data-server="${routes.link}" src="${routes.next}" type="module"></script>`;
+const reloader = `<script type="module">new WebSocket(new URL('${routes.reload}', location.href.replace(/^http/u, 'ws'))).addEventListener('message', () => location.reload());</script>`;
 
 /**
 The page with its `<hud-link server>`: for the shell's frame the element alone, where the page's scripts meet the layer above them; for a client that does not say what it loads the page for (no `Sec-Fetch-Dest`: curl, an old browser), the layer's script too, the page reloading whole as it did before the shell.
 */
 const inject = (html: string, { headers: sent }: Request): string => {
+  if (isNext) {
+    return html.replace('</body>', () => `${owned.test(html) ? '' : nextClient}${reloader}</body>`);
+  }
   const script = sent.get('sec-fetch-dest') === 'iframe' ? '' : client;
   return owned.test(html)
     ? html.replace(owned, () => script).replace(/<hud-link(?=[\s>])/u, '<hud-link server')
@@ -335,6 +343,14 @@ const bundle = async (): Promise<Response> => {
   const { outputs } = await Bun.build({ entrypoints: [`${import.meta.dir}/client.ts`] });
   return new Response(outputs[0], { headers });
 };
+// `<hud-link-next>` for the browser, built from hud-link's source on each request, as the old layer is
+const nextBundle = async (): Promise<Response> => {
+  const { outputs } = await Bun.build({
+    entrypoints: [Bun.resolveSync('@jlg/hud-link/link', import.meta.dir)],
+    target: 'browser',
+  });
+  return new Response(outputs[0], { headers });
+};
 const serveFile = async (request: Request, { pathname }: URL): Promise<Response> => {
   const file = Bun.file(join(root, pathname.endsWith('/') ? `${pathname}index.html` : pathname));
   if (!(await file.exists())) {
@@ -348,7 +364,7 @@ const serveFile = async (request: Request, { pathname }: URL): Promise<Response>
 The shell, for a tab's own navigation (`Sec-Fetch-Dest: document`, a GET): whatever the path holds, since the frame under it asks for the same URL and is told apart by that header, the upstream seeing one request and the same path.
 */
 const framing = ({ headers: sent, method }: Request): Response | undefined =>
-  method === 'GET' && sent.get('sec-fetch-dest') === 'document'
+  !isNext && method === 'GET' && sent.get('sec-fetch-dest') === 'document'
     ? new Response(shell, { headers: { ...headers, 'content-type': 'text/html;charset=utf-8' } })
     : undefined;
 
@@ -444,6 +460,7 @@ const inspecting = async ({ searchParams: query }: URL): Promise<Response> => {
 const pages: Record<string, (url: URL) => Promise<Response> | Response> = {
   [routes.client]: bundle,
   [routes.inspect]: inspecting,
+  [routes.next]: nextBundle,
   [routes.threads]: () =>
     Response.json(
       threads.map((thread) => wire(thread)),

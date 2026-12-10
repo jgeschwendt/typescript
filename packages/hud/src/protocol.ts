@@ -12,6 +12,7 @@ const routes = {
   inspect: '/__hud/inspect',
   link: '/__hud/link',
   move: '/__hud/move',
+  next: '/__hud/next.js',
   open: '/__hud/open',
   read: '/__hud/read',
   reload: '/__hud/reload',
