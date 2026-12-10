@@ -1701,6 +1701,11 @@
             frame instead. It opens on every load, a reply being written lives only until a reload,
             and a card click scrolls the thread's element into view
           </li>
+          <li>
+            ㉗ under <code class="code">--layer next</code> every page a tab navigates to is framed,
+            as the old shell did, but a page that loads hud itself; the framed page holds no hud
+            element, and its scripts reach hud through <code class="code">window.parent</code>
+          </li>
         </ol>
         <p class="docs-note">
           Reads ride the socket, but for ㉒'s count of the pages, one
