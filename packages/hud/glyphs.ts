@@ -38,5 +38,5 @@ const outlines = new Map(${JSON.stringify([...outline('0123456789'), ...outline(
 
 export { outlines };
 `;
-// hud-link's pins draw them
-await Bun.write(`${import.meta.dir}/../hud-link/src/outlines.ts`, generated);
+// the pins draw them
+await Bun.write(`${import.meta.dir}/src/outlines.ts`, generated);

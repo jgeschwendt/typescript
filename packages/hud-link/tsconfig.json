@@ -1,5 +1,0 @@
-{
-  "extends": "@jlg/tsconfig",
-  "compilerOptions": { "noEmit": true, "types": ["bun"] },
-  "include": ["src"]
-}

@@ -1,4 +1,3 @@
-import { type Event, stateOf } from '@jlg/hud-link/thread';
 import { type Write, isAgentRequest, isWrite, parsed, pngData } from './guard.js';
 import {
   type Move,
@@ -23,6 +22,7 @@ import {
   routes,
   token,
 } from './protocol.js';
+import { type Event, stateOf } from './thread.js';
 
 // an agent's move: the effect it leaves (moves.ts; `reopen` none, a thread's `open` being its first message) and its event
 type Route = [name: AgentMove | 'reopen', event: Event];
@@ -342,10 +342,10 @@ const relay = async (request: Request, { pathname, search }: URL): Promise<Respo
   });
 };
 
-// `<hud-link>` for the browser, built from hud-link's source on each request
+// `<hud-link>` for the browser, built from its source beside this file on each request
 const bundle = async (): Promise<Response> => {
   const { outputs } = await Bun.build({
-    entrypoints: [Bun.resolveSync('@jlg/hud-link/link', import.meta.dir)],
+    entrypoints: [`${import.meta.dir}/link.ts`],
     target: 'browser',
   });
   return new Response(outputs[0], { headers });

@@ -50,7 +50,7 @@ test('the shell’s element frames the page it was asked for and outlives its re
   const parser = new DOMParser();
   const parsed = parser.parseFromString(html.replace(/<script.+script>/u, ''), 'text/html');
   document.body.replaceChildren(...parsed.body.childNodes);
-  const { mount } = await import('@jlg/hud-link/link');
+  const { mount } = await import('./link.js');
   const element = document.querySelector('hud-link')!;
   const viewed = async (): Promise<unknown> =>
     new Promise((done) => {

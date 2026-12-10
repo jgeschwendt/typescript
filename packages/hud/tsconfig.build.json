@@ -1,6 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "noEmit": false, "outDir": "dist", "rootDir": "src", "types": [] },
-  "exclude": ["src/*.test.ts", "src/guard.ts", "src/moves.ts", "src/serve.ts"],
-  "include": ["src"]
+  "include": ["src/index.ts", "src/protocol.ts"]
 }
