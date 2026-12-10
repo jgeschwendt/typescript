@@ -56,8 +56,6 @@ Bun.argv.splice(
   2,
   Infinity,
   `http://127.0.0.1:${origin.port}/ignored`,
-  '--layer',
-  'old',
   '--port',
   '0',
   '--watch',
@@ -82,12 +80,12 @@ test('relays the upstream: html injected, other types untouched, redirects and 4
     get('docs'),
     get('nope'),
     get('docs/', { method: 'HEAD' }),
-    get('__hud/client.js'),
+    get('__hud/link.js'),
     get('/x'),
   ]);
   expect(slashes.status).toBe(404);
-  expect(await page.text()).toBe(
-    '<html><body><p>docs</p><hud-link-old server></hud-link-old><script type="module" src="/__hud/client.js"></script></body></html>',
+  expect(await page.text()).toStartWith(
+    '<html><body><p>docs</p><script data-server="/__hud/link" src="/__hud/link.js" type="module"></script>',
   );
   expect([
     page.status,
@@ -101,8 +99,7 @@ test('relays the upstream: html injected, other types untouched, redirects and 4
   expect([redirect.status, redirect.headers.get('location')]).toEqual([308, '/docs/']);
   expect([gone.status, await gone.text()]).toEqual([404, 'gone']);
   expect(head.status).toBe(200);
-  const script = await client.text();
-  expect(script.includes('/__hud/ws')).toBe(true);
+  expect(await client.text()).toContain('"hud-link"');
   expect(seen.toSorted((left, right) => left.localeCompare(right))).toEqual([
     'GET /data.json',
     'GET /docs',
@@ -113,32 +110,27 @@ test('relays the upstream: html injected, other types untouched, redirects and 4
   ]);
 });
 
-test('the shell is served without asking the upstream, which sees the frame’s request on the same path', async () => {
+test('a tab’s navigation gets the shell in the page’s place, and the frame under it the page alone, the upstream asked for the same path each time', async () => {
   const before = seen.length;
   const shell = await get('docs/?a=2', { headers: { 'sec-fetch-dest': 'document' } });
-  expect(await shell.text()).toContain('<hud-link-old server shell></hud-link-old>');
-  expect(seen.slice(before)).toEqual([]);
+  expect(await shell.text()).toContain('<hud-link server="/__hud/link" shell></hud-link>');
   const page = await get('docs/?a=2', { headers: { 'sec-fetch-dest': 'iframe' } });
   expect([await page.text(), seen.slice(before)]).toEqual([
-    '<html><body><p>docs</p><hud-link-old server></hud-link-old></body></html>',
-    ['GET /docs/?a=2'],
+    '<html><body><p>docs</p></body></html>',
+    ['GET /docs/?a=2', 'GET /docs/?a=2'],
   ]);
 });
 
 test('the default store is slugged from the upstream host:port', async () => {
-  const socket = new WebSocket(`${base.replace('http', 'ws')}__hud/ws`);
-  await new Promise((done) => {
-    socket.addEventListener('open', done);
-  });
-  socket.send(JSON.stringify({ name: 'open', page: '/', selector: 'p', text: 'hi', x: 1, y: 2 }));
+  const context = { label: 'docs', selector: 'p', tag: 'p' };
+  const body = { action: 'open', context, id: crypto.randomUUID(), page: '/', text: 'hi' };
+  const { status } = await get('__hud/link', { body: JSON.stringify(body), method: 'POST' });
   const file = Bun.file(`${directory}/state/hud/127.0.0.1-${origin.port}.json`);
-  await Bun.sleep(50);
-  socket.close();
-  expect(await file.exists()).toBe(true);
+  expect([status, await file.exists()]).toEqual([204, true]);
 });
 
-test('only --watch dirs are watched upstream; a change is a reload frame', async () => {
-  const socket = new WebSocket(`${base.replace('http', 'ws')}__hud/ws`);
+test('only --watch dirs are watched upstream; a change is its path on the reload socket', async () => {
+  const socket = new WebSocket(`${base.replace('http', 'ws')}__hud/reload`);
   const frames: string[] = [];
   socket.addEventListener('message', ({ data }) => {
     frames.push(String(data));
@@ -147,7 +139,7 @@ test('only --watch dirs are watched upstream; a change is a reload frame', async
   await Bun.write(`${watched}/site.css`, 'p {}');
   await Bun.sleep(150);
   socket.close();
-  expect(frames.slice(1)).toEqual(['{"reload":"site.css"}']);
+  expect(frames).toEqual(['site.css']);
 });
 
 const foreign = 'http://evil.example';

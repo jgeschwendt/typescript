@@ -1,6 +1,5 @@
-import type { Event } from '@jlg/hud-link/thread';
-import { type Write, isAgentRequest, isFrame, isWrite, parsed, pngData } from './guard.js';
-import type { Inspect } from './mount.js';
+import { type Event, stateOf } from '@jlg/hud-link/thread';
+import { type Write, isAgentRequest, isWrite, parsed, pngData } from './guard.js';
 import {
   type Move,
   type Old,
@@ -10,29 +9,21 @@ import {
   kinds,
   migrate,
   opened,
-  owner,
-  pinned,
   queued,
-  refused,
   stale,
-  stateOf,
   apply as step,
-  wire,
 } from './moves.js';
 import {
   type AgentMove,
   type AgentRequest,
-  type Answer,
-  type Detail,
+  type AgentResponse,
   type Name,
-  type Push,
   type Refusal,
   type WatchLine,
   routes,
   token,
 } from './protocol.js';
 
-type Reply = Inspect | null | undefined;
 // an agent's move: the effect it leaves (moves.ts; `reopen` none, a thread's `open` being its first message) and its event
 type Route = [name: AgentMove | 'reopen', event: Event];
 
@@ -43,10 +34,8 @@ const { dirname, join, resolve } = process.getBuiltinModule('node:path');
 // a burst of file events becomes one frame per path after this many milliseconds
 const debounce = 50;
 const headers = { 'cache-control': 'no-store' };
-const channels = new Set<string>([routes.reload, routes.watch, routes.ws]);
+const channels = new Set<string>([routes.reload, routes.watch]);
 const load: (text: string) => Old[] = JSON.parse;
-// every frame a browser is sent is one of the protocol's
-const push = (frame: Push): string => JSON.stringify(frame);
 // Bun's WebSocket takes headers; lib DOM types its constructor without them
 const construct: (
   target: typeof WebSocket,
@@ -56,8 +45,6 @@ const option = (name: string): string | undefined =>
   Bun.argv.find((_argument, index, argv) => argv[index - 1] === `--${name}`);
 const options = (name: string): string[] =>
   Bun.argv.flatMap((argument, index, argv) => (argv[index - 1] === `--${name}` ? [argument] : []));
-// an inspect request gets this long to be answered by the tab (milliseconds)
-const inspectTimeout = Number(option('inspect-timeout') ?? 2000);
 // the other origins whose pages may reach `<hud-link>`'s way in, each `--origin <url>`
 const allowed = new Set(
   options('origin').map((url) => {
@@ -78,7 +65,7 @@ const shotPath = (id: string): string => `${shots}/${id}.png`;
 const shotName = /^(?<id>[\w-]+)\.png$/u;
 
 /**
-The store's threads in the thread machine's fields and `<hud-link>`'s shape (moves.ts `migrate`). A store from before either (a thread in the old wire's shape, a message with no id), or one still holding the user's own receipt (`seen`), is rewritten at once, the file as it was kept beside it as `<store>.bak`, written once and never over an earlier copy.
+The store's threads in the thread machine's fields and `<hud-link>`'s shape (moves.ts `migrate`). A store from before either (a thread with a `selector`, `x`, `y` and context string, a message with no id), or one still holding the user's own receipt (`seen`), is rewritten at once, the file as it was kept beside it as `<store>.bak`, written once and never over an earlier copy.
 */
 const threads: Stored[] = [];
 const save = (): void => {
@@ -132,34 +119,22 @@ const apply = (thread: Stored, move: Move): Outcome => {
   return outcome;
 };
 
-// the threads frame of the old wire: every thread in that wire's shape, each with its derived `state`
-const framed = (): string => push(threads.map((thread) => wire(thread)));
-
 // the channel of `<hud-link>`'s sockets on `page`, a socket's data and its topic: the route and the page
 const doorway = `${routes.link}?page=`;
 const doorOf = (page: string): string => `${doorway}${page}`;
-// the state frame of the new wire: the threads of `page`, as stored
+// the state frame of `<hud-link>`'s socket: the threads of `page`, as stored
 const paged = (page: string): string =>
   JSON.stringify(threads.filter((thread) => thread.page === page));
 
 /**
-Persist what `outcome` left of the `moved` threads: publish the threads to every old browser, each changed thread, whole, to the new sockets on its page (the page's state for a deleted one) and the lines to every watch; returns the old wire's threads frame.
+Persist what `outcome` left of `thread`: publish it, whole, to the sockets on its page (the page's state for a deleted one) and the lines to every watch.
 */
-const commit = (
-  to: Bun.Server<string> | Bun.ServerWebSocket<string>,
-  { gone, lines }: Outcome,
-  moved: Stored[],
-): string => {
-  const frame = framed();
+const commit = (bun: Bun.Server<string>, { gone, lines }: Outcome, thread: Stored): void => {
   save();
-  to.publish(routes.ws, frame);
-  for (const thread of moved) {
-    to.publish(doorOf(thread.page), gone === true ? paged(thread.page) : JSON.stringify(thread));
-  }
+  bun.publish(doorOf(thread.page), gone === true ? paged(thread.page) : JSON.stringify(thread));
   for (const line of lines) {
-    to.publish(routes.watch, line);
+    bun.publish(routes.watch, line);
   }
-  return frame;
 };
 
 // the agent's moves, each one event of the thread machine: on an unread thread only its read is taken
@@ -199,10 +174,14 @@ const agent = (
   if (outcome.error !== undefined) {
     return fail(409, outcome.error);
   }
-  commit(bun, outcome, [thread]);
-  // the old wire answers a delete with the thread it deleted, said so in its `state`
+  commit(bun, outcome, thread);
+  // a delete is answered with the thread it deleted, said so in its `status`
   return Response.json(
-    { ...wire(thread), moved, ...(outcome.gone === true && { state: 'deleted' }) },
+    {
+      ...thread,
+      moved,
+      ...(outcome.gone === true && { status: 'deleted' }),
+    } satisfies AgentResponse,
     { headers },
   );
 };
@@ -247,7 +226,7 @@ const moveOf = (
 });
 
 /**
-The user's `move` of `thread` through the machine, a new thread's `open` joining the store: 204, what it changed reaching every way in as an old socket's move does; 409 when the machine refuses it, or it edits the agent's message.
+The user's `move` of `thread` through the machine, a new thread's `open` joining the store: 204, what it changed reaching its page's sockets and every watch; 409 when the machine refuses it, or it edits the agent's message.
 */
 const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
   const outcome = apply(thread, move);
@@ -257,12 +236,12 @@ const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
   if (move.name === 'open') {
     threads.push(thread);
   }
-  commit(bun, outcome, [thread]);
+  commit(bun, outcome, thread);
   return 204;
 };
 
 /**
-A write of `<hud-link>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it, pinned at the point or the box it carries with the page's `inspect`, its `image` stashed beside the store as the old wire's screenshot is; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
+A write of `<hud-link>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it, pinned at the point or the box it carries with the page's `inspect`, its `image` stashed beside the store; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
 */
 const door = (bun: Bun.Server<string>, body: string): Response => {
   const write = parsed(body);
@@ -285,46 +264,17 @@ const door = (bun: Bun.Server<string>, body: string): Response => {
 const missing = (): Response => new Response('not found', { headers, status: 404 });
 // a page that loads hud itself: a `data-hud` script, beside its own element
 const owned = /<script\b[^>]*\bdata-hud\b[^>]*><\/script>/u;
-/**
-Whether `--layer` asks for the old `<hud-link-old>` instead of `<hud-link>`, the default; any other value fails the start.
-*/
-const isOldLayer = (layer = option('layer')): boolean => {
-  if (layer !== undefined && layer !== 'old') {
-    throw new Error(`@jlg/hud: --layer takes old, not ${layer}`);
-  }
-  return layer === 'old';
-};
-const oldLayer = isOldLayer();
 // `<hud-link>` on this server's door. A tab navigating to a page gets the shell, whose element frames that same URL and
 // holds the reload socket; a page that loads hud itself (`data-hud`) keeps its own element, unframed, and the reload
 // socket's changed path reloads it whole.
 const client = `<script data-server="${routes.link}" src="${routes.script}" type="module"></script>`;
 const shell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}</style></head><body><hud-link server="${routes.link}" shell></hud-link>${client}</body></html>`;
 const reloader = `<script type="module">new WebSocket(new URL('${routes.reload}', location.href.replace(/^http/u, 'ws'))).addEventListener('message', () => location.reload());</script>`;
-// `--layer old`: what a tab navigating to any page gets, the old layer alone, which frames that same URL under itself
-// and outlives its reloads; a page that loads the old layer itself has its host marked served and the server's own
-// build, or under the shell nothing, in its script's place
-const oldClient = `<script type="module" src="${routes.client}"></script>`;
-const oldShell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}iframe{border:0;display:block;height:100%;width:100%}</style></head><body><hud-link-old server shell></hud-link-old>${oldClient}</body></html>`;
 
 /**
-Under `--layer old`, the page with its `<hud-link-old server>`: for the shell's frame the element alone, where the page's scripts meet the layer above them; for a client that does not say what it loads the page for (no `Sec-Fetch-Dest`: curl, an old browser), the layer's script too, the page reloading whole as it did before the shell.
+What a page's HTML becomes: for a tab's own navigation (`Sec-Fetch-Dest: document`, a `GET`) the shell in its place, but for a page that loads hud itself; for the shell's frame (`iframe`) the page alone, its own hud script dropped, no element and no script, the shell driving its reload; for anything else (a `data-hud` page navigated to, or no `Sec-Fetch-Dest`: curl, an old browser) the page with `<hud-link>`'s script, unless it loads hud itself, and the reload script.
 */
-const injectOld = (html: string, { headers: sent }: Request): string => {
-  const script = sent.get('sec-fetch-dest') === 'iframe' ? '' : oldClient;
-  return owned.test(html)
-    ? html.replace(owned, () => script).replace(/<hud-link-old(?=[\s>])/u, '<hud-link-old server')
-    : html.replace('</body>', () => `<hud-link-old server></hud-link-old>${script}</body>`);
-};
-
-/**
-What a page's HTML becomes: for a tab's own navigation (`Sec-Fetch-Dest: document`, a `GET`) the shell in its place, but for a page that loads hud itself; for the shell's frame (`iframe`) the page alone, its own hud script dropped, no element and no script, the shell driving its reload; for anything else (a `data-hud` page navigated to, or no `Sec-Fetch-Dest`: curl, an old browser) the page with `<hud-link>`'s script, unless it loads hud itself, and the reload script. Under `--layer old`, `injectOld`.
-*/
-const inject = (html: string, request: Request): string => {
-  if (oldLayer) {
-    return injectOld(html, request);
-  }
-  const { headers: sent, method } = request;
+const inject = (html: string, { headers: sent, method }: Request): string => {
   const destination = sent.get('sec-fetch-dest');
   const isOwned = owned.test(html);
   if (destination === 'iframe') {
@@ -392,11 +342,7 @@ const relay = async (request: Request, { pathname, search }: URL): Promise<Respo
   });
 };
 
-const oldBundle = async (): Promise<Response> => {
-  const { outputs } = await Bun.build({ entrypoints: [`${import.meta.dir}/client.ts`] });
-  return new Response(outputs[0], { headers });
-};
-// `<hud-link>` for the browser, built from hud-link's source on each request, as the old layer is
+// `<hud-link>` for the browser, built from hud-link's source on each request
 const bundle = async (): Promise<Response> => {
   const { outputs } = await Bun.build({
     entrypoints: [Bun.resolveSync('@jlg/hud-link/link', import.meta.dir)],
@@ -412,14 +358,6 @@ const serveFile = async (request: Request, { pathname }: URL): Promise<Response>
   const body = file.type.startsWith('text/html') ? inject(await file.text(), request) : file;
   return new Response(body, { headers: { ...headers, 'content-type': file.type } });
 };
-
-/**
-Under `--layer old`, the old shell, for a tab's own navigation (`Sec-Fetch-Dest: document`, a GET): whatever the path holds, since the frame under it asks for the same URL and is told apart by that header, the upstream seeing one request and the same path.
-*/
-const framing = ({ headers: sent, method }: Request): Response | undefined =>
-  oldLayer && method === 'GET' && sent.get('sec-fetch-dest') === 'document'
-    ? new Response(oldShell, { headers: { ...headers, 'content-type': 'text/html;charset=utf-8' } })
-    : undefined;
 
 /**
 A thread's screenshot from disk, 404 for any id that is not a thread's with one; the id's characters cannot name another path. A UUID's file never changes, so it caches for good.
@@ -443,60 +381,6 @@ const shotFile = async (pathname: string): Promise<Response | undefined> => {
     : missing();
 };
 
-// the browsers on the ws channel that said their page, oldest first
-const tabs = new Map<Bun.ServerWebSocket<string>, string>();
-// the inspect requests awaiting their tab's state
-const asks = new Map<string, (state: Reply) => void>();
-
-/**
-Ask `tab` for the state a `hud:context` on `selector` attaches; undefined when it says nothing in time, null when nothing matches.
-*/
-const ask = async (tab: Bun.ServerWebSocket<string>, inspect: object): Promise<Reply> => {
-  const request = crypto.randomUUID();
-  const waiting = Promise.withResolvers<Reply>();
-  asks.set(request, waiting.resolve);
-  const timer = setTimeout(waiting.resolve, inspectTimeout);
-  tab.send(JSON.stringify({ inspect: { ...inspect, request } }));
-  const state = await waiting.promise;
-  clearTimeout(timer);
-  asks.delete(request);
-  return state;
-};
-
-/**
-A browser's frame that is not a thread event: it says its page, or answers an inspect request (one nobody awaits is dropped).
-*/
-const answered = (socket: Bun.ServerWebSocket<string>, frame: Answer): void => {
-  if (frame.name === 'hello') {
-    tabs.set(socket, frame.page);
-  } else {
-    asks.get(frame.request)?.(frame.state);
-  }
-};
-
-const number = (query: URLSearchParams, name: string): number | undefined =>
-  query.has(name) ? Number(query.get(name)) : undefined;
-
-/**
-`GET <routes.inspect>?selector=&x=&y=&page=`: the live state of the element in the newest tab, on `page` when given.
-*/
-const inspecting = async ({ searchParams: query }: URL): Promise<Response> => {
-  const page = query.get('page');
-  const tab = [...tabs].findLast(([, shown]) => page === null || shown === page)?.[0];
-  if (!tab) {
-    return fail(503, 'no tab');
-  }
-  const state = await ask(tab, {
-    selector: query.get('selector'),
-    x: number(query, 'x'),
-    y: number(query, 'y'),
-  });
-  if (state === undefined) {
-    return fail(504, 'no reply');
-  }
-  return state === null ? fail(404, 'no such element') : Response.json({ state }, { headers });
-};
-
 /**
 `GET <routes.link>?pages`: every page holding an open thread, `{ page, open, yours }` by page, `yours` those waiting on the user; no thread crosses. Any other `GET` of the way in is 404.
 */
@@ -518,24 +402,10 @@ const counted = ({ search }: URL): Response => {
   );
 };
 
-const pages: Record<string, (url: URL) => Promise<Response> | Response> = {
-  [routes.client]: oldBundle,
-  [routes.inspect]: inspecting,
+// `<hud-link>`'s script, and every thread as the store holds it
+const pages: Record<string, () => Promise<Response> | Response> = {
   [routes.script]: bundle,
-  [routes.threads]: () =>
-    Response.json(
-      threads.map((thread) => wire(thread)),
-      { headers },
-    ),
-};
-
-/**
-A new thread from an `open` frame, born in the machine's first state; returns its id.
-*/
-const born = (detail: Detail): string => {
-  const id = crypto.randomUUID();
-  threads.push(birth({ ...pinned(detail), id, page: detail.page }, stash(id, detail.shot)));
-  return id;
+  [routes.threads]: () => Response.json(threads, { headers }),
 };
 
 // upstream sockets behind a relayed upgrade, by the id kept as the hud socket's data
@@ -629,33 +499,9 @@ const pipe = (socket: Bun.ServerWebSocket<string>, link: WebSocket): void => {
   }
 };
 
-/**
-The owner's move from an old socket's frame, answered with the threads after it, or as they were when the thread is not held or the machine refuses it.
-*/
-const moving = (socket: Bun.ServerWebSocket<string>, detail: Detail): void => {
-  const moved = matching(detail.name === 'open' ? born(detail) : detail.id).slice(0, 1);
-  const outcome = moved[0] ? apply(moved[0], owner(detail)) : refused('no such thread');
-  socket.send(outcome.error === undefined ? commit(socket, outcome, moved) : framed());
-};
-
-// an old socket's frame; a malformed one (guard.ts) is refused as a move the machine refuses is, nothing stored
-const hear = (socket: Bun.ServerWebSocket<string>, data: Buffer | string): void => {
-  const detail = parsed(String(data));
-  if (!isFrame(detail)) {
-    socket.send(framed());
-  } else if (detail.name === 'hello' || detail.name === 'inspect') {
-    answered(socket, detail);
-  } else {
-    moving(socket, detail);
-  }
-};
-
-// what a channel's socket is sent on its join, ahead of what is published to it: the old wire's every thread, the new
-// wire's page's state, a watch's backlog, a reload socket's nothing
+// what a channel's socket is sent on its join, ahead of what is published to it: `<hud-link>`'s its page's state, a
+// watch's backlog, a reload socket's nothing
 const greeting = (data: string): string[] => {
-  if (data === routes.ws) {
-    return [framed()];
-  }
   if (data.startsWith(doorway)) {
     return [paged(data.slice(doorway.length))];
   }
@@ -737,8 +583,7 @@ const server = Bun.serve<string>({
       (await posted(request, bun, cors)) ??
       (pathname === routes.link ? answerTo(cors, counted(url)) : undefined) ??
       (await shotFile(pathname)) ??
-      pages[pathname]?.(url) ??
-      framing(request) ??
+      pages[pathname]?.() ??
       (upstream ? relay : serveFile)(request, url)
     );
   },
@@ -749,18 +594,12 @@ const server = Bun.serve<string>({
       links.get(socket.data)?.close();
       links.delete(socket.data);
       lock.held -= Number(socket.data.startsWith(watchway));
-      tabs.delete(socket);
     },
+    // a relayed socket's frame goes upstream; the hud channels only listen, `<hud-link>`'s writes being POSTs
     message: (socket, data) => {
       const link = links.get(socket.data);
       if (link) {
         forward(link, data);
-        return;
-      }
-      // the old wire's socket alone takes frames: the new wire's writes are POSTs, and a watch or a reload socket
-      // only listens
-      if (socket.data === routes.ws) {
-        hear(socket, data);
       }
     },
     open: (socket) => {
@@ -774,8 +613,7 @@ const server = Bun.serve<string>({
   },
 });
 
-// a change under a watched dir reaches every browser as `{"reload": <path under that dir>}` on the old socket, and as
-// that path alone, plain text, on the reload socket
+// a change under a watched dir reaches every browser as its path under that dir, plain text, on the reload socket
 // file → path under its dir; a path's mtime and size at its last frame (both undefined gone): macOS echoes a write ~50 ms on, past the debounce, and an event leaving the file there is no change
 const changed = new Map<string, string>();
 const sent = new Map<string, string>();
@@ -806,7 +644,6 @@ for (const directory of [
 
         sent.set(file, stamp);
         server.publish(routes.reload, reload);
-        server.publish(routes.ws, push({ reload }));
       }
       changed.clear();
     }, debounce);

@@ -1636,17 +1636,9 @@
           the backlog. The demo plays this.
         </p>
         <p class="docs-note" id="next">
-          Not built yet. hud's server runs this thread machine, written by hand in this package's
-          <code>thread.ts</code>, behind this way in, this watch and its lock; the rest of hud is
-          behind the design, and is rebuilt on it next:
+          hud's server runs this thread machine, written by hand in this package's
+          <code>thread.ts</code>, behind this way in, this watch and its lock.
         </p>
-        <ol class="stack">
-          <li>
-            ① the old socket (<code>/__hud/ws</code>) is still open: each of its frames carries
-            every page's threads, and it carries moves, reload, inspect and hello besides
-          </li>
-          <li>② without a server, threads live in the page's local storage</li>
-        </ol>
         <p>The rebuild, decided:</p>
         <ol class="stack">
           <li>
