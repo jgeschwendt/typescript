@@ -1,10 +1,28 @@
 // The panel, by hand: a rail over the page's right edge lists every thread of it, a card expands its thread in place, and
-// a pin opens its thread in a popover beside it; one thread is open at a time. Its machine is one table of views, its
-// state the element's own (`threads`, `hovered`, `resolved`, `selected`), and everything it attaches lives one
+// a pin opens its thread in a popover beside it; one thread is open at a time. Where the browser has Document
+// Picture-in-Picture the rail pops out into a window of its own. Its machines are two tables, of views and of floats,
+// its state the element's own (`threads`, `hovered`, `resolved`, `selected`), and everything it attaches lives one
 // connection, on the element's `signal`.
 import { isVisible, resolve } from './anchor.js';
 import type { HudLink, Page, Thread } from './link.js';
 import { follow, isContext, labelOf, lookOf, moveTo } from './pins.js';
+import { css } from './style.js';
+import { documentsOf } from './view.js';
+
+/**
+The window the rail floats in, a whole window of its own realm: its own `CSSStyleSheet` makes the sheet it adopts.
+*/
+type PipWindow = Window & typeof globalThis;
+
+/**
+The rail's window while it floats, and what ends everything heard in it.
+*/
+type Pip = { stop: AbortController; win: PipWindow };
+
+/**
+What the panel asks of Document Picture-in-Picture: a window of a size.
+*/
+type Opener = { requestWindow: (size: { height: number; width: number }) => Promise<unknown> };
 
 // a message's age is told in days, hours or minutes, in milliseconds
 const day = 86_400_000;
@@ -67,6 +85,52 @@ const views: Record<View, Partial<Record<Cue, View>>> = {
 };
 
 /**
+Where the rail stands: `docked` in the page; `pip`, floating in a Picture-in-Picture window; `parked`, docked because the element's last connection ended while it floated, until the tab's next gesture pops it out again.
+*/
+type Float = 'docked' | 'parked' | 'pip';
+
+/**
+What moves the rail: `pop` a window given, `dock` the control, the window closing or ✕, `restore` a connection after one that ended with the rail floating.
+*/
+type Lift = 'dock' | 'pop' | 'restore';
+
+/**
+The floats: every lift each float takes and the float it lands in; a lift a float does not list is refused there. A connection that ends floating leaves the next one `parked`, never `pip`: its window closed with it, and a new one needs a user gesture.
+*/
+const floats: Record<Float, Partial<Record<Lift, Float>>> = {
+  docked: { pop: 'pip' },
+  parked: { dock: 'docked', pop: 'pip' },
+  pip: { dock: 'docked', restore: 'parked' },
+};
+
+/**
+The pop-out control in each float: its glyph, its accessible name and its tooltip.
+*/
+const controls: Record<Float, [string, string, string]> = {
+  docked: ['⧉', 'pop out', 'pop out'],
+  parked: ['⧉', 'pop out', 'click anywhere to pop back out'],
+  pip: ['⊟', 'dock', 'dock'],
+};
+
+/**
+Where each element's rail stood when its last connection ended, restored, for its next; held in memory only, so a reload, which closes the window, opens the rail docked (㉖).
+*/
+const ended = new WeakMap<HudLink, Float>();
+
+/**
+The theme properties the rail reads from the element, carried onto the window it floats in.
+*/
+const themes = [
+  '--hud-accent',
+  '--hud-bg',
+  '--hud-danger',
+  '--hud-fg',
+  '--hud-font',
+  '--hud-line',
+  '--hud-muted',
+];
+
+/**
 A message as the panel reads it: its author, its id and its words, when it was said and, once edited, when that was.
 */
 type Message = { at?: unknown; author: string; edited?: unknown; id: string; text: string };
@@ -88,7 +152,7 @@ A message of the user's being edited: its thread, the message, its words before,
 type Editing = { area: HTMLTextAreaElement; id: string; message: string; text: string };
 
 /**
-One connection's panel: the box it draws in, the rail's parts, the chip that opens a shut rail, the popover and its scroll; what is open (`view`, its thread `id`); each thread's reply box, kept across renders, the message being edited, the delete waiting on its second click (`asking`) and the threads whose reply was refused; the reads sent, by thread and latest message; the other pages as last counted; and `draw`, the panel's render.
+One connection's panel: the box it draws in, the rail's parts, the chip that opens a shut rail, the popover and its scroll; where the rail stands (`float`), the shadow root it is in (`home`: the element's, or its window's while it floats) and that window (`pip`); what is open (`view`, its thread `id`); each thread's reply box, kept across renders, the message being edited, the delete waiting on its second click (`asking`) and the threads whose reply was refused; the reads sent, by thread and latest message; the other pages as last counted; and `draw`, the panel's render.
 */
 type Layer = {
   asking: string | undefined;
@@ -102,12 +166,15 @@ type Layer = {
   editing: Editing | undefined;
   failed: Set<string>;
   fields: Map<string, HTMLTextAreaElement>;
+  float: Float;
   foot: HTMLElement;
   head: HTMLElement;
+  home: ShadowRoot;
   id: string | undefined;
   link: HudLink;
   list: HTMLElement;
   pages: Page[];
+  pip: Pip | undefined;
   popover: HTMLElement;
   rail: HTMLElement;
   reads: Set<string>;
@@ -618,7 +685,219 @@ const footOf = ({ link, pages }: Layer): HTMLElement[] =>
     });
 
 /**
-The rail's head: the tally, the picker's +, the `resolved` filter and ✕.
+Escape closes what is open, unless something nearer spent it first: compose, the picker, an edit.
+*/
+const onKey = (layer: Layer, event: Event): void => {
+  // read by name: a key pressed in a frame or the pip window is that window's KeyboardEvent, not this one's
+  const isEscape = Reflect.get(event, 'key') === 'Escape';
+  if (isEscape && !event.defaultPrevented && layer.view !== 'none') {
+    go(layer, 'close');
+  }
+};
+
+/**
+hud's sheet for the pip window, which the rail fills: a sheet belongs to the window that made it.
+*/
+const rules = (win: PipWindow): CSSStyleSheet => {
+  const sheet = new win.CSSStyleSheet();
+  sheet.replaceSync(`${css} #rail { border: 0; height: auto; left: 0; top: 0; width: auto; }`);
+  return sheet;
+};
+
+/**
+The rail's own shadow root in the pip window, styled as the element's is: the theme properties ride on its body.
+*/
+const dress = (link: HudLink, win: PipWindow): ShadowRoot => {
+  const { body } = win.document;
+  const style = getComputedStyle(link);
+  for (const name of themes) {
+    body.style.setProperty(name, style.getPropertyValue(name));
+  }
+  body.style.cssText += 'background: var(--hud-bg, #15140f); margin: 0;';
+  const host = win.document.createElement('div');
+  body.append(host);
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.adoptedStyleSheets = [rules(win)];
+  return shadow;
+};
+
+/**
+Float the rail in the pip window: in a `#panel` of its own shadow root there, Escape heard in the window until its `stop` aborts.
+*/
+const enter = (layer: Layer, { stop, win }: Pip): void => {
+  layer.home = dress(layer.link, win);
+  layer.home.append(make('div', ['', { id: 'panel' }], layer.rail));
+  win.document.addEventListener(
+    'keydown',
+    (event) => {
+      onKey(layer, event);
+    },
+    { signal: stop.signal },
+  );
+};
+
+/**
+Bring the rail back into the element's box, ending what the pip window heard, and close the window.
+*/
+const leave = (layer: Layer, { stop, win }: Pip): void => {
+  stop.abort();
+  layer.pip = undefined;
+  layer.home = layer.root;
+  layer.box.prepend(layer.rail);
+  win.close();
+};
+
+/**
+The rail's place follows its float: in the pip window while `pip`, back in the element's box once not, the window closed.
+*/
+const moor = (layer: Layer): void => {
+  const { pip } = layer;
+  if (!pip) {
+    return;
+  }
+  if (layer.float !== 'pip') {
+    leave(layer, pip);
+  } else if (layer.home === layer.root) {
+    enter(layer, pip);
+  }
+};
+
+/**
+Take `cue`, move the rail where its float says and draw it.
+*/
+const lift = (layer: Layer, cue: Lift): void => {
+  layer.float = floats[layer.float][cue] ?? layer.float;
+  moor(layer);
+  layer.draw();
+};
+
+/**
+Whether what the browser gave is a whole window of its own realm, its own `CSSStyleSheet` among its globals, as a Picture-in-Picture window is.
+*/
+const isRealm = (win: unknown): win is PipWindow =>
+  typeof win === 'object' && win !== null && 'CSSStyleSheet' in win;
+
+/**
+The browser's Document Picture-in-Picture, read by shape: not every DOM lib the checkers read declares it, and a browser without it lacks the property.
+*/
+const isOpener = (value: unknown): value is Opener =>
+  typeof value === 'object' && value !== null && 'requestWindow' in value;
+
+/**
+The browser's Document Picture-in-Picture, `undefined` where it has none.
+*/
+const openerOf = (): Opener | undefined => {
+  const value: unknown = Reflect.get(globalThis, 'documentPictureInPicture');
+  return isOpener(value) ? value : undefined;
+};
+
+/**
+The browser's answer to a window of `size`, a promise of one; none where it has no Document Picture-in-Picture.
+*/
+const answerOf = (size: { height: number; width: number }): Promise<unknown> | undefined =>
+  openerOf()?.requestWindow(size);
+
+/**
+The window the browser gives for `size`, `undefined` when it refuses one.
+*/
+const ask = async (size: { height: number; width: number }): Promise<unknown> => {
+  try {
+    return await answerOf(size);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+A window the rail's size, or none when the browser refuses one.
+*/
+const request = async ({ rail }: Layer): Promise<Pip[]> => {
+  const { height, width } = rail.getBoundingClientRect();
+  const win = await ask({ height: Math.round(height), width: Math.round(width) });
+  return isRealm(win) ? [{ stop: new AbortController(), win }] : [];
+};
+
+/**
+Ask for the window inside a user gesture, then float the rail in it, the window closing docking it; whether it floats. A window that arrives after the connection ended is closed.
+*/
+const didPop = async (layer: Layer): Promise<boolean> => {
+  const { signal } = layer.link;
+  const [pip] = await request(layer);
+  if (pip === undefined || signal.aborted) {
+    pip?.win.close();
+    return false;
+  }
+  Object.assign(layer, { pip });
+  lift(layer, 'pop');
+  pip.win.addEventListener(
+    'pagehide',
+    () => {
+      lift(layer, 'dock');
+    },
+    { signal: pip.stop.signal },
+  );
+  return true;
+};
+
+/**
+The pop-out control's click: floating, the rail docks; docked, a window is asked for inside the click, the user gesture it needs; `parked`, the gesture before this click, its pointerdown, is already asking.
+*/
+const toggle = (layer: Layer): void => {
+  if (layer.float === 'pip') {
+    lift(layer, 'dock');
+  } else if (layer.float === 'docked') {
+    void didPop(layer);
+  }
+};
+
+/**
+The pop-out control, only where the browser has Document Picture-in-Picture: it floats the rail, or docks it back.
+*/
+const popOf = (layer: Layer): HTMLButtonElement[] => {
+  if (openerOf() === undefined) {
+    return [];
+  }
+  const [glyph, label, title] = controls[layer.float];
+  const control = buttonOf(['ico', glyph, label], () => {
+    toggle(layer);
+  });
+  control.title = title;
+  return [control];
+};
+
+/**
+A connection after one that ended floating closed the window, and a new one needs a user gesture: while the rail is `parked`, the tab's first pointerdown or keydown asks for it again, and a refusal docks the rail for good.
+*/
+const repop = (layer: Layer): void => {
+  const { link } = layer;
+  if (layer.float !== 'parked') {
+    return;
+  }
+  const once = new AbortController();
+  link.signal.addEventListener('abort', () => {
+    once.abort();
+  });
+  const gesture = async (): Promise<void> => {
+    once.abort();
+    if (layer.float === 'parked' && !(await didPop(layer))) {
+      lift(layer, 'dock');
+    }
+  };
+  for (const page of documentsOf(link.view)) {
+    for (const type of ['keydown', 'pointerdown']) {
+      page.addEventListener(
+        type,
+        () => {
+          void gesture();
+        },
+        { capture: true, signal: once.signal },
+      );
+    }
+  }
+};
+
+/**
+The rail's head: the tally, the picker's +, the `resolved` filter, the pop-out control and ✕, which docks a floating rail as it shuts it.
 */
 const drawHead = (layer: Layer): void => {
   const { link } = layer;
@@ -636,9 +915,10 @@ const drawHead = (layer: Layer): void => {
       link.pick();
     }),
     make('label', ['chk'], filter, `Show resolved${resolved > 0 ? ` (${resolved})` : ''}`),
+    ...popOf(layer),
     buttonOf(['ico', '✕', 'Close the rail'], () => {
       layer.shut = true;
-      layer.draw();
+      lift(layer, 'dock');
     }),
   );
 };
@@ -688,10 +968,10 @@ const spotOf = (
 };
 
 /**
-The room the rail leaves the page, its whole width while the rail is shut or a bottom sheet, and the popover's width in it: wider on a narrow screen, inside its edges.
+The room the rail leaves the page, its whole width while the rail is shut, floats or is a bottom sheet, and the popover's width in it: wider on a narrow screen, inside its edges.
 */
-const roomOf = ({ shut }: Layer): [number, number] => {
-  const room = innerWidth - (shut || innerWidth <= narrow ? 0 : railWidth);
+const roomOf = ({ float, shut }: Layer): [number, number] => {
+  const room = innerWidth - (shut || float === 'pip' || innerWidth <= narrow ? 0 : railWidth);
   return [room, room <= narrow ? Math.min(popWidest, room - 2 * edge) : popWidth];
 };
 
@@ -774,12 +1054,12 @@ const readShown = (layer: Layer): void => {
 };
 
 /**
-Give the focus back to the field that held it before a render moved it, with its selection.
+Give the focus back to the field that held it before a render moved it, with its selection, in the page or the pip window.
 */
-const refocus = ({ root }: Layer, active: Element | null): void => {
+const refocus = (active: Element | null): void => {
   if (
     !(active instanceof HTMLTextAreaElement) ||
-    root.activeElement === active ||
+    Reflect.get(active.getRootNode(), 'activeElement') === active ||
     !active.isConnected
   ) {
     return;
@@ -790,13 +1070,14 @@ const refocus = ({ root }: Layer, active: Element | null): void => {
 };
 
 /**
-The rail while it is open, over the page unframed and beside the frame framed (㉖), the frame told which (`data-rail`) so it takes the width, or the height, the rail leaves; and the chip, with the tally, shown while it is shut.
+The rail while it is open, over the page unframed and beside the frame framed (㉖), the frame told which (`data-rail`) so it takes the width, or the height, the rail leaves, and the whole width while the rail floats; and the chip, with the tally, shown while it is shut.
 */
-const drawChip = ({ chip, link, rail, shut }: Layer): void => {
+const drawChip = ({ chip, float, link, rail, shut }: Layer): void => {
   rail.hidden = shut;
   chip.hidden = !shut;
   chip.textContent = `hud · ${tallyOf(link)}`;
-  Object.assign(link.view.frame?.dataset ?? {}, { rail: shut ? 'shut' : 'open' });
+  const isGone = shut || float === 'pip';
+  Object.assign(link.view.frame?.dataset ?? {}, { rail: isGone ? 'shut' : 'open' });
 };
 
 /**
@@ -811,11 +1092,11 @@ const render = (layer: Layer): void => {
   if (layer.id !== undefined && shown.every(({ id }) => id !== layer.id)) {
     take(layer, 'close');
   }
-  const active = root.activeElement;
+  const active = layer.home.activeElement ?? root.activeElement;
   drawChip(layer);
   drawRail(layer, shown);
   drawPopover(layer, layer.view === 'popover' ? opened(layer) : undefined);
-  refocus(layer, active);
+  refocus(active);
   readShown(layer);
 };
 
@@ -892,17 +1173,6 @@ const onHovered = ({ link, list }: Layer): void => {
 };
 
 /**
-Escape closes what is open, unless something nearer spent it first: compose, the picker, an edit.
-*/
-const onKey = (layer: Layer, event: Event): void => {
-  // read by name: a key pressed in a frame is that window's KeyboardEvent, not this one's
-  const isEscape = Reflect.get(event, 'key') === 'Escape';
-  if (isEscape && !event.defaultPrevented && layer.view !== 'none') {
-    go(layer, 'close');
-  }
-};
-
-/**
 Each page the element shows, as it shows it: the popover follows its pin as the page moves, Escape is heard in the page as around it, and the panel is drawn again, its unplaced threads and its foot read against the new page; all of it, but the drawing, lives the page's load.
 */
 const onView = (layer: Layer): void => {
@@ -921,6 +1191,16 @@ const onView = (layer: Layer): void => {
     );
   }
   layer.draw();
+};
+
+/**
+The connection's end: the panel comes off, the pip window closes with it, and the element keeps where the rail stood for its next connection.
+*/
+const end = (layer: Layer): void => {
+  ended.set(layer.link, floats[layer.float].restore ?? layer.float);
+  layer.pip?.stop.abort();
+  layer.pip?.win.close();
+  layer.box.remove();
 };
 
 /**
@@ -994,12 +1274,12 @@ const listen = (layer: Layer): void => {
     { capture: true, signal },
   );
   signal.addEventListener('abort', () => {
-    layer.box.remove();
+    end(layer);
   });
 };
 
 /**
-Put the panel on `link`, in its shadow `root`, for one connection: the rail open beside the page, every thread of it listed, and the other pages asked for; all of it ends when the element's `signal` aborts.
+Put the panel on `link`, in its shadow `root`, for one connection: the rail open beside the page, docked or, after a connection that ended floating, parked, every thread of it listed, and the other pages asked for; all of it ends when the element's `signal` aborts.
 */
 const panel = (link: HudLink, root: ShadowRoot): void => {
   const layer: Layer = {
@@ -1014,12 +1294,15 @@ const panel = (link: HudLink, root: ShadowRoot): void => {
     editing: undefined,
     failed: new Set(),
     fields: new Map(),
+    float: ended.get(link) ?? 'docked',
     foot: make('nav', ['foot', {}, {}, { 'aria-label': 'other pages' }]),
     head: make('div', ['rbar']),
+    home: root,
     id: undefined,
     link,
     list: make('div', ['rscroll']),
     pages: [],
+    pip: undefined,
     popover: make('section', [
       '',
       { hidden: true, id: 'popover' },
@@ -1042,9 +1325,10 @@ const panel = (link: HudLink, root: ShadowRoot): void => {
   layer.box.append(layer.rail, layer.chip, layer.popover);
   root.append(layer.box);
   listen(layer);
+  repop(layer);
   onSelected(layer);
   onView(layer);
   void recount(layer);
 };
 
-export { type Cue, type View, panel, views };
+export { type Cue, type Float, type Lift, type View, floats, panel, views };

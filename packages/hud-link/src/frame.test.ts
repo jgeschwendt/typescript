@@ -256,8 +256,21 @@ test("framed, the picker hears the frame's document: a click aims at the frame's
   expect(painted).toEqual([{ height: 16, left: 10, top: 2, width: 50 }, { window: view.window }]);
 });
 
-test('framed, the rail docks beside the frame: open, the frame takes the width the rail leaves, or the height above its bottom sheet on a narrow screen; shut, the whole width', async () => {
+test('framed, the rail docks beside the frame: open, the frame takes the width the rail leaves, or the height above its bottom sheet on a narrow screen; shut or popped out, the whole width', async () => {
+  const win = new Window();
+  Reflect.set(globalThis, 'documentPictureInPicture', {
+    requestWindow: async (): Promise<Window> => {
+      await Promise.resolve();
+      return win;
+    },
+  });
   const [element, view] = await shell();
+  expect(view.frame!.dataset).toMatchObject({ rail: 'open' });
+  element.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="pop out"]')!.click();
+  await until(() => element.shadowRoot!.querySelector('#rail') === null);
+  expect(view.frame!.dataset).toMatchObject({ rail: 'shut' });
+  Reflect.deleteProperty(globalThis, 'documentPictureInPicture');
+  win.dispatchEvent(new Event('pagehide'));
   expect(view.frame!.dataset).toMatchObject({ rail: 'open' });
   element.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="Close the rail"]')!.click();
   expect(view.frame!.dataset).toMatchObject({ rail: 'shut' });
