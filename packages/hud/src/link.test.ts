@@ -64,7 +64,7 @@ beforeEach(() => {
   sessionStorage.clear();
   sockets.length = 0;
   const parser = new DOMParser();
-  const page = '<h1 id="top">Top</h1><p>text</p><hud-link></hud-link>';
+  const page = '<h1 id="top">Top</h1><p>text</p><hud-link-old></hud-link-old>';
   document.body.replaceChildren(...parser.parseFromString(page, 'text/html').body.childNodes);
 });
 afterEach(() => {
@@ -73,13 +73,13 @@ afterEach(() => {
   }
 });
 
-const host = (): Element => document.querySelector('hud-link')!;
+const host = (): Element => document.querySelector('hud-link-old')!;
 /**
-A reload: the layer gone, and a new page's <hud-link> without the old page's listeners.
+A reload: the layer gone, and a new page's <hud-link-old> without the old page's listeners.
 */
 const reload = (): void => {
   mounted.pop()!.destroy();
-  host().replaceWith(document.createElement('hud-link'));
+  host().replaceWith(document.createElement('hud-link-old'));
 };
 const blankShot = async (): Promise<string> => {
   await Bun.sleep(0);
@@ -269,7 +269,7 @@ test('unusable storage is no threads, and a full one keeps the list for the tab 
 });
 
 const sheet =
-  '<title>One</title><h1 id="top">Top</h1><link rel="stylesheet" href="http://localhost/page.css"><hud-link server></hud-link>';
+  '<title>One</title><h1 id="top">Top</h1><link rel="stylesheet" href="http://localhost/page.css"><hud-link-old server></hud-link-old>';
 
 /**
 Load `html` into `pane` as its next page.
@@ -341,7 +341,7 @@ A page script's event on `port`, as plain as a page writes it; false when it was
 const said = (port: Element, name: string, detail: unknown): boolean =>
   port.dispatchEvent(new CustomEvent(name, { cancelable: true, detail }));
 
-test('an owner’s move a page script dispatches on its <hud-link> is sent once, framed or not, and the layer’s own once', async () => {
+test('an owner’s move a page script dispatches on its <hud-link-old> is sent once, framed or not, and the layer’s own once', async () => {
   const open = { selector: '#top', text: 'from the page', x: 1, y: 2 };
   // no shell: the page's element is the host
   up(true);
@@ -355,7 +355,7 @@ test('an owner’s move a page script dispatches on its <hud-link> is sent once,
   link(hud, host(), pane);
   const socket = sockets.at(-1)!;
   const page = await turn(pane, sheet);
-  const port = page.querySelector('hud-link')!;
+  const port = page.querySelector('hud-link-old')!;
   // no open socket: the page's move is cancelled where it was dispatched
   expect([said(port, 'hud:open', open), moves(socket)]).toEqual([false, []]);
   socket.open();

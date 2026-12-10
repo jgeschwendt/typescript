@@ -4,7 +4,7 @@ import type { Context } from '@jlg/hud-link/context';
 import type { HudEvents, Inspect, Thread } from './mount.js';
 
 /**
-The paths the server answers itself, ahead of the directory or upstream it serves. `link` is `<hud-link-next>`'s, a socket and its `POST`. `reload` is a socket that carries each changed path as text. `shot` is a prefix: a thread's screenshot is `<shot><thread id>.png`. `watch` is the agent's socket, an actor's with `?token=<its own>`.
+The paths the server answers itself, ahead of the directory or upstream it serves. `link` is `<hud-link>`'s, a socket and its `POST`, and `script` that element built for the browser; `client` is the old layer's. `reload` is a socket that carries each changed path as text. `shot` is a prefix: a thread's screenshot is `<shot><thread id>.png`. `watch` is the agent's socket, an actor's with `?token=<its own>`.
 */
 const routes = {
   client: '/__hud/client.js',
@@ -12,12 +12,12 @@ const routes = {
   inspect: '/__hud/inspect',
   link: '/__hud/link',
   move: '/__hud/move',
-  next: '/__hud/next.js',
   open: '/__hud/open',
   read: '/__hud/read',
   reload: '/__hud/reload',
   reply: '/__hud/reply',
   resolve: '/__hud/resolve',
+  script: '/__hud/link.js',
   shot: '/__hud/shot/',
   status: '/__hud/status',
   threads: '/__hud/threads',
@@ -90,7 +90,7 @@ type WatchLine =
   | `status ${string} open`;
 
 /**
-The DOM event that carries `name`'s detail on the `<hud-link>` host.
+The DOM event that carries `name`'s detail on the old layer's `<hud-link-old>` host.
 */
 const eventName = <Event extends keyof HudEvents>(name: Event): `hud:${Event}` => `hud:${name}`;
 

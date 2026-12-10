@@ -2,7 +2,7 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { paint } from './shot.js';
 
-const page = `<script>1</script><hud-link>layer</hud-link><div id="fixed" style="position:fixed;left:5px;top:6px">f</div>
+const page = `<script>1</script><hud-link-old>layer</hud-link-old><div id="fixed" style="position:fixed;left:5px;top:6px">f</div>
 <input id="text" value="a"><input id="box" type="checkbox"><textarea>old</textarea>
 <select><option>a</option><option selected>b</option></select>
 <img src="http://x.test/p.png" srcset="p.png 2x" sizes="10px"><img src="data:image/png;base64,AA==">

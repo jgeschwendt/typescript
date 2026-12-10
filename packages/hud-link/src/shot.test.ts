@@ -2,12 +2,13 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { paint } from './shot.js';
 
-const page = `<script>1</script><hud-link-next>layer</hud-link-next><div id="fixed" style="position:fixed;left:5px;top:6px">f</div>
+const page = `<script>1</script><hud-link>layer</hud-link><div id="fixed" style="position:fixed;left:5px;top:6px">f</div>
 <input id="text" value="a"><input id="box" type="checkbox"><textarea>old</textarea>
 <select><option>a</option><option selected>b</option></select>
 <img src="http://x.test/p.png" srcset="p.png 2x" sizes="10px"><img src="data:image/png;base64,AA==">
 <img src="http://x.test/FAIL.png"><canvas id="good"></canvas><canvas id="bad"></canvas><video></video><iframe></iframe>
 <div id="scroller" style="overflow:auto">scrolled</div><div id="still">still</div>
+<div id="stuck" style="position:sticky;top:0">s</div><div id="bare">b</div>
 <p id="face" style="background-image:url(http://x.test/bg.png);font-family:Plex, 'Other', Cross">words<!-- c --></p>
 <svg><rect></rect></svg><main id="centred" style="margin-left:0px;margin-right:0px">c</main><i>BREAK</i>`;
 const sheets = `@font-face{font-family:Plex;src:url(plex.woff2) format("woff2"),url(plex.ttf)}
@@ -20,7 +21,7 @@ const drawn: unknown[] = [];
 const fate = { broken: false };
 
 /**
-happy-dom's computed style is not iterable: this one lists the inline declarations, and gives `#still` a `::before`.
+happy-dom's computed style is not iterable: this one lists the inline declarations, gives `#still` a `::before`, and makes `#bare` sticky from a sheet, with no style attribute of its own.
 */
 const view = (element: Element, pseudo?: string): object => {
   const { style } = element instanceof HTMLElement ? element : document.body;
@@ -32,7 +33,7 @@ const view = (element: Element, pseudo?: string): object => {
     content: pseudo === '::before' && element.id === 'still' ? '"★"' : '',
     fontFamily: style.fontFamily,
     getPropertyValue: (name: string) => style.getPropertyValue(name),
-    position: style.position,
+    position: element.id === 'bare' ? 'sticky' : style.position,
   };
 };
 
@@ -106,6 +107,17 @@ beforeAll(() => {
   Object.assign(document.querySelector('#fixed')!, {
     getBoundingClientRect: () => new DOMRect(5, 6, 1, 1),
   });
+  // a sticky box sits 30px below its place in the flow while stuck, back in its place once unstuck
+  for (const [id, left] of [
+    ['stuck', 7],
+    ['bare', 9],
+  ] as const) {
+    const box = document.querySelector(`#${id}`)!;
+    Object.assign(box, {
+      getBoundingClientRect: () =>
+        new DOMRect(left, (box.getAttribute('style') ?? '').includes('static') ? 10 : 40, 1, 1),
+    });
+  }
   // a Chrome that resolves an auto margin to 0px yet keeps `auto` in Typed OM; the rest have no Typed OM, as Firefox
   Object.assign(document.querySelector('#centred')!, {
     computedStyleMap: () => new Map([['margin-left', 'auto']]),
@@ -156,6 +168,7 @@ test('the box shot paints the page with its live state: cloned, styles inlined, 
     '>new</textarea>',
     'selected=""',
     'position:absolute;left:5px;top:6px',
+    'position:relative;left:0px;top:30px',
     'translate(-3px,-4px)',
     'src="data:image/png;base64,PAINT"',
     'background-image:url(&quot;data:text/plain',
@@ -172,6 +185,9 @@ test('the box shot paints the page with its live state: cloned, styles inlined, 
   for (const part of ['layer', 'srcset', 'Unused', 'Gone', '<script', '<iframe']) {
     expect(svg).not.toContain(part);
   }
+  // unsticking for the measure leaves each box's own style as it was
+  expect(document.querySelector('#stuck')!.getAttribute('style')).toBe('position:sticky;top:0');
+  expect(document.querySelector('#bare')!.hasAttribute('style')).toBe(false);
 });
 
 test('a box shot the browser cannot draw rejects, and a transparent page paints on white', async () => {

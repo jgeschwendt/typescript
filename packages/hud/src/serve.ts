@@ -58,7 +58,7 @@ const options = (name: string): string[] =>
   Bun.argv.flatMap((argument, index, argv) => (argv[index - 1] === `--${name}` ? [argument] : []));
 // an inspect request gets this long to be answered by the tab (milliseconds)
 const inspectTimeout = Number(option('inspect-timeout') ?? 2000);
-// the other origins whose pages may reach `<hud-link-next>`'s way in, each `--origin <url>`
+// the other origins whose pages may reach `<hud-link>`'s way in, each `--origin <url>`
 const allowed = new Set(
   options('origin').map((url) => {
     const { origin } = new URL(url);
@@ -78,7 +78,7 @@ const shotPath = (id: string): string => `${shots}/${id}.png`;
 const shotName = /^(?<id>[\w-]+)\.png$/u;
 
 /**
-The store's threads in the thread machine's fields and `<hud-link-next>`'s shape (moves.ts `migrate`). A store from before either (a thread in the old wire's shape, a message with no id), or one still holding the user's own receipt (`seen`), is rewritten at once, the file as it was kept beside it as `<store>.bak`, written once and never over an earlier copy.
+The store's threads in the thread machine's fields and `<hud-link>`'s shape (moves.ts `migrate`). A store from before either (a thread in the old wire's shape, a message with no id), or one still holding the user's own receipt (`seen`), is rewritten at once, the file as it was kept beside it as `<store>.bak`, written once and never over an earlier copy.
 */
 const threads: Stored[] = [];
 const save = (): void => {
@@ -135,7 +135,7 @@ const apply = (thread: Stored, move: Move): Outcome => {
 // the threads frame of the old wire: every thread in that wire's shape, each with its derived `state`
 const framed = (): string => push(threads.map((thread) => wire(thread)));
 
-// the channel of `<hud-link-next>`'s sockets on `page`, a socket's data and its topic: the route and the page
+// the channel of `<hud-link>`'s sockets on `page`, a socket's data and its topic: the route and the page
 const doorway = `${routes.link}?page=`;
 const doorOf = (page: string): string => `${doorway}${page}`;
 // the state frame of the new wire: the threads of `page`, as stored
@@ -262,7 +262,7 @@ const taken = (bun: Bun.Server<string>, thread: Stored, move: Move): number => {
 };
 
 /**
-A write of `<hud-link-next>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it, pinned at the point or the box it carries with the page's `inspect`, its `image` stashed beside the store as the old wire's screenshot is; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
+A write of `<hud-link>`, the JSON `body` of its `POST`, run through the thread machine as the user's, on the thread of its whole id or, an `open`, a new one under it, pinned at the point or the box it carries with the page's `inspect`, its `image` stashed beside the store as the old wire's screenshot is; answered by its status alone, 400 for a malformed one (guard.ts), which stores nothing, and 404 for one whose `page` is not its thread's: a thread that page does not hold.
 */
 const door = (bun: Bun.Server<string>, body: string): Response => {
   const write = parsed(body);
@@ -283,46 +283,57 @@ const door = (bun: Bun.Server<string>, body: string): Response => {
 };
 
 const missing = (): Response => new Response('not found', { headers, status: 404 });
-const client = `<script type="module" src="${routes.client}"></script>`;
-// what a tab navigating to any page gets: the layer alone, which frames that same URL under itself and outlives its reloads
-const shell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}iframe{border:0;display:block;height:100%;width:100%}</style></head><body><hud-link server shell></hud-link>${client}</body></html>`;
-// a page that loads hud itself, `<hud-link>` and a `data-hud` script: the server marks the host served and puts its own build, or under the shell nothing, in the script's place
+// a page that loads hud itself: a `data-hud` script, beside its own element
 const owned = /<script\b[^>]*\bdata-hud\b[^>]*><\/script>/u;
-// `--layer next`: `<hud-link-next>` on this server's door, never the old layer. A tab navigating to a page gets the
-// next shell, whose element frames that same URL and holds the reload socket; a page that loads hud itself (`data-hud`)
-// keeps its own element, unframed, and the reload socket's changed path reloads it whole.
-const isNext = option('layer') === 'next';
-const nextClient = `<script data-server="${routes.link}" src="${routes.next}" type="module"></script>`;
-const nextShell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}</style></head><body><hud-link-next server="${routes.link}" shell></hud-link-next>${nextClient}</body></html>`;
+/**
+Whether `--layer` asks for the old `<hud-link-old>` instead of `<hud-link>`, the default; any other value fails the start.
+*/
+const isOldLayer = (layer = option('layer')): boolean => {
+  if (layer !== undefined && layer !== 'old') {
+    throw new Error(`@jlg/hud: --layer takes old, not ${layer}`);
+  }
+  return layer === 'old';
+};
+const oldLayer = isOldLayer();
+// `<hud-link>` on this server's door. A tab navigating to a page gets the shell, whose element frames that same URL and
+// holds the reload socket; a page that loads hud itself (`data-hud`) keeps its own element, unframed, and the reload
+// socket's changed path reloads it whole.
+const client = `<script data-server="${routes.link}" src="${routes.script}" type="module"></script>`;
+const shell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}</style></head><body><hud-link server="${routes.link}" shell></hud-link>${client}</body></html>`;
 const reloader = `<script type="module">new WebSocket(new URL('${routes.reload}', location.href.replace(/^http/u, 'ws'))).addEventListener('message', () => location.reload());</script>`;
+// `--layer old`: what a tab navigating to any page gets, the old layer alone, which frames that same URL under itself
+// and outlives its reloads; a page that loads the old layer itself has its host marked served and the server's own
+// build, or under the shell nothing, in its script's place
+const oldClient = `<script type="module" src="${routes.client}"></script>`;
+const oldShell = `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden}iframe{border:0;display:block;height:100%;width:100%}</style></head><body><hud-link-old server shell></hud-link-old>${oldClient}</body></html>`;
 
 /**
-Under `--layer next`, what a page's HTML becomes: for a tab's own navigation (`Sec-Fetch-Dest: document`, a `GET`) the next shell in its place, but for a page that loads hud itself; for the shell's frame (`iframe`) the page alone, its own hud script dropped, no element and no script, the shell driving its reload; for anything else (a `data-hud` page navigated to, or no `Sec-Fetch-Dest`: curl, an old browser) the page with `<hud-link-next>`'s script, unless it loads hud itself, and the reload script.
+Under `--layer old`, the page with its `<hud-link-old server>`: for the shell's frame the element alone, where the page's scripts meet the layer above them; for a client that does not say what it loads the page for (no `Sec-Fetch-Dest`: curl, an old browser), the layer's script too, the page reloading whole as it did before the shell.
 */
-const injectNext = (html: string, { headers: sent, method }: Request): string => {
+const injectOld = (html: string, { headers: sent }: Request): string => {
+  const script = sent.get('sec-fetch-dest') === 'iframe' ? '' : oldClient;
+  return owned.test(html)
+    ? html.replace(owned, () => script).replace(/<hud-link-old(?=[\s>])/u, '<hud-link-old server')
+    : html.replace('</body>', () => `<hud-link-old server></hud-link-old>${script}</body>`);
+};
+
+/**
+What a page's HTML becomes: for a tab's own navigation (`Sec-Fetch-Dest: document`, a `GET`) the shell in its place, but for a page that loads hud itself; for the shell's frame (`iframe`) the page alone, its own hud script dropped, no element and no script, the shell driving its reload; for anything else (a `data-hud` page navigated to, or no `Sec-Fetch-Dest`: curl, an old browser) the page with `<hud-link>`'s script, unless it loads hud itself, and the reload script. Under `--layer old`, `injectOld`.
+*/
+const inject = (html: string, request: Request): string => {
+  if (oldLayer) {
+    return injectOld(html, request);
+  }
+  const { headers: sent, method } = request;
   const destination = sent.get('sec-fetch-dest');
   const isOwned = owned.test(html);
   if (destination === 'iframe') {
     return html.replace(owned, '');
   }
   if (destination === 'document' && method === 'GET' && !isOwned) {
-    return nextShell;
+    return shell;
   }
-  return html.replace('</body>', () => `${isOwned ? '' : nextClient}${reloader}</body>`);
-};
-
-/**
-The page with its `<hud-link server>`: for the shell's frame the element alone, where the page's scripts meet the layer above them; for a client that does not say what it loads the page for (no `Sec-Fetch-Dest`: curl, an old browser), the layer's script too, the page reloading whole as it did before the shell. Under `--layer next`, `injectNext`.
-*/
-const inject = (html: string, request: Request): string => {
-  if (isNext) {
-    return injectNext(html, request);
-  }
-  const { headers: sent } = request;
-  const script = sent.get('sec-fetch-dest') === 'iframe' ? '' : client;
-  return owned.test(html)
-    ? html.replace(owned, () => script).replace(/<hud-link(?=[\s>])/u, '<hud-link server')
-    : html.replace('</body>', () => `<hud-link server></hud-link>${script}</body>`);
+  return html.replace('</body>', () => `${isOwned ? '' : client}${reloader}</body>`);
 };
 
 /**
@@ -339,7 +350,7 @@ const pass = (from: Headers, names: string[], to = new Headers()): Headers => {
 };
 
 /**
-Whether a request came to this server from one of its own pages or from no page at all: its Host is the bound address or localhost on the listening port, and its Origin, when it carries one, is the same. Anything else is another site in the browser reaching for the threads: refused, but for a page of an allowed origin (`--origin`) at `<hud-link-next>`'s way in, its `POST`, its socket or its `GET` of `?pages`, which is that origin, the one its answer names.
+Whether a request came to this server from one of its own pages or from no page at all: its Host is the bound address or localhost on the listening port, and its Origin, when it carries one, is the same. Anything else is another site in the browser reaching for the threads: refused, but for a page of an allowed origin (`--origin`) at `<hud-link>`'s way in, its `POST`, its socket or its `GET` of `?pages`, which is that origin, the one its answer names.
 */
 const own = (request: Request, bun: Bun.Server<string>): boolean | string => {
   const origins = new Set([bun.url.origin, bun.url.origin.replace('127.0.0.1', 'localhost')]);
@@ -381,12 +392,12 @@ const relay = async (request: Request, { pathname, search }: URL): Promise<Respo
   });
 };
 
-const bundle = async (): Promise<Response> => {
+const oldBundle = async (): Promise<Response> => {
   const { outputs } = await Bun.build({ entrypoints: [`${import.meta.dir}/client.ts`] });
   return new Response(outputs[0], { headers });
 };
-// `<hud-link-next>` for the browser, built from hud-link's source on each request, as the old layer is
-const nextBundle = async (): Promise<Response> => {
+// `<hud-link>` for the browser, built from hud-link's source on each request, as the old layer is
+const bundle = async (): Promise<Response> => {
   const { outputs } = await Bun.build({
     entrypoints: [Bun.resolveSync('@jlg/hud-link/link', import.meta.dir)],
     target: 'browser',
@@ -403,11 +414,11 @@ const serveFile = async (request: Request, { pathname }: URL): Promise<Response>
 };
 
 /**
-The shell, for a tab's own navigation (`Sec-Fetch-Dest: document`, a GET): whatever the path holds, since the frame under it asks for the same URL and is told apart by that header, the upstream seeing one request and the same path.
+Under `--layer old`, the old shell, for a tab's own navigation (`Sec-Fetch-Dest: document`, a GET): whatever the path holds, since the frame under it asks for the same URL and is told apart by that header, the upstream seeing one request and the same path.
 */
 const framing = ({ headers: sent, method }: Request): Response | undefined =>
-  !isNext && method === 'GET' && sent.get('sec-fetch-dest') === 'document'
-    ? new Response(shell, { headers: { ...headers, 'content-type': 'text/html;charset=utf-8' } })
+  oldLayer && method === 'GET' && sent.get('sec-fetch-dest') === 'document'
+    ? new Response(oldShell, { headers: { ...headers, 'content-type': 'text/html;charset=utf-8' } })
     : undefined;
 
 /**
@@ -508,9 +519,9 @@ const counted = ({ search }: URL): Response => {
 };
 
 const pages: Record<string, (url: URL) => Promise<Response> | Response> = {
-  [routes.client]: bundle,
+  [routes.client]: oldBundle,
   [routes.inspect]: inspecting,
-  [routes.next]: nextBundle,
+  [routes.script]: bundle,
   [routes.threads]: () =>
     Response.json(
       threads.map((thread) => wire(thread)),
@@ -531,7 +542,7 @@ const born = (detail: Detail): string => {
 const links = new Map<string, WebSocket>();
 
 /**
-Upgrade a hud channel under its path, `<hud-link-next>`'s under its path and page; any other upgrade (an upstream is set) opens the matching socket to the upstream, same path and search, the requested subprotocols and the Origin forwarded.
+Upgrade a hud channel under its path, `<hud-link>`'s under its path and page; any other upgrade (an upstream is set) opens the matching socket to the upstream, same path and search, the requested subprotocols and the Origin forwarded.
 */
 const dial = (request: Request, { pathname, search }: URL): WebSocket => {
   const link = construct(WebSocket, [
@@ -549,7 +560,7 @@ const dial = (request: Request, { pathname, search }: URL): WebSocket => {
 const actorOf = ({ pathname, searchParams }: URL): string =>
   pathname === routes.watch ? (searchParams.get('token') ?? '') : '';
 
-// a hud channel's data, undefined for any other path: its path, `<hud-link-next>`'s with its page, an actor's watch
+// a hud channel's data, undefined for any other path: its path, `<hud-link>`'s with its page, an actor's watch
 // with its token
 const channelOf = (url: URL): string | undefined => {
   const { pathname, searchParams } = url;
@@ -672,7 +683,7 @@ const admit = (request: Request, url: URL, bun: Bun.Server<string>): Response | 
 };
 
 /**
-A write of `<hud-link-next>` answered (`door`), to a page of an allowed origin, `cors`, by its name.
+A write of `<hud-link>` answered (`door`), to a page of an allowed origin, `cors`, by its name.
 */
 const answerTo = (cors: boolean | string, response: Response): Response => {
   if (typeof cors === 'string') {
@@ -691,7 +702,7 @@ const asked = (bun: Bun.Server<string>, route: Route, body: string): Response =>
 };
 
 /**
-A `POST` the server takes itself: an agent's move on its route, 409 while the watch's lock is another's, or a write of `<hud-link-next>` on its own.
+A `POST` the server takes itself: an agent's move on its route, 409 while the watch's lock is another's, or a write of `<hud-link>` on its own.
 */
 const posted = async (
   request: Request,

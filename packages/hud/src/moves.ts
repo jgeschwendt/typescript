@@ -6,7 +6,7 @@ import type { Detail, Name, WatchLine } from './protocol.js';
 
 // a message as the store holds it: under an id, the opening one's the thread's
 type Kept = Message & { id: string };
-// where a thread is pinned, in `<hud-link-next>`'s shape: the element's context and a point on it, `left` and `top`
+// where a thread is pinned, in `<hud-link>`'s shape: the element's context and a point on it, `left` and `top`
 // percent of its box (none: the element itself), with what the old layer keeps beside them
 type Pin = Pick<Thread, 'height' | 'inspect' | 'width'> & {
   context: Context;

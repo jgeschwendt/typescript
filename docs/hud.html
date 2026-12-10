@@ -80,12 +80,12 @@
         >
       </nav>
     </main>
-    <hud-link></hud-link>
+    <hud-link-old></hud-link-old>
     <script>
       /* The try-it button opens a comment on itself through hud's `hud:compose`. */
       document.querySelector('#try-hud').addEventListener('click', ({ currentTarget }) => {
         document
-          .querySelector('hud-link')
+          .querySelector('hud-link-old')
           ?.dispatchEvent(new CustomEvent('hud:compose', { detail: { target: currentTarget } }));
       });
     </script>

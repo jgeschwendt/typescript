@@ -268,7 +268,7 @@ const link = (hud: Hud, host: Element | null, pane?: HTMLIFrameElement): void =>
     live.held = detail.threads;
     store(live.held);
   });
-  // heard on the host alone: the layer passes on to it what a page script dispatches on a framed page's own `<hud-link>`
+  // heard on the host alone: the layer passes on to it what a page script dispatches on a framed page's own `<hud-link-old>`
   for (const name of moves satisfies readonly Name[]) {
     host?.addEventListener(eventName(name), (event) => {
       send(live, name, event);

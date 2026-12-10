@@ -21,7 +21,7 @@ type Opening = Aim & { image?: string | undefined; inspect?: Inspect | undefined
 /**
 The tag hud's host answers to: a valid custom element name, so the element can be defined and own its shadow root.
 */
-const tag = 'hud-link-next';
+const tag = 'hud-link';
 
 /**
 The boundary's one leak inward closed: selectors never cross a shadow root, but inherited properties do (a page's font, colour, spacing), so the host resets every property to its initial value and hud starts from nothing. One sheet, shared by every element.
@@ -183,7 +183,7 @@ const track = (view: View): void => {
 };
 
 /**
-`<hud-link-next>`, hud's host on the page. It owns an open shadow root, so the page's CSS stays out, and marks each connection with a `signal` that is aborted when the element leaves the document: whatever hud attaches lives exactly one connection. `server` on the element is the URL of the hud server the page talks to, whichever runs it; while connected, the element holds that server's threads for the page. With `shell`, the element's document is a shell around the page: the element frames the tab's own URL, and each load of the frame is the page, its `view`.
+`<hud-link>`, hud's host on the page. It owns an open shadow root, so the page's CSS stays out, and marks each connection with a `signal` that is aborted when the element leaves the document: whatever hud attaches lives exactly one connection. `server` on the element is the URL of the hud server the page talks to, whichever runs it; while connected, the element holds that server's threads for the page. With `shell`, the element's document is a shell around the page: the element frames the tab's own URL, and each load of the frame is the page, its `view`.
 */
 class HudLink extends HTMLElement {
   public static readonly observedAttributes = ['server'];
@@ -543,7 +543,7 @@ What `mount` sets on the element: `server` a hud server's URL, `false` to drop i
 type Options = { server?: string | false | undefined };
 
 /**
-Start hud: define `<hud-link-next>` (a page that loads hud twice keeps the first definition), then mount on the page's own element, or add one to the body when it has none. `server` sets or removes the attribute. Mounting again returns the same element.
+Start hud: define `<hud-link>` (a page that loads hud twice keeps the first definition), then mount on the page's own element, or add one to the body when it has none. `server` sets or removes the attribute. Mounting again returns the same element.
 */
 const mount = ({ server }: Options = {}): HudLink => {
   if (!customElements.get(tag)) {

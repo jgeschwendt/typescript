@@ -5,7 +5,7 @@ import type { AgentRequest, Answer, Detail, Name } from './protocol.js';
 
 type Check = (value: unknown) => boolean;
 type Fields = Record<string, unknown>;
-// a write of `<hud-link-next>`, the body of its `POST`: the action and the thread's id, with `context`, `text` and
+// a write of `<hud-link>`, the body of its `POST`: the action and the thread's id, with `context`, `text` and
 // maybe a point or a box (`left`, `top`, `width`, `height`), a box's `image` and the page's `inspect` for an `open`,
 // `context`, `left`, `top` and maybe `inspect` for an `anchor`, `message` and `text` for an `edit` or a `reply`
 type Write = Pick<Pin, 'context' | 'height' | 'inspect' | 'left' | 'top' | 'width'> & {

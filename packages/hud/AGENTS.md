@@ -2,17 +2,17 @@
 
 ```stele
 kind: container
-purpose: "@jlg/hud — comment layer: mount() renders pins, a picker and a thread panel into <hud-link>, layer and drafts kept in the tab; serve.ts hosts a dir for review and runs hud-link's thread machine."
+purpose: "@jlg/hud — old comment layer: mount() renders pins, a picker and a panel into <hud-link-old>; serve.ts hosts a dir for review with hud-link's <hud-link> (--layer old: this one) and its thread machine."
 commands:
   demo: bun run --filter '@jlg/hud' demo
   glyphs: bun run --filter '@jlg/hud' glyphs
-  serve: bun packages/hud/src/serve.ts <dir> [--layer next] [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…
+  serve: bun packages/hud/src/serve.ts <dir> [--layer old] [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…
   test: bun run --filter '@jlg/hud' test
 edges:
   depends: [packages/oxlint]
 ```
 
-hud runs its layer, draft and socket machines on xstate for now; once they settle it swaps in its own interpreter, pinned to xstate by a test. The thread machine is hud-link's, written by hand (`@jlg/hud-link/thread`): `moves.ts` runs it for the server and the local link alike, the store holds its fields in `<hud-link-next>`'s shape, which that element reads and writes at `/__hud/link` (README § Serve), and the old wire's own shape, its `state` included, is derived from them by `wire`, to go when that wire closes.
+hud runs its layer, draft and socket machines on xstate for now; once they settle it swaps in its own interpreter, pinned to xstate by a test. The thread machine is hud-link's, written by hand (`@jlg/hud-link/thread`): `moves.ts` runs it for the server and the local link alike, the store holds its fields in `<hud-link>`'s shape, which that element reads and writes at `/__hud/link` (README § Serve), and the old wire's own shape, its `state` included, is derived from them by `wire`, to go when that wire closes.
 
 <!-- @stele -->
 <!-- @end -->

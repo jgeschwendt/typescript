@@ -51,7 +51,7 @@ test('imported, hud waits: nothing is defined or mounted until mount()', () => {
   expect(imported).toEqual([undefined, 0]);
 });
 
-test('mount({}) defines <hud-link-next> and adds one to the body, with the defaults', () => {
+test('mount({}) defines <hud-link> and adds one to the body, with the defaults', () => {
   const element = mount({});
   expect(customElements.get(tag)).toBe(hud.HudLink);
   expect([...document.body.children]).toEqual([element]);
