@@ -7,6 +7,17 @@
     <link rel="stylesheet" href="https://gigantic.dev/ui/ui.css" />
     <link rel="stylesheet" href="https://gigantic.dev/ui/docs.css" />
     <script src="https://gigantic.dev/ui/theme.js"></script>
+    <link rel="stylesheet" href="charts/chart.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+        }
+      }
+    </script>
+    <script src="charts/stack.js" type="module"></script>
   </head>
   <body data-page="docs">
     <svg xmlns="http://www.w3.org/2000/svg" style="display: none" aria-hidden="true">
@@ -31,10 +42,38 @@
         <h1 class="h1">h.u.d.</h1>
         <p class="lead docs-lead">Mark and thread an element—pinpoint context</p>
         <nav class="row docs-toc" aria-label="sections">
+          <a class="pill" href="#stack">try it</a>
           <a class="pill" href="#thread">thread</a>
           <a class="pill" href="hud-link/">the element</a>
         </nav>
       </header>
+
+      <section class="docs-section" id="stack">
+        <header><h2 class="h2">Try it</h2></header>
+        <div class="row">
+          <p class="docs-note">
+            Press <kbd class="kbd">c</kbd> then click an element or drag a box on it to start a
+            thread—or click this button to
+          </p>
+          <button class="btn btn-primary" type="button" id="try-hud">open a thread</button>
+        </div>
+        <p class="docs-note">
+          Served by hud's review server, the figure draws this page's threads from the server's
+          store. On a static host, as here on GitHub Pages, hud-link runs on a fake server in the
+          page holding sample threads, and a fake agent answers each word with a status, then a
+          reply; a reload starts the samples again.
+        </p>
+        <figure class="figure">
+          <div class="chart" id="thread-stack">
+            <noscript><p class="docs-note">The figure needs JavaScript.</p></noscript>
+          </div>
+          <figcaption>
+            Each thread is a card over its pin, its state lit on the thread machine. Click a card or
+            a pin to open that thread in hud's panel; selecting one there lights its card. A thread
+            whose element is gone is moved onto the nearest live one under its heading.
+          </figcaption>
+        </figure>
+      </section>
 
       <section class="docs-section" id="thread">
         <header><h2 class="h2">Thread</h2></header>
@@ -66,5 +105,14 @@
         >
       </nav>
     </main>
+    <script type="module">
+      /* the try-it button aims a comment at itself through the page's <hud-link> */
+      import { link } from './charts/host.js';
+
+      const button = document.querySelector('#try-hud');
+      button.addEventListener('click', () => {
+        link.compose(button);
+      });
+    </script>
   </body>
 </html>

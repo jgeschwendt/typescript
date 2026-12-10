@@ -1,0 +1,8 @@
+{
+  "ends": ["resolved"],
+  "groups": [
+    { "name": "waiting on agent", "states": ["unread", "read"] },
+    { "name": "waiting on user", "states": ["unread", "read"] }
+  ],
+  "work": ["idle", "status"]
+}
