@@ -8,7 +8,7 @@ _.file = ".env"
 # runs the command plain. A stamped gate never runs, so it has no span: on an unchanged tree the
 # trace holds `check` and the unstamped stele gate only. A bare `check:steps` is time no span explains.
 [tasks.check]
-description = "dandori in verify mode: never writes the tree (docs/dandori.html)"
+description = "dandori in verify mode: never writes the tree (packages/dandori/docs/index.html)"
 run = "mise run span -- check -- mise run check:steps"
 
 [tasks."check:steps"]

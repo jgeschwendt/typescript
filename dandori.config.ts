@@ -1,4 +1,4 @@
-// The gates `mise run check` and the agent's Stop hook run (docs/dandori.html).
+// The gates `mise run check` and the agent's Stop hook run (packages/dandori/docs/index.html).
 import type { Gate } from '@jlg/dandori';
 
 // each gate's cost measured on this repo, its place in the order until the log has history
