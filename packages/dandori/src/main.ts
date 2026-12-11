@@ -1,4 +1,4 @@
-// dandori runs each gate once per tree and remembers the pass (docs/dandori.html).
+// dandori runs each gate once per tree and remembers the pass (packages/dandori/docs/index.html).
 
 /**
 A gate is a shell command run at the repo root; `ms` is its measured cost, its place in the order
