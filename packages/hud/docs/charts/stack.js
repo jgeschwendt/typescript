@@ -42,7 +42,7 @@ import { CSS3DObject, CSS3DRenderer } from 'three/addons/renderers/CSS3DRenderer
 import { hud, isSample, link } from './host.js';
 import { d3, load, mount, refill } from './library.js';
 
-const root = globalThis.document.querySelector('#thread-stack');
+const root = document.querySelector('#thread-stack');
 const machine = await load('hud-thread.json');
 // the tilt is the page's lean back from facing the viewer, in degrees; the camera stands this many page extents away
 const PITCH = 33;
@@ -65,7 +65,7 @@ const PAGE_WIDTH = 720;
 const page = { height: 0, width: PAGE_WIDTH };
 const HEAD = ['thread', 'anchor', 'state', 'status'];
 const EMPTY = 'no threads yet — press c, then pick an element to add one';
-const MOTION = globalThis.matchMedia('(prefers-reduced-motion: reduce)');
+const MOTION = matchMedia('(prefers-reduced-motion: reduce)');
 const FIGURE = 'threads-on-the-page';
 const byElement = new Map();
 // the page's picture is painted at this many device pixels per page unit
@@ -97,9 +97,9 @@ const pair = (across, down) =>
 const planeBox = (node) => {
   const { height, left, top, width } = node.getBoundingClientRect();
   const { scale } = world;
-  const across = (left + globalThis.scrollX) * scale;
-  const first = Math.max(0, (top + globalThis.scrollY) * scale);
-  const last = Math.min(page.height, (top + globalThis.scrollY + height) * scale);
+  const across = (left + scrollX) * scale;
+  const first = Math.max(0, (top + scrollY) * scale);
+  const last = Math.min(page.height, (top + scrollY + height) * scale);
   return (
     width > 0 &&
     last - first >= 1 &&
@@ -163,7 +163,7 @@ const COIN_RADIUS = 12;
 // viewport: a phone's page is narrow and tall, and needs the room to show its top cards
 const FIT_PAD = 24;
 const VIEWPORT_SHARE = 0.75;
-const heightMax = () => globalThis.innerHeight * VIEWPORT_SHARE;
+const heightMax = () => innerHeight * VIEWPORT_SHARE;
 const GAP = 8;
 // the lane of threads whose anchor is gone: the page's right margin, a card's room apiece
 const LANE_GAP = 24;
@@ -400,10 +400,10 @@ const TOKENS = [
 const CHANNEL = 255;
 const WHITE = new Color(1, 1, 1);
 const tones = new Map();
-const swatch = globalThis.document.createElement('span');
+const swatch = document.createElement('span');
 swatch.hidden = true;
-globalThis.document.body.append(swatch);
-const sample = Object.assign(globalThis.document.createElement('canvas'), {
+document.body.append(swatch);
+const sample = Object.assign(document.createElement('canvas'), {
   height: 1,
   width: 1,
 }).getContext('2d', { willReadFrequently: true });
@@ -413,7 +413,7 @@ A design token as the canvas parses it: its CSS text (for a 2d canvas), its thre
 */
 const read = (name) => {
   swatch.style.color = `var(--ui-${name})`;
-  const text = globalThis.getComputedStyle(swatch).color;
+  const text = getComputedStyle(swatch).color;
   sample.clearRect(0, 0, 1, 1);
   sample.fillStyle = text;
   sample.fillRect(0, 0, 1, 1);
@@ -474,7 +474,7 @@ stage.add(camera, pivot);
 pivot.add(space);
 gl.shadowMap.enabled = true;
 gl.shadowMap.type = PCFShadowMap;
-gl.setPixelRatio(globalThis.devicePixelRatio);
+gl.setPixelRatio(devicePixelRatio);
 gl.domElement.classList.add('stack-gl');
 css.domElement.classList.add('stack-css');
 
@@ -628,7 +628,7 @@ const TEXEL = 3;
 A card's face: a plane over its slab, textured from a canvas the card's content is painted on, so the face shares the slabs', coins' and stems' depth buffer.
 */
 const makeFace = () => {
-  const canvas = Object.assign(globalThis.document.createElement('canvas'), {
+  const canvas = Object.assign(document.createElement('canvas'), {
     height: SHEET_HEIGHT * TEXEL,
     width: SHEET_WIDTH * TEXEL,
   });
@@ -656,7 +656,7 @@ const makePin = () =>
   new CSS3DObject(d3.create('button').attr('class', 'stack-pin').attr('type', 'button').node());
 
 const makeCoin = () => {
-  const canvas = Object.assign(globalThis.document.createElement('canvas'), {
+  const canvas = Object.assign(document.createElement('canvas'), {
     height: FACE_PX,
     width: FACE_PX,
   });
@@ -905,7 +905,7 @@ const paintCard = (pen) => {
 The faces' fonts, the page's own; nothing under 12px.
 */
 const fontsOf = () => {
-  const style = globalThis.getComputedStyle(root);
+  const style = getComputedStyle(root);
   const mono = style.getPropertyValue('--ui-font-mono');
   const sans = style.getPropertyValue('--ui-font-sans');
   return {
@@ -980,7 +980,7 @@ The coin's face and rim, painted from the tokens.
 */
 const drawFace = (context, kind, label) => {
   const [fill, ink] = FACES.get(kind);
-  const mono = globalThis.getComputedStyle(root).getPropertyValue('--ui-font-mono');
+  const mono = getComputedStyle(root).getPropertyValue('--ui-font-mono');
   context.fillStyle = tone(fill).css;
   context.fillRect(0, 0, FACE_PX, FACE_PX);
   outline(context, kind);
@@ -1216,7 +1216,7 @@ const draw = () => {
   gl.render(stage, camera);
   css.render(stage, camera);
   if (loop.queued) {
-    globalThis.requestAnimationFrame(draw);
+    requestAnimationFrame(draw);
   }
 };
 
@@ -1228,7 +1228,7 @@ const invalidate = () => {
     return;
   }
   loop.queued = true;
-  globalThis.requestAnimationFrame(draw);
+  requestAnimationFrame(draw);
 };
 const size = { height: 0, width: 0 };
 
@@ -1454,7 +1454,7 @@ const veil = (isPainting) => {
 const paintPage = async () => {
   veil(true);
   const painted = link.shoot(
-    { height: seen.height, left: -globalThis.scrollX, top: -globalThis.scrollY, width: seen.width },
+    { height: seen.height, left: -scrollX, top: -scrollY, width: seen.width },
     { scale: PAINT_SCALE * world.scale, window: globalThis },
   );
   veil(false);
@@ -1847,19 +1847,19 @@ const retheme = () => {
   refresh();
   drawPicture();
 };
-const themes = new globalThis.MutationObserver(retheme);
-themes.observe(globalThis.document.documentElement, {
+const themes = new MutationObserver(retheme);
+themes.observe(document.documentElement, {
   attributeFilter: ['data-theme'],
   attributes: true,
 });
-globalThis.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
 
 /**
 Survey the document once its fonts are in, and again whenever its size has moved: the plane takes the document's shape, the threads their places on it, the fit and the picture follow.
 */
 const resurvey = async () => {
-  await globalThis.document.fonts.ready;
-  const { scrollHeight, scrollWidth } = globalThis.document.documentElement;
+  await document.fonts.ready;
+  const { scrollHeight, scrollWidth } = document.documentElement;
   if (Math.hypot(scrollHeight - seen.height, scrollWidth - seen.width) < SETTLE) {
     return;
   }
@@ -1873,11 +1873,11 @@ const settle = () => {
   clearTimeout(seen.timer);
   seen.timer = setTimeout(resurvey, DEBOUNCE);
 };
-const growth = new globalThis.ResizeObserver(settle);
-growth.observe(globalThis.document.body);
+const growth = new ResizeObserver(settle);
+growth.observe(document.body);
 settle();
 applyFrame();
-const watcher = new globalThis.ResizeObserver(() => {
+const watcher = new ResizeObserver(() => {
   const { clientWidth } = scene.node();
   if (clientWidth === state.width) {
     return;

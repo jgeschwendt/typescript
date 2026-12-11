@@ -25,7 +25,7 @@ One file, one mount: `link.js` mounts itself only when the page's own `<script t
 
 No member restates the platform: the open shadow root is `shadowRoot`, never a `root` alias. (since 2026-12-01 · "does the element need the root property or is this part of the web component")
 
-The spec is the test and the test is the spec: each test's name is a sentence of the contract, and the docs page (`docs/index.html`, loading hud itself, its element live) renders every one, ✓ or ✗, from the JUnit report `docs` writes (`docs/build/spec.xml`) — no hand-written spec beside the tests. (since 2026-12-01 · "the spec is the test and the test is the spec")
+The spec is the test and the test is the spec: each test's name is a sentence of the contract, and `docs/internals.html` (loading hud itself, its element live) renders every one, ✓ or ✗, from the JUnit report `docs` writes (`docs/build/spec.xml`) — no hand-written spec beside the tests. (since 2026-12-01 · "the spec is the test and the test is the spec")
 
 The wire is the socket and nothing on it: the page rides in the URL (`?page=`), opening is the join, the first frame is the page's whole thread list and each later frame one thread, whole, replacing its id. No `hello`, no message ids, no separate fetch; a reconnect reopens and gets a fresh list. Bun serves it with `upgrade`/`open`, Elixir with a raw `Phoenix.Socket.Transport`, never Channels. (since 2026-12-01 · "how is this normally done in elixir?"; "is hello part of the wss protocol? ex and bun alike?")
 

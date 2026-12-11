@@ -589,7 +589,7 @@ export type { Mode } from './picker.js';
 export type { Look } from './pins.js';
 export type { Rect, Shoot } from './shot.js';
 export type { View } from './view.js';
-// how the element finds a thread's element and draws its pin, for a page that draws the threads itself (docs/hud.html)
+// how the element finds a thread's element and draws its pin, for a page that draws the threads itself (docs/index.html)
 export { isVisible, resolve } from './anchor.js';
 export { isContext, labelOf, lookOf } from './pins.js';
 export {
