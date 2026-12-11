@@ -3,7 +3,7 @@
 // review server, the page is framed by the server's shell, and the element there holds this page's threads from the
 // server's store (fetched with no frame, the server puts its element on the page itself). On a static host there is no
 // hud server: the page mounts hud-link from its own build on a fake server in the page, on a host of its own, holding
-// the sample threads of docs/data/hud-samples.json; every write lands there, and a fake agent answers a word with a
+// the sample threads of data/hud-samples.json; every write lands there, and a fake agent answers a word with a
 // status, then a reply.
 import { load } from './library.js';
 
@@ -21,9 +21,9 @@ The document of the page framing this one, when it is same-origin: at the top, t
 */
 const framing = () => {
   try {
-    return globalThis.parent.document;
+    return parent.document;
   } catch {
-    return globalThis.document;
+    return document;
   }
 };
 
@@ -32,7 +32,7 @@ const isoAgo = (minutes) => {
   return date.toISOString();
 };
 const word = (author, text) => ({ at: isoAgo(0), author, id: crypto.randomUUID(), text });
-const hostOf = (url) => URL.parse(String(url), globalThis.location.href)?.hostname;
+const hostOf = (url) => URL.parse(String(url), location.href)?.hostname;
 
 /**
 A sample as the server stores a thread: on this page, each message dated `ago` minutes back, the opening one under the thread's id.
@@ -45,7 +45,7 @@ const stored = ({ messages, ...thread }) => ({
     id: index === 0 ? thread.id : `${thread.id}-${index}`,
     text,
   })),
-  page: globalThis.location.pathname,
+  page: location.pathname,
 });
 
 /**
@@ -155,7 +155,7 @@ const pages = () => {
     .filter(({ status }) => status === 'open')
     .toArray();
   const yours = live.filter(({ turn }) => turn === 'user').length;
-  return Response.json([{ open: live.length, page: globalThis.location.pathname, yours }]);
+  return Response.json([{ open: live.length, page: location.pathname, yours }]);
 };
 
 /**
@@ -203,14 +203,13 @@ const fake = async () => {
 The page's element and its module: the review server's, or one mounted here on the fake server.
 */
 const host = async () => {
-  if (globalThis.document.readyState === 'loading') {
+  if (document.readyState === 'loading') {
     await new Promise((done) => {
-      globalThis.document.addEventListener('DOMContentLoaded', done, { once: true });
+      document.addEventListener('DOMContentLoaded', done, { once: true });
     });
   }
-  const served =
-    globalThis.document.querySelector('hud-link') ?? framing().querySelector('hud-link');
-  const build = new URL('hud-link/build/link.js', globalThis.document.baseURI);
+  const served = document.querySelector('hud-link') ?? framing().querySelector('hud-link');
+  const build = new URL('build/link.js', document.baseURI);
   if (served) {
     const script = served.ownerDocument.querySelector('script[data-server][src]');
     return { hud: await import(script?.src ?? build.href), isSample: false, link: served };
