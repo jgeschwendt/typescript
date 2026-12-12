@@ -1,5 +1,9 @@
 # @jlg/oxlint
 
+## 0.1.7
+
+- [`9ffa860`](https://github.com/jgeschwendt/typescript/commit/9ffa860bdb4265fbe2a5e6582a939733056000bd) `@jlg/oxlint`: runs on oxlint 1.97, typescript-eslint 8.75 and ESLint 10.17. No rule changes: none of the new native rules duplicates a wrapped `-js` rule. Since oxlint 1.96, `max-statements` with `ignoreTopLevelFunctions` checks every top-level function in a file that has more than one, as ESLint does, so consumers may see new reports. ([#170](https://github.com/jgeschwendt/typescript/pull/170))
+
 ## 0.1.6
 
 - [`99611fc`](https://github.com/jgeschwendt/typescript/commit/99611fcefcc26fba43e6bb036717b422855f2ecb) `@jlg/oxlint`: `import-js/no-unresolved` is off: its resolver ignores `exports` maps, so an exports-only package never resolved. `unicorn-js/prefer-options-parameter` is on; `unicorn-js/prefer-regexp-exec` is on for JavaScript files, where native `typescript/prefer-regexp-exec` does not run; `unicorn-js/require-spread-parentheses` is off, oxfmt writes those parentheses. Native `typescript/no-unsafe-class-instance-assignment` is off on JavaScript files. ([#112](https://github.com/jgeschwendt/typescript/pull/112))
