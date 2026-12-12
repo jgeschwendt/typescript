@@ -1,9 +1,9 @@
 // ui.css vendored from jgeschwendt/ui @ 162e78b
 import { rows } from './rules.js';
 
-const html = new URL('rules.html', import.meta.url);
+// the page goes to stdout: the Pages job writes it into the site, nothing writes it into the tree
 await Bun.write(
-  html,
+  Bun.stdout,
   `<!doctype html>
 <html lang="en">
   <head>
