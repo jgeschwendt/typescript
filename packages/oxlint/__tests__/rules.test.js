@@ -14,6 +14,14 @@ test('rules', () => {
   ).toMatchSnapshot();
 });
 
+test('the published rules page carries the rows the base has now: a bump that changes them reruns `bun run report`', async () => {
+  const page = await Bun.file(new URL('rules.html', import.meta.url)).text();
+  const { json = '' } =
+    /<script id="rows" type="application\/json">(?<json>[\s\S]*?)<\/script>/u.exec(page)?.groups ??
+    {};
+  expect(JSON.parse(json)).toEqual(rows);
+});
+
 test('no reasonless off: every top-level off and every rule that never runs says why', () => {
   expect([
     ...Object.keys(config.rules ?? {}).filter(
