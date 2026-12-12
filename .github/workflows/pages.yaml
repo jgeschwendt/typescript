@@ -45,8 +45,7 @@ jobs:
       # from the test run's JUnit report; the cover, index.html, mounts the same build for its figure (charts/), on a
       # fake server holding sample threads (data/)
       - run: bun run --filter '@jlg/hud' docs
-      # the rules page, read from the installed oxlint and the base: never committed, so it cannot drift
-      - run: bun run --filter '@jlg/oxlint' report
+      # oxlint/index.html is the rules page, printed from the installed oxlint and the base: never committed, so it cannot drift
       - name: site
         run: |
           mkdir -p site/dandori site/hud/build site/oxlint site/verax/results
@@ -54,7 +53,7 @@ jobs:
           cp packages/dandori/docs/index.html site/dandori/
           cp -R packages/hud/docs/charts packages/hud/docs/data packages/hud/docs/index.html packages/hud/docs/internals.html site/hud/
           cp packages/hud/docs/build/link.js packages/hud/docs/build/spec.xml site/hud/build/
-          cp packages/oxlint/__tests__/rules.html site/oxlint/index.html
+          bun packages/oxlint/__tests__/rules.html.js > site/oxlint/index.html
           cp packages/oxlint/__tests__/ui.css site/oxlint/
           cp packages/verax/docs/bench.html packages/verax/docs/contract.html packages/verax/docs/index.html packages/verax/docs/build/*.js site/verax/
           cp packages/verax/bench/results/*.json site/verax/results/

@@ -4,5 +4,4 @@
 dist
 node_modules
 packages/hud/docs/build
-packages/oxlint/__tests__/rules.html
 packages/verax/docs/build
