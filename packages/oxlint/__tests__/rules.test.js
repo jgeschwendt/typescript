@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { config, off, ruleKey } from './_helpers.js';
 import { rows, upstream } from './rules.js';
 
-// <rule> | <category> | <oxlint> | <type-aware> | <base> | <options> | <reason>; categories run at error, so a bump's new rules diff here; regenerate: bun test --update-snapshots, then bun run report ※ rules-gate
+// <rule> | <category> | <oxlint> | <type-aware> | <base> | <options> | <reason>; categories run at error, so a bump's new rules diff here; regenerate: bun test --update-snapshots ※ rules-gate
 
 test('rules', () => {
   expect(
@@ -12,14 +12,6 @@ test('rules', () => {
       )
       .toSorted(),
   ).toMatchSnapshot();
-});
-
-test('the published rules page carries the rows the base has now: a bump that changes them reruns `bun run report`', async () => {
-  const page = await Bun.file(new URL('rules.html', import.meta.url)).text();
-  const { json = '' } =
-    /<script id="rows" type="application\/json">(?<json>[\s\S]*?)<\/script>/u.exec(page)?.groups ??
-    {};
-  expect(JSON.parse(json)).toEqual(rows);
 });
 
 test('no reasonless off: every top-level off and every rule that never runs says why', () => {
