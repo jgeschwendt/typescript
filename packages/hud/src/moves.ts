@@ -202,6 +202,17 @@ const noted = (thread: Stored, lines: WatchLine[]): Outcome => {
 };
 
 /**
+Take `thread` to the `life` the machine stepped it to; false, the thread left as it was, when that life is deleted.
+*/
+const survives = (thread: Stored, { status, ...life }: Life): boolean => {
+  if (status === 'deleted') {
+    return false;
+  }
+  Object.assign(thread, life, { status });
+  return true;
+};
+
+/**
 Move `thread` through the thread machine and leave its effect's words in it; returns the watch line, or the refusal in the machine's words. A delete is `gone` for the caller to take out of its list. A watch hears the user's news alone: a thread opened, and a word or a reopen that takes a thread the agent had read, or a resolved one, to waiting on the agent, unread. A word on a thread still waiting on the agent's read, any other move and every move of the agent's say nothing.
 */
 const apply = (thread: Stored, { author, detail = {}, event, name }: Move): Outcome => {
@@ -214,11 +225,9 @@ const apply = (thread: Stored, { author, detail = {}, event, name }: Move): Outc
   if (written === false) {
     return refused(`${name} refused`);
   }
-  const { status, ...life } = next;
-  if (status === 'deleted') {
+  if (!survives(thread, next)) {
     return { gone: true, lines: [] };
   }
-  Object.assign(thread, life, { status });
   return noted(thread, isNews ? news(thread, written, event) : []);
 };
 

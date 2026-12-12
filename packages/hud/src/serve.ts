@@ -455,11 +455,10 @@ const enter = (request: Request, bun: Bun.Server<string>, data: string): boolean
   return isUpgraded;
 };
 
-const upgrade = (request: Request, url: URL, bun: Bun.Server<string>): boolean => {
-  const data = channelOf(url);
-  if (data !== undefined) {
-    return enter(request, bun, data);
-  }
+/**
+Any other path's upgrade, relayed: its upstream socket dialled and kept under the id the hud socket carries, dropped again when the upgrade fails.
+*/
+const tunnel = (request: Request, url: URL, bun: Bun.Server<string>): boolean => {
   const link = dial(request, url);
   const id = crypto.randomUUID();
   links.set(id, link);
@@ -469,6 +468,11 @@ const upgrade = (request: Request, url: URL, bun: Bun.Server<string>): boolean =
     link.close();
   }
   return upgraded;
+};
+
+const upgrade = (request: Request, url: URL, bun: Bun.Server<string>): boolean => {
+  const data = channelOf(url);
+  return data === undefined ? tunnel(request, url, bun) : enter(request, bun, data);
 };
 
 // queued behind the upstream's open while it is still connecting

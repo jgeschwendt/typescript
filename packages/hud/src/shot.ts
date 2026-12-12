@@ -250,6 +250,21 @@ const scrolled = (source: Element, copy: Element, children: Node[]): void => {
 };
 
 /**
+An element's shell with its computed style, fonts, typed state and pictures copied on.
+*/
+const dressed = (job: Job, node: Element): Element => {
+  const computed = job.window.getComputedStyle(node);
+  const copy = shell(job, node);
+  copy.setAttribute('style', styleOf(computed, node) + pinned(job, node, computed));
+  for (const family of computed.fontFamily.split(',')) {
+    job.families.add(family.replaceAll(/["']/gu, '').trim());
+  }
+  typed(job, node, copy);
+  pictures(job, node, copy);
+  return copy;
+};
+
+/**
 The clone of one node, as a list: none for what is never drawn, its styles inlined as they computed.
 */
 const twin = (node: Node, job: Job): Node[] => {
@@ -259,14 +274,7 @@ const twin = (node: Node, job: Job): Node[] => {
   if (!(node instanceof job.window.Element) || idle.has(node.tagName)) {
     return [];
   }
-  const computed = job.window.getComputedStyle(node);
-  const copy = shell(job, node);
-  copy.setAttribute('style', styleOf(computed, node) + pinned(job, node, computed));
-  for (const family of computed.fontFamily.split(',')) {
-    job.families.add(family.replaceAll(/["']/gu, '').trim());
-  }
-  typed(job, node, copy);
-  pictures(job, node, copy);
+  const copy = dressed(job, node);
   if (
     !(
       node instanceof job.window.HTMLCanvasElement ||

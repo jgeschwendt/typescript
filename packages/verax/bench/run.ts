@@ -69,6 +69,23 @@ const benches = await Promise.all(
 );
 
 /**
+Twenty turns of every verb over every `warm` schema and input, before any case is measured.
+*/
+const heat = (verax: typeof Verax, warm: readonly (readonly [Verax.Schema, unknown])[]): void => {
+  for (let turn = 0; turn < 20; turn += 1) {
+    for (const [schema, input] of warm) {
+      verax.is(input, schema);
+      verax.validate(input, schema);
+      try {
+        verax.parse(input, schema);
+      } catch {
+        // half the inputs are invalid
+      }
+    }
+  }
+};
+
+/**
 Every case as a call, each group's schema run through each verb on its valid and its invalid input; built from the copy it measures, whose WeakMaps know only its own schemas.
 */
 const cases = (verax: typeof Verax) => {
@@ -92,17 +109,7 @@ const cases = (verax: typeof Verax) => {
       ]),
     ),
   ];
-  for (let turn = 0; turn < 20; turn += 1) {
-    for (const [schema, input] of warm) {
-      verax.is(input, schema);
-      verax.validate(input, schema);
-      try {
-        verax.parse(input, schema);
-      } catch {
-        // half the inputs are invalid
-      }
-    }
-  }
+  heat(verax, warm);
   return groups.flatMap(([name, [schema, valid, invalid]]) => {
     if (!verax.is(valid, schema) || verax.is(invalid, schema)) {
       throw new Error(`${name}: inputs are not one valid, one invalid`);

@@ -64,6 +64,20 @@ for input; do { cat "$input" 2>/dev/null; true; } | git hash-object --stdin; don
   return `${out.trim().replaceAll('\n', ' ')} ${process.platform}-${process.arch}`;
 };
 
+type Run = Readonly<{ gate: string; isPass: boolean; ms: number; tree: string }>;
+
+/**
+Writes the last `limit` runs of `log` to `path`, whole and renamed into place: a concurrent run
+never reads half a log.
+*/
+const save = async (path: string, log: readonly Run[]): Promise<void> => {
+  const rows = log
+    .slice(-limit)
+    .map((run) => `${run.gate}\t${run.tree}\t${run.ms}\t${run.isPass ? 'pass' : 'fail'}`);
+  await Bun.write(`${path}.${process.pid}`, rows.join('\n'));
+  process.getBuiltinModule('node:fs').renameSync(`${path}.${process.pid}`, path);
+};
+
 // ※ dandori-stamp-soundness
 /**
 Runs the fixers in order, then the un-stamped gates by ascending c/p, stopping at the first failure.
@@ -78,7 +92,7 @@ const check = async (
   const log = ((await file.exists()) ? await file.text() : '')
     .split('\n')
     .filter(Boolean)
-    .map((line): Readonly<{ gate: string; isPass: boolean; ms: number; tree: string }> => {
+    .map((line): Run => {
       const [gate = '', tree = '', ms = '', outcome = ''] = line.split('\t', columns);
       return { gate, isPass: outcome === 'pass', ms: Number(ms), tree };
     });
@@ -115,12 +129,7 @@ const check = async (
       return code !== 0;
     },
   );
-  const rows = log
-    .slice(-limit)
-    .map((run) => `${run.gate}\t${run.tree}\t${run.ms}\t${run.isPass ? 'pass' : 'fail'}`);
-  // written whole and renamed into place: a concurrent run never reads half a log
-  await Bun.write(`${path}.${process.pid}`, rows.join('\n'));
-  process.getBuiltinModule('node:fs').renameSync(`${path}.${process.pid}`, path);
+  await save(path, log);
   return { ok: failed === undefined, out: lines.join('\n') };
 };
 

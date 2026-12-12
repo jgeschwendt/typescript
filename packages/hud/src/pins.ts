@@ -392,19 +392,26 @@ const mark = (layer: Layer, { id, label, look }: Pin): void => {
 };
 
 /**
-Draw the element's state: a pin per thread shown, a resolved one only while `resolved` threads are shown, and none left for a thread that is gone.
+Take away the button and the frame of every pin no longer among the layer's.
 */
-const render = (layer: Layer): void => {
-  const { buttons, link } = layer;
-  const all = pinsOf(link);
-  layer.pins = all.filter(({ look }) => link.resolved || look !== 'resolved');
-  const gone = buttons.keys().filter((id) => layer.pins.every((pin) => pin.id !== id));
+const prune = ({ buttons, frames, pins }: Layer): void => {
+  const gone = buttons.keys().filter((id) => pins.every((pin) => pin.id !== id));
   for (const id of gone) {
     buttons.get(id)?.remove();
     buttons.delete(id);
-    layer.frames.get(id)?.remove();
-    layer.frames.delete(id);
+    frames.get(id)?.remove();
+    frames.delete(id);
   }
+};
+
+/**
+Draw the element's state: a pin per thread shown, a resolved one only while `resolved` threads are shown, and none left for a thread that is gone.
+*/
+const render = (layer: Layer): void => {
+  const { link } = layer;
+  const all = pinsOf(link);
+  layer.pins = all.filter(({ look }) => link.resolved || look !== 'resolved');
+  prune(layer);
   for (const pin of layer.pins) {
     mark(layer, pin);
   }

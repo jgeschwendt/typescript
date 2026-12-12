@@ -348,18 +348,27 @@ const post = async (
 };
 
 /**
-Send the words: nothing for none. Taken, compose closes and the hollow pin stays until the thread arrives; refused, the words stay in the box, marked failed, the focus on them. A compose cancelled while its send was out is already gone.
+Post the compose with its box held shut while the send is out, then marked failed or not, the focus back on it: the thread's id, or undefined.
 */
-const send = async (layer: Layer, compose: Compose): Promise<void> => {
-  const { area, draft, pin } = compose;
-  if (draft.text.trim() === '') {
-    return;
-  }
+const attempt = async (layer: Layer, compose: Compose): Promise<string | undefined> => {
+  const { area } = compose;
   area.disabled = true;
   const id = await post(layer, compose);
   area.disabled = false;
   Object.assign(area.dataset, { failed: String(id === undefined) });
   area.focus();
+  return id;
+};
+
+/**
+Send the words: nothing for none. Taken, compose closes and the hollow pin stays until the thread arrives; refused, the words stay in the box, marked failed, the focus on them. A compose cancelled while its send was out is already gone.
+*/
+const send = async (layer: Layer, compose: Compose): Promise<void> => {
+  const { draft, pin } = compose;
+  if (draft.text.trim() === '') {
+    return;
+  }
+  const id = await attempt(layer, compose);
   if (id === undefined || layer.compose !== compose) {
     return;
   }
