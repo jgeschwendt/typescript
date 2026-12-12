@@ -1,0 +1,5 @@
+# holds: pins `bun run update` must not bump, each with the condition that lifts it
+reject:
+  # oxfmt >=0.81 hugs negated conditions (`if (!(`), Bun's built-in formatter does not, and the gate
+  # runs both (dandori.config.ts `bun fmt --check`); lift once `bun fmt` agrees ⁅since 2026-12-12 · Bun 1.4.5⁆
+  - oxfmt
