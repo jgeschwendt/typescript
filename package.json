@@ -15,7 +15,7 @@
     "version-packages": "changeset version && bun .changeset/changelog.js packages/*/CHANGELOG.md && bun install --lockfile-only"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.1.0",
+    "@changesets/cli": "^3.2.0",
     "@changesets/config": "^4.1.0",
     "@changesets/get-github-info": "^1.0.1",
     "@jlg/dandori": "workspace:*",
@@ -23,7 +23,7 @@
     "@jlg/oxlint": "^0.1.6",
     "@types/bun": "^1.4.5",
     "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
+    "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
   },

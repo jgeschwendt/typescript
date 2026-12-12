@@ -1005,6 +1005,25 @@ const scrolled = (layer: Layer, told: string): void => {
 };
 
 /**
+The popover's bar: the thread's number, badge, where it is pinned and ✕.
+*/
+const barOf = (layer: Layer, thread: Thread): HTMLElement => {
+  const close = buttonOf(['ico', '✕', 'Close'], () => {
+    go(layer, 'close');
+  });
+  const where = say('where', whereOf(thread));
+  return make(
+    'div',
+    ['bar'],
+    numberOf(layer, thread),
+    badgeOf(thread),
+    where,
+    say('sp', ''),
+    close,
+  );
+};
+
+/**
 The popover: a bar with the thread's number, badge, where it is pinned and ✕; its box's image; an unplaced thread's note; its messages, scrolled to the latest when one arrives; and the reply box.
 */
 const drawPopover = (layer: Layer, thread: Thread | undefined): void => {
@@ -1015,13 +1034,9 @@ const drawPopover = (layer: Layer, thread: Thread | undefined): void => {
   }
   const messages = messagesOf(thread);
   const unplaced = say('note', `⌀ unplaced · ${whereOf(thread)} is not on this page`);
-  const close = buttonOf(['ico', '✕', 'Close'], () => {
-    go(layer, 'close');
-  });
-  const where = say('where', whereOf(thread));
   scroll.replaceChildren(...messages.map((message) => messageOf(layer, thread, message)));
   popover.replaceChildren(
-    make('div', ['bar'], numberOf(layer, thread), badgeOf(thread), where, say('sp', ''), close),
+    barOf(layer, thread),
     ...imageOf(layer, thread),
     ...(isPlaced(layer.link, thread) ? [] : [unplaced]),
     scroll,

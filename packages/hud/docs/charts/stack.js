@@ -1033,16 +1033,11 @@ const stemOf = (thread) => {
 };
 
 /**
-A thread's content: the card's face and its handle's name, the coin's face, the pin's name, the box; the keyboard and the screen reader get what the face shows.
+The names of a thread's two handles: the card's says its state and what the agent is doing, the pin's where it stands.
 */
-const fill = (entry, thread) => {
+const nameHandles = ({ card, pin }, thread) => {
   const { across, down } = pinOf(thread.anchor);
   const doing = thread.work === 'status' ? ` · ${thread.activity}` : '';
-  const { card, coin, face, pin } = entry;
-  Object.assign(entry, { look: paintCoin(entry, thread), thread });
-  face.look = paintFace(entry, thread);
-  face.mesh.userData.id = thread.id;
-  coin.group.userData.id = thread.id;
   card.element.setAttribute(
     'aria-label',
     `${thread.name} on ${thread.anchor.selector}: ${thread.state}${doing}`,
@@ -1051,6 +1046,18 @@ const fill = (entry, thread) => {
     'aria-label',
     `pin ${thread.name} on ${thread.anchor.selector}${goneNote(thread.anchor)} (${Math.round(across)}, ${Math.round(down)})`,
   );
+};
+
+/**
+A thread's content: the card's face and its handle's name, the coin's face, the pin's name, the box; the keyboard and the screen reader get what the face shows.
+*/
+const fill = (entry, thread) => {
+  const { card, coin, face, pin } = entry;
+  Object.assign(entry, { look: paintCoin(entry, thread), thread });
+  face.look = paintFace(entry, thread);
+  face.mesh.userData.id = thread.id;
+  coin.group.userData.id = thread.id;
+  nameHandles(entry, thread);
   fillBox(entry, thread);
   entry.stem.material = mats[stemOf(thread)];
   for (const handle of [card, pin]) {
