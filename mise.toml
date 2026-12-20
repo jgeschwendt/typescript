@@ -12,12 +12,19 @@ description = "dandori in verify mode: never writes the tree (packages/dandori/d
 run = "mise run span -- check -- mise run check:steps"
 
 [tasks."check:steps"]
+depends = ["install"]
 description = "dandori's verify run, the gates that are not stamped as spans"
 run = "bunx dandori"
 
 [tasks."check:fix"]
+depends = ["install"]
 description = "dandori in fix mode: oxlint --fix, then oxfmt, then verify"
 run = "bunx dandori --fix"
+
+# the gate installs what it reads: a fresh checkout has no node_modules, and dandori is a workspace package
+[tasks.install]
+description = "the lockfile's packages, never re-resolved"
+run = "bun install --frozen-lockfile"
 
 [tools]
 bun = "1.4.5"
