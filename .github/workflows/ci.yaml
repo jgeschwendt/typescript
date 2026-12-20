@@ -43,6 +43,9 @@ jobs:
         working-directory: packages/verax
 
       # ※ changeset-guard
+      # the bump is patch when possible, pre-1.0 a peer bump and a breaking rewrite included
+      # ⁅since 2026-10-28 · "we always patch in this repo when possible"⁆
+      # ⁅since 2026-11-24 · verax 0.1.2: "i want verax to increment a patch version not minor"⁆
       # grep, not rg (absent on the runner); `.?` around the name absorbs any quote style
       - name: changeset guard
         env:
