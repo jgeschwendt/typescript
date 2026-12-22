@@ -5,8 +5,7 @@ import type { HudLink as Link, Thread } from './link.js';
 
 // the test server answers with Bun's own Response: happy-dom's, which replaces the global, is not one to Bun
 const { Response: BUN_RESPONSE } = globalThis;
-// the element's class extends HTMLElement, so the DOM exists before the module loads; a script tag is only
-// looked at, never fetched
+// the element's class extends HTMLElement, so the DOM exists before the module loads; a script tag is only looked at, never fetched
 GlobalRegistrator.register({
   settings: { disableJavaScriptFileLoading: true, handleDisabledFileLoadingAsSuccess: true },
   url: 'http://localhost/',

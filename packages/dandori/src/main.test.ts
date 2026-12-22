@@ -91,6 +91,12 @@ test('a failure is never stamped, and the logged c/p runs the likelier failure f
   expect([await count(root, 'never'), await count(root, 'fail')]).toEqual(['', 'xx']);
 });
 
+test('a gate killed by a signal, so without an exit code, is a failure', async () => {
+  const root = await fixture();
+  const list = config([fake('killed', 1, 'echo broke; kill -9 $$')]);
+  expect(await run(root, list)).toEqual({ ok: false, out: 'killed failed in Ns\nbroke' });
+});
+
 test('a pass earned on a dirty tree is found again once that tree is committed', async () => {
   const root = await fixture();
   await Bun.write(`${root}/b`, 'b');
@@ -141,5 +147,5 @@ test('the bin loads dandori.config.ts, verifies by default and fixes with --fix'
 test('a config without the three arrays is refused', async () => {
   const root = await fixture();
   await Bun.write(`${root}/dandori.config.ts`, 'export const gates = [];\n');
-  expect(load(root)).rejects.toThrow('must export fixers, gates and inputs arrays');
+  await expect(load(root)).rejects.toThrow('must export fixers, gates and inputs arrays');
 });

@@ -166,7 +166,7 @@ const off = Object.freeze({
   'typescript-js/no-unused-expressions':
     'duplicates native no-unused-expressions (verified 2026-10-14 · TS probe)',
   'typescript-js/no-unused-private-class-members':
-    "native no-unused-private-class-members covers #private members only; a TS `private` one is tsc's noUnusedLocals (TS6133), which @jlg/tsconfig turns on (probed 2026-11-14)",
+    'duplicates native no-unused-private-class-members, TS `private` members included since oxlint 1.98 (probed 2026-12-22 on oxlint 1.99)',
   'typescript-js/no-unused-vars':
     'duplicates native no-unused-vars (verified 2026-10-14 · TS probe)',
   'typescript-js/no-use-before-define':

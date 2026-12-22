@@ -33,9 +33,8 @@ test('a tab navigating to a page gets the shell: <hud-link> on the door, marked 
   const html = await load('', 'document');
   expect(html).toContain('<hud-link server="/__hud/link" shell></hud-link>');
   expect(html).toContain(element);
-  for (const part of ['<p>plain</p>', "new URL('/__hud/reload'"]) {
-    expect(html).not.toContain(part);
-  }
+  expect(html).not.toContain('<p>plain</p>');
+  expect(html).not.toContain("new URL('/__hud/reload'");
 });
 
 test('the shell’s frame gets the page alone: no hud element, no hud script, its reload driven from the shell; a page that loads hud itself loses its script there', async () => {

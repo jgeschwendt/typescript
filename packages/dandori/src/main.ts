@@ -34,7 +34,8 @@ const sh = (
     env: { ...process.env },
   });
   return {
-    code: exitCode,
+    // null when a signal killed it: a failure
+    code: exitCode ?? 1,
     err: stderr.toString(),
     ms: Math.round(performance.now() - start),
     out: stdout.toString(),

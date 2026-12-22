@@ -874,25 +874,19 @@ const repop = (layer: Layer): void => {
     return;
   }
   const once = new AbortController();
-  link.signal.addEventListener('abort', () => {
-    once.abort();
-  });
   const gesture = async (): Promise<void> => {
     once.abort();
     if (layer.float === 'parked' && !(await didPop(layer))) {
       lift(layer, 'dock');
     }
   };
+  const listener = (): void => {
+    void gesture();
+  };
+  const options = { capture: true, signal: AbortSignal.any([link.signal, once.signal]) };
   for (const page of documentsOf(link.view)) {
-    for (const type of ['keydown', 'pointerdown']) {
-      page.addEventListener(
-        type,
-        () => {
-          void gesture();
-        },
-        { capture: true, signal: once.signal },
-      );
-    }
+    page.addEventListener('keydown', listener, options);
+    page.addEventListener('pointerdown', listener, options);
   }
 };
 

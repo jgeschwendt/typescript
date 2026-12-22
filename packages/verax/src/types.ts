@@ -260,8 +260,7 @@ const list = <TSchema extends StandardSchemaV1>(
       if (open(length) !== undefined) {
         return FAIL;
       }
-      // Sized up front — growing it is 2–3× slower — so a list that fails
-      // forfeits its unread items: they were allocated, if never read.
+      // Sized up front — growing it is 2–3× slower — so a list that fails forfeits its unread items: they were allocated, if never read.
       const out = new Array<unknown>(length);
       if (scan !== undefined) {
         const index = scan(items, 0, length, out);

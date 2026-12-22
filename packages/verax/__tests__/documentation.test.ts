@@ -1,5 +1,4 @@
-// The docs page proves itself: tsc checks its blocks as one module, and running that module
-// prints exactly the output the page shows under each block.
+// The docs page proves itself: tsc checks its blocks as one module, and running that module prints exactly the output the page shows under each block.
 import { expect, test } from 'bun:test';
 import { copied, copy } from './_helpers.js';
 import { execute } from '../docs/repl.js';
