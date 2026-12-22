@@ -1370,11 +1370,9 @@ describe('a failed union explains itself within the budget', () => {
       return { calls: budget.calls, issues };
     };
     const [narrow, wide] = [cost(3), cost(400)];
-    for (const { issues } of [narrow, wide]) {
-      expect(issues).toEqual([
-        { message: 'Expected union member, received object', path: ['next'] },
-      ]);
-    }
+    const expected = [{ message: 'Expected union member, received object', path: ['next'] }];
+    expect(narrow.issues).toEqual(expected);
+    expect(wide.issues).toEqual(expected);
     // A pass to judge, one to find issues, one for the closest's: 3 per level, and one per member tried.
     expect(narrow.calls).toBeLessThanOrEqual(3 * (levels + 1) + 3);
     expect(wide.calls).toBeLessThanOrEqual(3 * (levels + 1) + 400);

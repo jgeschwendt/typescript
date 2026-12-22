@@ -957,8 +957,8 @@ const expectOnlyVeraxError = (thunk: () => unknown): void => {
 };
 
 describe('verax agrees with the reference model', () => {
-  test('is(v, S) === reference.accepts(desc, v)', () => {
-    fc.assert(
+  test('is(v, S) === reference.accepts(desc, v)', async () => {
+    await fc.assert(
       fc.property(caseArb(false), ({ desc, value }) => {
         const input = value.make();
         expect(is(input, compile(desc))).toBe(reference(desc, input).ok);
@@ -967,8 +967,8 @@ describe('verax agrees with the reference model', () => {
     );
   });
 
-  test('validate reports no issues exactly when is() accepts; ~standard agrees', () => {
-    fc.assert(
+  test('validate reports no issues exactly when is() accepts; ~standard agrees', async () => {
+    await fc.assert(
       fc.property(caseArb(false), ({ desc, value }) => {
         const input = value.make();
         const schema = compile(desc);
@@ -982,8 +982,8 @@ describe('verax agrees with the reference model', () => {
     );
   });
 
-  test('accepted: parse is a fresh snapshot of the reference output; rejected: well-formed issues, VeraxError', () => {
-    fc.assert(
+  test('accepted: parse is a fresh snapshot of the reference output; rejected: well-formed issues, VeraxError', async () => {
+    await fc.assert(
       fc.property(caseArb(false), ({ desc, value }) => {
         const input = value.make();
         const verdict = reference(desc, input);
@@ -999,8 +999,8 @@ describe('verax agrees with the reference model', () => {
 });
 
 describe('hostile input never escapes as a throw', () => {
-  test('validate/is/~standard never throw; parse/assert throw only VeraxError; is agrees with the reference', () => {
-    fc.assert(
+  test('validate/is/~standard never throw; parse/assert throw only VeraxError; is agrees with the reference', async () => {
+    await fc.assert(
       fc.property(caseArb(true), ({ desc, value }) => {
         const input = value.make();
         const schema = compile(desc);

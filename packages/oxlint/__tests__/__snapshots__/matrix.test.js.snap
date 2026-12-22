@@ -514,6 +514,7 @@ unicorn-js/expiring-todo-comments: error [{"checkDates":true}]
 unicorn-js/isolated-functions: error
 unicorn-js/iteration-fallback-style: error
 unicorn-js/name-replacements: error
+unicorn-js/no-adjacent-block-comments: error
 unicorn-js/no-array-concat-in-loop: error
 unicorn-js/no-array-from-fill: error
 unicorn-js/no-array-front-mutation: error
@@ -527,6 +528,7 @@ unicorn-js/no-blob-to-file: error
 unicorn-js/no-boolean-sort-comparator: error
 unicorn-js/no-break-in-nested-loop: error
 unicorn-js/no-canvas-to-image: error
+unicorn-js/no-caught-error-message-rewrite: error
 unicorn-js/no-collection-bracket-access: error
 unicorn-js/no-computed-property-existence-check: error
 unicorn-js/no-conflicting-constraints: error
@@ -562,6 +564,7 @@ unicorn-js/no-late-current-target-access: error
 unicorn-js/no-late-event-control: error
 unicorn-js/no-leading-empty-lines: error
 unicorn-js/no-loop-iterable-mutation: error
+unicorn-js/no-magic-escape-sequences: error
 unicorn-js/no-manually-wrapped-comments: error
 unicorn-js/no-mismatched-map-key: error
 unicorn-js/no-missing-local-resource: error
@@ -583,6 +586,7 @@ unicorn-js/no-this-outside-of-class: error
 unicorn-js/no-top-level-assignment-in-function: error
 unicorn-js/no-top-level-side-effects: error
 unicorn-js/no-transition-all: error
+unicorn-js/no-two-element-array-literal-loop: error
 unicorn-js/no-uncalled-method: error
 unicorn-js/no-undeclared-class-members: error
 unicorn-js/no-unnecessary-array-flat-map: error
@@ -669,6 +673,7 @@ unicorn-js/prefer-map-from-entries: error
 unicorn-js/prefer-math-abs: error
 unicorn-js/prefer-math-constants: error
 unicorn-js/prefer-minimal-ternary: error
+unicorn-js/prefer-named-character-references: error
 unicorn-js/prefer-number-is-safe-integer: error
 unicorn-js/prefer-object-define-properties: error
 unicorn-js/prefer-object-destructuring-defaults: error
@@ -695,6 +700,7 @@ unicorn-js/prefer-single-object-destructuring: error
 unicorn-js/prefer-single-replace: error
 unicorn-js/prefer-smaller-scope: error
 unicorn-js/prefer-split-limit: error
+unicorn-js/prefer-string-coercion: error
 unicorn-js/prefer-string-match-all: error
 unicorn-js/prefer-string-pad-start-end: error
 unicorn-js/prefer-string-repeat: error

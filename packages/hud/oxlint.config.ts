@@ -30,8 +30,7 @@ export default defineConfig({
   rules: {
     // an older store's point is x and y
     'id-length': ['error', { checkGeneric: false, exceptions: ['x', 'y'] }],
-    // DOM nodes, the store and its threads are mutable by nature: no Element type is deeply readonly, and the machine
-    // moves a thread in place
+    // DOM nodes, the store and its threads are mutable by nature: no Element type is deeply readonly, and the machine moves a thread in place
     'typescript/prefer-readonly-parameter-types': 'off',
     // the predicates are named by what they check: stale, finite, words
     'unicorn-js/consistent-boolean-name': 'off',

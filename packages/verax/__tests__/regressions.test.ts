@@ -200,7 +200,9 @@ describe('lists and hostile input', () => {
     }
   });
   test('messages quote strings exactly as JSON does', () => {
-    const samples = ['', 'a b', '"', '\\', '\n', '\u{7F}', 'é', '\u{D800}', '😀'];
+    const del = '\u{7F}';
+    const loneSurrogate = '\u{D800}';
+    const samples = ['', 'a b', '"', '\\', '\n', del, 'é', loneSurrogate, '😀'];
     for (let code = 0; code < 0x80; code += 1) {
       samples.push(`x${String.fromCodePoint(code)}y`);
     }

@@ -170,6 +170,7 @@ const LANE_GAP = 24;
 const GONE = ' · anchor gone';
 
 // ─── a card's face: its name and anchor, then the thread machine with the thread's state lit ─────
+
 // the turn's groups side by side, each a chip per receipt; under them the work's chips, then the ends
 const SHEET_PAD = 12;
 const SHEET_WIDTH = 320;
@@ -941,8 +942,7 @@ const paintFace = (entry, thread) => {
   return next;
 };
 
-// a coin's fill and ink by its look, as hud-link draws its pins: the user's unread move filled with the accent, a read
-// one outlined in it, the agent's move a hairline, a resolved one muted and dashed, an orphan dashed in the accent
+// a coin's fill and ink by its look, as hud-link draws its pins: the user's unread move filled with the accent, a read one outlined in it, the agent's move a hairline, a resolved one muted and dashed, an orphan dashed in the accent
 const FACES = new Map([
   ['agent', ['bg', 'fg-muted']],
   ['orphan', ['bg', 'accent']],
@@ -1060,9 +1060,8 @@ const fill = (entry, thread) => {
   nameHandles(entry, thread);
   fillBox(entry, thread);
   entry.stem.material = mats[stemOf(thread)];
-  for (const handle of [card, pin]) {
-    owners.set(handle.element, thread);
-  }
+  owners.set(card.element, thread);
+  owners.set(pin.element, thread);
 };
 
 // ─── standing the entries in the space ───────────────────────────────────────────────────────────
@@ -1154,9 +1153,8 @@ const placeAll = () => {
 The page plane's size and rim, centred on the space's origin.
 */
 const shape = () => {
-  for (const mesh of [sheet, shade]) {
-    mesh.scale.set(page.width, page.height, 1);
-  }
+  sheet.scale.set(page.width, page.height, 1);
+  shade.scale.set(page.width, page.height, 1);
   base.scale.set(page.width, page.height, CARD_THICK);
   rim.geometry.dispose();
   rim.geometry = outlineOf(page.width, page.height);

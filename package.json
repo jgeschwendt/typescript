@@ -21,11 +21,11 @@
     "@jlg/dandori": "workspace:*",
     "@jlg/oxfmt": "^0.1.2",
     "@jlg/oxlint": "^0.1.6",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "oxfmt": "^0.80.0",
-    "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
-    "typescript": "^7.0.2"
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": ">=24"

@@ -96,11 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v2
-      # install on the pinned bun; only the check runs on canary (setup-bun lands last on PATH)
       - run: bun install --frozen-lockfile
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: canary
       # --no-script: a package.json `fmt` script would otherwise run instead of the formatter
       - run: bun --version && bun fmt --no-script --check
 
@@ -124,19 +120,14 @@ jobs:
   # oxlint.config.ts files and runs the JS plugins itself. One job per linter proves both read this config.
   lint-bun:
     name: lint (bun)
-    # bun lint (oven-sh/bun#46439, merged 2026-10-26) is not in 1.4.5 (probed 2026-11-25): canary until a release has it. Its
-    # natural sort-keys orders `-` before `/` where ESLint's natural-compare (and oxlint) order it after, so a
+    # bun lint's natural sort-keys orders `-` before `/` where ESLint's natural-compare (and oxlint) order it after, so a
     # plugin's `x/` keys followed by its `x-js/` keys read as unsorted. A blank line between those two groups
     # (allowLineSeparatedGroups) makes each oxlint.config.ts sorted under both orders (2026-10-28).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v2
-      # install on the pinned bun; only the lint runs on canary (setup-bun lands last on PATH)
       - run: bun install --frozen-lockfile
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: canary
       # --no-script: with a package.json `lint` script, bare `bun lint` runs the script instead
       - run: bun --version && bun lint --no-script
 

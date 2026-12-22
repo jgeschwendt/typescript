@@ -496,11 +496,11 @@ const pipe = (socket: Bun.ServerWebSocket<string>, link: WebSocket): void => {
   link.addEventListener('message', ({ data }: MessageEvent<ArrayBuffer | string>) => {
     socket.send(data);
   });
-  for (const name of ['close', 'error']) {
-    link.addEventListener(name, () => {
-      socket.close();
-    });
-  }
+  const close = (): void => {
+    socket.close();
+  };
+  link.addEventListener('close', close);
+  link.addEventListener('error', close);
 };
 
 // what a channel's socket is sent on its join, ahead of what is published to it: `<hud-link>`'s its page's state, a

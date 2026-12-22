@@ -324,9 +324,8 @@ test('the user’s writes persist and reach a watch; the agent’s routes answer
     ['open', 'agent', false],
     ['open', 'agent', false],
   ]);
-  for (const { socket } of [page, { socket: watcher }]) {
-    socket.close();
-  }
+  page.socket.close();
+  watcher.close();
   await Bun.sleep(50);
 });
 
@@ -522,9 +521,8 @@ test('the first watch with a token is the actor and holds the lock until it drop
     [200, { status: 'deleted' }],
     [200, { status: 'deleted' }],
   ]);
-  for (const each of [next.socket, observer.socket]) {
-    each.close();
-  }
+  next.socket.close();
+  observer.socket.close();
   await Bun.sleep(50);
   expect(await post('read', { id: 'nope' })).toEqual([404, { error: '0 threads match' }]);
 });
@@ -646,8 +644,7 @@ test("the element's socket is its page's alone: the page's state on connect, the
   expect(answered).toMatchObject({ read: false, turn: 'user' });
   expect(answered.messages[2]?.id).toMatch(/^[\da-f-]{36}$/u);
 
-  // a refusal is its status and an empty body: 404 for a thread the store does not hold, by its whole id, or an edit
-  // of a message the thread lacks; 409 for an edit of the agent's message or a write the machine refuses
+  // a refusal is its status and an empty body: 404 for a thread the store does not hold, by its whole id, or an edit of a message the thread lacks; 409 for an edit of the agent's message or a write the machine refuses
   await taken({ action: 'read', id });
   expect(
     await Promise.all(
@@ -963,9 +960,8 @@ test('a watch’s backlog is one line per open thread waiting on the agent’s r
       post('delete', { id }, 'backlog'),
     ),
   );
-  for (const { socket } of [actor, observer]) {
-    socket.close();
-  }
+  actor.socket.close();
+  observer.socket.close();
   await Bun.sleep(50);
 });
 
@@ -1043,9 +1039,8 @@ test('a re-pin by the user is `moved` until the agent’s next read, which retur
     `reply ${id.slice(0, 8)} /n | nothing moved`,
   ]);
   await post('delete', { id });
-  for (const { socket } of [page, watcher]) {
-    socket.close();
-  }
+  page.socket.close();
+  watcher.socket.close();
   await Bun.sleep(50);
 });
 
