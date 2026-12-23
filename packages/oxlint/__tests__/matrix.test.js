@@ -135,6 +135,13 @@ for (const [combo, files] of Object.entries(resolved)) {
   }
 }
 
+test('no rule warns: a rule is an error, or off with a reason', () => {
+  const warned = Object.values(resolved)
+    .flatMap((files) => Object.values(files))
+    .flatMap((rules) => Object.keys(rules).filter((name) => rules[name]?.startsWith('warn')));
+  expect([...new Set(warned)]).toEqual([]);
+});
+
 test('typescript / a.ts in full', () => {
   expect(delta(anchor['a.ts'] ?? {})).toMatchSnapshot();
 });
