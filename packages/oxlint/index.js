@@ -79,8 +79,6 @@ const off = Object.freeze({
   'no-undefined': 'bans undefined, syntax the house writes',
   'no-underscore-dangle':
     'names/case owns declared names: a foreign one is exempted in one allow, not two',
-  'no-unexpected-multiline':
-    'reports nothing on oxfmt output: oxfmt joins the lines it flags (probed 2026-12-22 on oxfmt 0.80)',
   'oxc/no-async-await': 'bans async/await, syntax the house writes',
   'oxc/no-optional-chaining': 'bans ?., syntax the house writes',
   'oxc/no-rest-spread-properties': 'bans object rest/spread, syntax the house writes',
