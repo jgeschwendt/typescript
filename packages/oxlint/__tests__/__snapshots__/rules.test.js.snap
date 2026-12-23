@@ -142,7 +142,7 @@ exports[`rules 1`] = `
   "eslint/no-undef-init | - | js | - | error | - | ",
   "eslint/no-undefined | restriction | native | - | off | - | bans undefined, syntax the house writes",
   "eslint/no-underscore-dangle | suspicious | native | - | off | - | names/case owns declared names: a foreign one is exempted in one allow, not two",
-  "eslint/no-unexpected-multiline | suspicious | native | - | off | - | reports nothing on oxfmt output: oxfmt joins the lines it flags (probed 2026-12-22 on oxfmt 0.80)",
+  "eslint/no-unexpected-multiline | suspicious | native | - | error | - | ",
   "eslint/no-unmodified-loop-condition | suspicious | native | - | error | - | ",
   "eslint/no-unneeded-ternary | suspicious | native | - | error | - | ",
   "eslint/no-unreachable | correctness | native | - | error | - | ",
