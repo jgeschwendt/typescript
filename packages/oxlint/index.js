@@ -42,7 +42,7 @@ const jsPlugins = [
 /** @type {NonNullable<Config['categories']>} */
 const categories = {
   correctness: 'error',
-  nursery: 'warn',
+  nursery: 'error',
   pedantic: 'error',
   perf: 'error',
   restriction: 'error',
@@ -285,7 +285,6 @@ const rules = {
   'typescript/consistent-type-definitions': ['error', 'type'],
   // inline, not split: `import { T, x }` fixes to `import { type T, x }`
   'typescript/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],
-  'typescript/prefer-readonly-parameter-types': 'warn',
 
   // `NaN`, as unicorn-js/prefer-global-number-constants wants: upstream's default, not oxlint's port
   'unicorn/prefer-number-properties': ['error', { checkNaN: false }],

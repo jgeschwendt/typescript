@@ -71,7 +71,7 @@ export default defineConfig({
         'no-use-before-define': ['error', { variables: false }],
         // a callback's parameters are its callee's; a schema's validate is a method, not state
         'typescript/prefer-readonly-parameter-types': [
-          'warn',
+          'error',
           { ignoreInferredTypes: true, treatMethodsAsReadonly: true },
         ],
 
@@ -166,7 +166,7 @@ export default defineConfig({
         'typescript/no-unsafe-type-assertion': 'off',
         // a callback's parameters are its callee's; a schema's validate is a method, not state
         'typescript/prefer-readonly-parameter-types': [
-          'warn',
+          'error',
           { ignoreInferredTypes: true, treatMethodsAsReadonly: true },
         ],
 
@@ -202,7 +202,7 @@ export default defineConfig({
         'typescript/only-throw-error': 'off',
         // a callback's parameters are its callee's; a schema's validate is a method, not state
         'typescript/prefer-readonly-parameter-types': [
-          'warn',
+          'error',
           { ignoreInferredTypes: true, treatMethodsAsReadonly: true },
         ],
 

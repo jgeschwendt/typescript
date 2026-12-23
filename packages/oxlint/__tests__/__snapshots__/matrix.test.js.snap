@@ -48,13 +48,13 @@ import-js/no-restricted-paths: error
 import-js/no-useless-path-segments: error
 import/consistent-type-specifier-style: off
 import/default: error
-import/export: warn
+import/export: error
 import/exports-last: error
 import/extensions: off
 import/first: error
 import/group-exports: error
 import/max-dependencies: error
-import/named: warn
+import/named: error
 import/namespace: error
 import/newline-after-import: error
 import/no-absolute-path: error
@@ -167,7 +167,7 @@ no-proto: error
 no-prototype-builtins: error
 no-redeclare: error
 no-regex-spaces: error
-no-restricted-exports: warn
+no-restricted-exports: error
 no-restricted-globals: error
 no-restricted-imports: error
 no-restricted-properties: error
@@ -185,14 +185,14 @@ no-ternary: off
 no-this-before-super: error
 no-throw-literal: error
 no-unassigned-vars: error
-no-undef: warn
+no-undef: error
 no-undefined: off
 no-underscore-dangle: off
 no-unexpected-multiline: off
 no-unmodified-loop-condition: error
 no-unneeded-ternary: error
 no-unreachable: error
-no-unreachable-loop: warn
+no-unreachable-loop: error
 no-unsafe-finally: error
 no-unsafe-negation: error
 no-unsafe-optional-chaining: error
@@ -201,7 +201,7 @@ no-unused-labels: error
 no-unused-private-class-members: error
 no-unused-vars: error [{"args":"after-used","caughtErrors":"all","ignoreRestSiblings":false,"reportVarsOnlyUsedAsTypes":true,"vars":"all"}]
 no-use-before-define: error
-no-useless-assignment: warn
+no-useless-assignment: error
 no-useless-backreference: error
 no-useless-call: error
 no-useless-catch: error
@@ -357,7 +357,7 @@ react/preserve-manual-memoization: error
 react/purity: error
 react/react-in-jsx-scope: off
 react/refs: error
-react/require-render-return: warn
+react/require-render-return: error
 react/rule-suppression: error
 react/rules-of-hooks: error
 react/self-closing-comp: error
@@ -435,7 +435,7 @@ typescript/no-require-imports: error
 typescript/no-restricted-types: error
 typescript/no-this-alias: error
 typescript/no-unnecessary-boolean-literal-compare: error
-typescript/no-unnecessary-condition: warn
+typescript/no-unnecessary-condition: error
 typescript/no-unnecessary-parameter-property-assignment: error
 typescript/no-unnecessary-qualifier: error
 typescript/no-unnecessary-template-expression: error
@@ -472,10 +472,10 @@ typescript/prefer-includes: error
 typescript/prefer-literal-enum-member: error
 typescript/prefer-namespace-keyword: error
 typescript/prefer-nullish-coalescing: error
-typescript/prefer-optional-chain: warn
+typescript/prefer-optional-chain: error
 typescript/prefer-promise-reject-errors: error
 typescript/prefer-readonly: error
-typescript/prefer-readonly-parameter-types: warn
+typescript/prefer-readonly-parameter-types: error
 typescript/prefer-reduce-type-parameter: error
 typescript/prefer-regexp-exec: error
 typescript/prefer-return-this-type: error
@@ -791,7 +791,7 @@ unicorn/no-unreadable-iife: error
 unicorn/no-useless-collection-argument: error
 unicorn/no-useless-error-capture-stack-trace: error
 unicorn/no-useless-fallback-in-spread: error
-unicorn/no-useless-iterator-to-array: warn
+unicorn/no-useless-iterator-to-array: error
 unicorn/no-useless-length-check: error
 unicorn/no-useless-promise-resolve-reject: error
 unicorn/no-useless-spread: error
