@@ -80,7 +80,7 @@ const off = Object.freeze({
   'no-underscore-dangle':
     'names/case owns declared names: a foreign one is exempted in one allow, not two',
   'no-unexpected-multiline':
-    "eslint-config-prettier's residue: unreachable after the semicolons oxfmt writes (probed against oxfmt)",
+    'reports nothing on oxfmt output: oxfmt joins the lines it flags (probed 2026-12-22 on oxfmt 0.80)',
   'oxc/no-async-await': 'bans async/await, syntax the house writes',
   'oxc/no-optional-chaining': 'bans ?., syntax the house writes',
   'oxc/no-rest-spread-properties': 'bans object rest/spread, syntax the house writes',
@@ -99,7 +99,7 @@ const off = Object.freeze({
   'typescript/prefer-ts-expect-error':
     'deprecated upstream: double-reports with its successor ban-ts-comment',
   'unicorn/empty-brace-spaces':
-    "eslint-config-prettier's residue: brace spaces oxfmt formats (probed against oxfmt)",
+    'formatting-only: whitespace and line breaks oxfmt owns (probed 2026-12-22 on oxfmt 0.80)',
   'unicorn/no-hex-escape':
     'deprecated upstream: double-reports with its successors unicorn-js/prefer-literal-ascii and unicorn-js/prefer-unicode-code-point-escapes (probed 2026-11-14 on oxlint 1.93)',
   'unicorn/no-instanceof-array':
@@ -107,9 +107,9 @@ const off = Object.freeze({
   'unicorn/no-length-as-slice-end':
     'deprecated upstream: double-reports with its successor no-unnecessary-slice-end (probed 2026-11-14 on oxlint 1.93)',
   'unicorn/no-nested-ternary':
-    "eslint-config-prettier's residue: nested ternaries are native no-nested-ternary's (probed against oxfmt)",
+    'contradicts oxfmt, which removes the parentheses it demands; native no-nested-ternary bans the nesting itself (probed 2026-12-22 on oxfmt 0.80)',
   'unicorn/number-literal-case':
-    "eslint-config-prettier's residue: conflicts with oxfmt over 0xff vs 0xFF (probed against oxfmt)",
+    'contradicts oxfmt: it demands 0xFF, oxfmt writes 0xff (probed 2026-12-22 on oxfmt 0.80)',
 
   'eslint-js/camelcase':
     'names/case owns declared names: a foreign one is exempted in one allow, not two',
