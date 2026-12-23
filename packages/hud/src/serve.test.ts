@@ -330,9 +330,12 @@ test('the user’s writes persist and reach a watch; the agent’s routes answer
 });
 
 test('a changed file reaches the reload socket as its path, plain text: no frame on its join, and a frame sent on it is not a move', async () => {
-  // a new directory is itself a change: settle it before the frames under test
+  // a new directory is itself a change: events come in order, so a later file's frame says it has settled
+  const settling = await listen('reload');
   await Bun.write(`${pages}/sub/page.css`, 'p {}');
-  await Bun.sleep(100);
+  await Bun.write(`${pages}/settled.css`, 'p {}');
+  await until(() => settling.frames.includes('settled.css'));
+  settling.socket.close();
   const { frames, socket } = await listen('reload');
   expect(frames).toEqual([]);
   await Bun.write(`${pages}/.hidden.css`, 'x');
