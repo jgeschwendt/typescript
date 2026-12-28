@@ -23,7 +23,7 @@
     "@jlg/oxlint": "^0.1.7",
     "@types/bun": "^1.5.0",
     "oxfmt": "^0.80.0",
-    "oxlint": "^1.99.0",
+    "oxlint": "^1.100.0",
     "oxlint-tsgolint": "^7.1.2000",
     "typescript": "^7.1.2"
   },
