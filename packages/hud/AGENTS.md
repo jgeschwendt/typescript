@@ -1,19 +1,8 @@
 # hud
 
-```stele
-kind: container
-purpose: "@jlg/hud — <hud-link>, the comment element (a shadow root, a socket to its server), and serve.ts, the review server keeping its threads in one store with the agent's routes and watch."
-commands:
-  docs: bun run --filter '@jlg/hud' docs
-  glyphs: bun run --filter '@jlg/hud' glyphs
-  serve: bun packages/hud/src/serve.ts <dir> [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…
-  test: bun run --filter '@jlg/hud' test
-edges:
-  depends: [packages/oxlint]
-```
+@jlg/hud: `<hud-link>`, the comment element (a shadow root, a socket to its server), and `serve.ts`, the review server keeping its threads in one store with the agent's routes and watch.
 
-<!-- @stele -->
-<!-- @end -->
+Serve: `bun packages/hud/src/serve.ts <dir> [--origin <url>]… [--port N] [--store FILE] [--watch <dir>]…`.
 
 Private and unreleased, headed for gigantic-code/hud: its changes carry no changeset.
 

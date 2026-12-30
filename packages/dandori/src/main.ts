@@ -42,7 +42,6 @@ const sh = (
   };
 };
 
-// ※ dandori-tree-key
 /**
 The tree `git add -A && git commit` would record, so HEAD^{tree} once that state is committed,
 written through a copy of the index so the real one is never touched; then a hash of each input,
@@ -79,7 +78,6 @@ const save = async (path: string, log: readonly Run[]): Promise<void> => {
   process.getBuiltinModule('node:fs').renameSync(`${path}.${process.pid}`, path);
 };
 
-// ※ dandori-stamp-soundness
 /**
 Runs the fixers in order, then the un-stamped gates by ascending c/p, stopping at the first failure.
 The log lives under the Git common dir, shared by every worktree and never in a tree.
@@ -97,7 +95,6 @@ const check = async (
       const [gate = '', tree = '', ms = '', outcome = ''] = line.split('\t', columns);
       return { gate, isPass: outcome === 'pass', ms: Number(ms), tree };
     });
-  // ※ dandori-passes-only
   const isStamped = (gate: Gate, tree: string): boolean =>
     gate.stamp !== false &&
     log.some((run) => run.isPass && run.gate === gate.name && run.tree === tree);

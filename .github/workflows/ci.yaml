@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # stele freshness walks git blame over anchored code
+          # the changeset guard reads the PR's base commit; without it `git show` fails and versions go unchecked
           fetch-depth: 0
       - uses: jdx/mise-action@v2
 
@@ -36,13 +36,11 @@ jobs:
       # (probed 2026-11-14); --parallel's workers overlap verax's bounds test with the rest (probed 2026-12-09)
       # discovery skips dot directories: ./.changeset is named (probed 2026-11-25)
       - run: bun test --parallel . ./.changeset
-      # ※ verax-type-tests
       # verax's type-level tests (`true satisfies Equal<…>`) only fail under tsc.
       # Run inside the package so bunx resolves the lockfile's compiler.
       - run: bunx tsc --noEmit
         working-directory: packages/verax
 
-      # ※ changeset-guard
       # the bump is patch when possible, pre-1.0 a peer bump and a breaking rewrite included
       # ⁅since 2026-10-28 · "we always patch in this repo when possible"⁆
       # ⁅since 2026-11-24 · verax 0.1.2: "i want verax to increment a patch version not minor"⁆
@@ -81,11 +79,6 @@ jobs:
             echo "::error::minor/major (or any verax) release needs the owner's sign-off — apply the release:signed-off label: $unsigned"
             exit 1
           fi
-
-      # pinned to the stele that built the lock; never `stele build` in CI, it launders staleness
-      - run: curl -fsSL https://raw.githubusercontent.com/jgeschwendt/stele/main/scripts/install.sh | bash -s v0.4.0
-      - run: ~/.local/bin/stele check
-      - run: ~/.local/bin/stele emit --check
 
   # oxfmt.config.ts evaluates on node through oxfmt's bin shebang (bunx, plain `bun run`). `bun fmt` is Bun's own
   # formatter: it reads the same oxfmt.config.ts files (nested too) and formats natively, Prettier-equivalent.

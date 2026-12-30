@@ -6,7 +6,7 @@ const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } =
 const { tmpdir } = process.getBuiltinModule('node:os');
 const { basename, dirname, join } = process.getBuiltinModule('node:path');
 
-// ※ snapshot-resolution
+// packages/oxlint/node_modules first: bump oxlint in both package.json files, or the snapshots keep the old catalog
 const oxlintDirectory = dirname(Bun.fileURLToPath(import.meta.resolve('oxlint/package.json')));
 const oxlintBin = join(oxlintDirectory, 'bin', 'oxlint');
 

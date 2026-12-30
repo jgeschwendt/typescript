@@ -702,7 +702,6 @@ type Result<TOut> =
   | Readonly<{ issues?: undefined; value: TOut }>
   | Readonly<{ issues: readonly Issue[] }>;
 
-// ※ verax-never-throws
 /**
 Never throws: an exception from a user callback or a hostile value (throwing getter, revoked Proxy, stack exhaustion) becomes an issue at its path. The fast check decides; only a rejection pays for the full check, which finds the issues.
 */
