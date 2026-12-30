@@ -116,13 +116,19 @@ test('a pass earned on a dirty tree is found again once that tree is committed',
   expect(await run(root, lint)).toEqual({ ok: true, out: 'lint stamped' });
 });
 
-test('fix mode runs the fixers first and keys the gates on the tree they leave', async () => {
+const fixing = config([fake('lint', 1, 'grep -q fixed a')], [fake('fixer', 1, 'printf fixed > a')]);
+
+test('fix mode runs the fixers first and keys the gates on the tree they leave; a fixer that rewrote it is not stamped', async () => {
   const root = await fixture();
-  const fix = config([fake('lint', 1, 'grep -q fixed a')], [fake('fixer', 1, 'printf fixed > a')]);
-  expect(await run(root, fix)).toEqual({ ok: true, out: 'fixer ran in Ns\nlint ran in Ns' });
-  expect(await run(root, { ...fix, fixers: [] })).toEqual({ ok: true, out: 'lint stamped' });
-  expect(await run(root, fix)).toEqual({ ok: true, out: 'fixer ran in Ns\nlint stamped' });
-  expect(await run(root, fix)).toEqual({ ok: true, out: 'fixer stamped\nlint stamped' });
+  expect(await run(root, fixing)).toEqual({ ok: true, out: 'fixer ran in Ns\nlint ran in Ns' });
+  expect(await run(root, fixing)).toEqual({ ok: true, out: 'fixer ran in Ns\nlint stamped' });
+});
+
+test('a fixer that left the tree as it was is stamped', async () => {
+  const root = await fixture();
+  await Bun.write(`${root}/a`, 'fixed');
+  await check(root, fixing);
+  expect(await run(root, fixing)).toEqual({ ok: true, out: 'fixer stamped\nlint stamped' });
 });
 
 test('a tree Git cannot read fails the key instead of keying a stale index', async () => {
