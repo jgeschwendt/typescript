@@ -555,6 +555,7 @@ const typescript = {
     'types/prefer-readonly-generic': 'error',
     // typescript-js/prefer-at has TS files: with types it reports all this does and 13 more of its 47 upstream cases (probed 2026-12-30 on oxlint 1.100)
     'unicorn/prefer-at': 'off',
+
     // native typescript/prefer-regexp-exec, type-aware, has TS files
     'unicorn-js/prefer-regexp-exec': 'off',
     ...Object.fromEntries([
