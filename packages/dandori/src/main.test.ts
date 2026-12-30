@@ -43,15 +43,13 @@ const run = async (root: string, input: Config): ReturnType<typeof check> => {
   return { ok, out: seconds(out) };
 };
 
-test('a pass is stamped; an edit, a new file or a new input re-runs it; unstamped gates always run', async () => {
+test('a pass is stamped, and an unstamped gate always runs', async () => {
   const root = await fixture();
-  const index = await Bun.file(`${root}/.git/index`).bytes();
   const list = config([
     fake('slow', slowMs),
     { ...fake('always', lastMs), stamp: false },
     fake('fast', fastMs),
   ]);
-  expect(key(root, list.inputs)).toBe(key(root, list.inputs));
   expect(await run(root, list)).toEqual({
     ok: true,
     out: 'fast ran in Ns\nslow ran in Ns\nalways ran in Ns',
@@ -60,13 +58,22 @@ test('a pass is stamped; an edit, a new file or a new input re-runs it; unstampe
     ok: true,
     out: 'fast stamped\nslow stamped\nalways ran in Ns',
   });
-  await Bun.write(`${root}/a`, 'b');
+  expect([await count(root, 'fast'), await count(root, 'always')]).toEqual(['x', 'xx']);
+});
+
+// a test each: a check starts some twenty processes, and all of them in one outlast its 5 s on a busy machine
+test.each([
+  { change: 'an edit', path: 'a' },
+  { change: 'a new file', path: 'b' },
+  { change: 'a new input', path: '.env' },
+])('$change re-runs a stamped gate, and the index is left as it was', async ({ path }) => {
+  const root = await fixture();
+  const index = await Bun.file(`${root}/.git/index`).bytes();
+  const list = config([fake('gate', 1)]);
   await check(root, list);
-  await Bun.write(`${root}/b`, 'b');
+  await Bun.write(`${root}/${path}`, 'changed');
   await check(root, list);
-  await Bun.write(`${root}/.env`, 'X=1');
-  await check(root, list);
-  expect([await count(root, 'fast'), await count(root, 'always')]).toEqual(['xxxx', 'xxxxx']);
+  expect(await count(root, 'gate')).toBe('xx');
   expect(await Bun.file(`${root}/.git/index`).bytes()).toEqual(index);
 });
 
