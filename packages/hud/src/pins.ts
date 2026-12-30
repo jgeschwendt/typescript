@@ -76,6 +76,11 @@ type Layer = {
   view: View;
 };
 
+/**
+What a child is placed in: a layer's `box`, and the `view` whose viewport its place is read in (the element's own without one).
+*/
+type Sheet = Readonly<{ box: HTMLElement; view?: View }>;
+
 const isContext = (value: unknown): value is Context =>
   typeof value === 'object' &&
   value !== null &&
@@ -165,13 +170,9 @@ const repin = async (
 };
 
 /**
-Move `node`, a child of the layer's `box`, to the place `at` in the viewport of the layer's `view` (the element's own without one), on whole pixels so a glyph's box lands on the device grid.
+Move `node`, a child of the sheet's `box`, to the place `at`, on whole pixels so a glyph's box lands on the device grid.
 */
-const moveTo = (
-  { box, view }: Readonly<{ box: HTMLElement; view?: View }>,
-  node: HTMLElement,
-  at: Point,
-): void => {
+const moveTo = ({ box, view }: Sheet, node: HTMLElement, at: Point): void => {
   const origin = box.getBoundingClientRect();
   const offset = view ? offsetOf(view) : { left: 0, top: 0 };
   Object.assign(node.style, {
@@ -206,14 +207,10 @@ const circle = (layer: Layer, name: Ring): void => {
 };
 
 /**
-Draw `node`, a child of the layer's `box`, as the rectangle from the viewport place `start` to `end`.
+Draw `node`, a child of the sheet's `box`, as the rectangle from the viewport place `start` to `end`.
 */
-const stretch = (
-  layer: Readonly<{ box: HTMLElement }>,
-  node: HTMLElement,
-  [start, end]: [Point, Point],
-): void => {
-  moveTo(layer, node, start);
+const stretch = (sheet: Sheet, node: HTMLElement, [start, end]: [Point, Point]): void => {
+  moveTo(sheet, node, start);
   Object.assign(node.style, {
     height: `${end.top - start.top}px`,
     width: `${end.left - start.left}px`,
@@ -523,7 +520,10 @@ const pins = (link: HudLink, root: ShadowRoot): void => {
 };
 
 export {
+  type Grip,
   type Look,
+  type Motion,
+  type Sheet,
   dragSlop,
   follow,
   grips,

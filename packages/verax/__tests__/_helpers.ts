@@ -7,11 +7,13 @@ type Equal<TLeft, TRight> = [TLeft] extends [TRight]
     ? true
     : false
   : false;
-const paths = (
-  result: Readonly<{
-    issues?: readonly Issue[] | undefined;
-  }>,
-): (readonly PropertyKey[])[] | undefined => result.issues?.map((found) => found.path);
+
+type Checked = Readonly<{ issues?: readonly Issue[] | undefined }>;
+
+type Steps = { calls: number; tick: <TValue>(value: TValue) => TValue };
+
+const paths = (result: Checked): (readonly PropertyKey[])[] | undefined =>
+  result.issues?.map((found) => found.path);
 
 /**
 A proxy handler whose read of `key` throws.
@@ -50,7 +52,7 @@ Counts steps; past `cap` it throws what stack exhaustion throws, which no
 union swallows — so where a walk would run away it unwinds instead, and the
 count shows it.
 */
-const steps = (cap: number): { calls: number; tick: <TValue>(value: TValue) => TValue } => {
+const steps = (cap: number): Steps => {
   const counter = {
     calls: 0,
     tick: <TValue>(value: TValue): TValue => {
@@ -109,4 +111,16 @@ const sweep = (thunk: () => unknown): void => {
   }
 };
 
-export { beneath, chain, copied, copy, type Equal, paths, steps, sweep, trap };
+export {
+  beneath,
+  chain,
+  type Checked,
+  copied,
+  copy,
+  type Equal,
+  paths,
+  type Steps,
+  steps,
+  sweep,
+  trap,
+};

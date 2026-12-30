@@ -28,13 +28,13 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@typescript-eslint/eslint-plugin": "^8.78.0",
-    "@typescript-eslint/parser": "^8.78.0",
+    "@typescript-eslint/eslint-plugin": "8.79.0",
+    "@typescript-eslint/parser": "8.79.0",
     "@typescript/typescript6": "^6.0.2",
-    "eslint": "^10.17.0",
-    "eslint-plugin-import": "^2.32.0",
-    "eslint-plugin-react": "^7.37.5",
-    "eslint-plugin-unicorn": "^81.0.2",
+    "eslint": "10.17.0",
+    "eslint-plugin-import": "2.32.0",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-unicorn": "81.0.2",
     "oxlint-tsgolint": "^7.1.2000"
   },
   "devDependencies": {

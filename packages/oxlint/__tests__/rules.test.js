@@ -14,6 +14,16 @@ test('rules', () => {
   ).toMatchSnapshot();
 });
 
+// a range lets a consumer's install bring rules this table never held: typescript-eslint 8.78 did on 2026-12-28
+test('every package a rule comes from is pinned: a release runs the rules its table lists', async () => {
+  const { dependencies } = await Bun.file(new URL('../package.json', import.meta.url)).json();
+  expect(
+    Object.entries(dependencies).filter(
+      ([name, version]) => /eslint/u.test(name) && !/^\d+\.\d+\.\d+$/u.test(version),
+    ),
+  ).toEqual([]);
+});
+
 test('no reasonless off: every top-level off and every rule that never runs says why', () => {
   expect([
     ...Object.keys(config.rules ?? {}).filter(

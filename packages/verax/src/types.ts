@@ -1348,6 +1348,7 @@ export {
   record,
   refine,
   scalar,
+  type Side,
   string,
   tuple,
   type TupleOf,

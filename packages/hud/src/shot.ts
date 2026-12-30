@@ -9,12 +9,14 @@ A rectangle of the viewport, in CSS pixels: where a box comment was drawn.
 type Rect = Pick<DOMRect, 'height' | 'left' | 'top' | 'width'>;
 
 /**
-What paints the `rect` of a page's viewport, the `window`'s (this one's by default, a frame's for a framed page), at `scale` device pixels to the CSS pixel (the screen's by default), as a PNG data URL: `paint` on a page, a stub in a test, which cannot paint.
+How a shot is taken: of the `window`'s viewport (this one's by default, a frame's for a framed page), at `scale` device pixels to the CSS pixel (the screen's by default).
 */
-type Shoot = (
-  rect: Rect,
-  options?: Partial<Pick<View, 'window'>> & { scale?: number },
-) => Promise<string>;
+type Lens = Partial<Pick<View, 'window'>> & { scale?: number };
+
+/**
+What paints the `rect` of a page's viewport as a PNG data URL: `paint` on a page, a stub in a test, which cannot paint.
+*/
+type Shoot = (rect: Rect, lens?: Lens) => Promise<string>;
 
 /**
 Where a paint is gathered: the font families the clone uses, the fetches that inline its images, and the page's `window`.
@@ -413,4 +415,4 @@ const paint: Shoot = async (rect, { scale = devicePixelRatio, window: page = glo
   return canvas.toDataURL('image/png');
 };
 
-export { type Rect, type Shoot, paint };
+export { type Lens, type Rect, type Shoot, paint };

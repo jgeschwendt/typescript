@@ -28,7 +28,7 @@ jobs:
           # changesets reads git history; full depth keeps every job's view identical
           fetch-depth: 0
           persist-credentials: false
-      # node 24 (npm 11.9) for OIDC publishing: never shadow node with bun
+      # the changesets actions run on mise's node, whose npm publishes by OIDC: never shadow node with bun
       - uses: jdx/mise-action@v2
       - run: bun install --frozen-lockfile
       - id: select-mode
