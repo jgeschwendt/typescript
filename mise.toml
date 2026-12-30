@@ -28,6 +28,6 @@ run = "bun install --frozen-lockfile"
 
 [tools]
 bun = "1.5.0"
-hk = { version = "2.18.0", workflow = "release.yml" }
-# local runs launch oxlint/oxfmt with `bun --bun`; ci's lint (node N) and fmt (node N) prove the configs on node 24 and 26
-node = "24"
+hk = { version = "2.19.0", workflow = "release.yml" }
+# only to test against Node, which consumers run (js-plugins.test.js, ci's node jobs), and for the release action, which publishes on it
+node = "26"

@@ -78,14 +78,13 @@ const save = async (path: string, log: readonly Run[]): Promise<void> => {
   process.getBuiltinModule('node:fs').renameSync(`${path}.${process.pid}`, path);
 };
 
+type Outcome = Readonly<{ ok: boolean; out: string }>;
+
 /**
 Runs the fixers in order, then the un-stamped gates by ascending c/p, stopping at the first failure.
 The log lives under the Git common dir, shared by every worktree and never in a tree.
 */
-const check = async (
-  root: string,
-  { fixers, gates, inputs }: Config,
-): Promise<Readonly<{ ok: boolean; out: string }>> => {
+const check = async (root: string, { fixers, gates, inputs }: Config): Promise<Outcome> => {
   const path = `${sh(root, 'git rev-parse --path-format=absolute --git-common-dir').out.trim()}/dandori/log.tsv`;
   const file = Bun.file(path);
   const log = ((await file.exists()) ? await file.text() : '')
@@ -150,4 +149,4 @@ const load = async (root: string): Promise<Config> => {
   return config;
 };
 
-export { check, type Config, type Gate, key, load };
+export { check, type Config, type Gate, key, load, type Outcome };

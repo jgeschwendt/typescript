@@ -188,6 +188,7 @@ exports[`overrides 1`] = `
         },
       ],
       "typescript-js/no-invalid-this": "error",
+      "typescript-js/require-types-exports": "error",
       "unicorn-js/prefer-regexp-exec": "off",
     },
   },

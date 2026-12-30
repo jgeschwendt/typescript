@@ -382,6 +382,7 @@ symbol-description: error
 types/prefer-readonly-generic: error
 typescript-js/member-ordering: error [{"default":{"memberTypes":["signature","call-signature","static-field","public-field","protected-field","private-field","#private-field","static-initialization","constructor","static-method",["get","set","accessor","public-method","protected-method"],["private-method","#private-method"]]}}]
 typescript-js/no-invalid-this: error
+typescript-js/require-types-exports: error
 typescript/adjacent-overload-signatures: error
 typescript/array-type: error
 typescript/await-thenable: error
@@ -887,6 +888,7 @@ require-await: error
 types/prefer-readonly-generic: unset
 typescript-js/member-ordering: unset
 typescript-js/no-invalid-this: unset
+typescript-js/require-types-exports: unset
 unicorn-js/prefer-regexp-exec: error"
 `;
 
@@ -903,6 +905,7 @@ require-await: error
 types/prefer-readonly-generic: unset
 typescript-js/member-ordering: unset
 typescript-js/no-invalid-this: unset
+typescript-js/require-types-exports: unset
 unicorn-js/prefer-regexp-exec: error"
 `;
 
@@ -930,6 +933,7 @@ require-await: error
 types/prefer-readonly-generic: unset
 typescript-js/member-ordering: unset
 typescript-js/no-invalid-this: unset
+typescript-js/require-types-exports: unset
 unicorn-js/no-top-level-side-effects: off
 unicorn-js/prefer-regexp-exec: error"
 `;
@@ -949,6 +953,7 @@ require-await: error
 types/prefer-readonly-generic: unset
 typescript-js/member-ordering: unset
 typescript-js/no-invalid-this: unset
+typescript-js/require-types-exports: unset
 unicorn-js/prefer-regexp-exec: error"
 `;
 
@@ -964,6 +969,7 @@ require-await: error
 types/prefer-readonly-generic: unset
 typescript-js/member-ordering: unset
 typescript-js/no-invalid-this: unset
+typescript-js/require-types-exports: unset
 unicorn-js/prefer-regexp-exec: error"
 `;
 
@@ -989,6 +995,7 @@ require-await: error
 types/prefer-readonly-generic: unset
 typescript-js/member-ordering: unset
 typescript-js/no-invalid-this: unset
+typescript-js/require-types-exports: unset
 unicorn-js/no-top-level-side-effects: off
 unicorn-js/prefer-regexp-exec: error"
 `;
@@ -1005,6 +1012,7 @@ require-await: error
 types/prefer-readonly-generic: unset
 typescript-js/member-ordering: unset
 typescript-js/no-invalid-this: unset
+typescript-js/require-types-exports: unset
 typescript/adjacent-overload-signatures: off
 typescript/array-type: off
 typescript/await-thenable: off

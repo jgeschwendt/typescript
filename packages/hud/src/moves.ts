@@ -253,11 +253,13 @@ const birth = (
 });
 
 export {
+  type Author,
   type Move,
   type Old,
   type Outcome,
   type Pin,
   type Stored,
+  type Word,
   apply,
   birth,
   kinds,
