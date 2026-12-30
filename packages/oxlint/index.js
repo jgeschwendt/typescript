@@ -12,8 +12,6 @@ const { createRequire } = process.getBuiltinModule('node:module');
 const { basename, dirname, join } = process.getBuiltinModule('node:path');
 const { fileURLToPath } = process.getBuiltinModule('node:url');
 
-// ※ oxlint-tsgolint-pairing
-
 // replaces oxlint's default plugin set: an unlisted plugin's rules silently never run
 /** @type {NonNullable<Config['plugins']>} */
 const plugins = ['eslint', 'import', 'oxc', 'react', 'typescript', 'unicorn'];
@@ -24,7 +22,6 @@ jsPlugins resolve against their config file, and this base has none
 */
 const absolute = (specifier) => fileURLToPath(new URL(specifier, import.meta.url));
 
-// ※ oxlint-js-plugins
 // no react-hooks-js: oxlint has eslint-plugin-react-hooks natively but memoized-effect-dependencies, config, gating and fbt (7.1.1 · 2026-10-23); one rule is not worth its 119 packages
 const jsPlugins = [
   { name: 'import-js', specifier: absolute('./plugins/import-js.js') },
@@ -38,7 +35,6 @@ const jsPlugins = [
   absolute('./plugins/typescript-js.js'),
 ];
 
-// ※ oxlint-peer-coupling
 /** @type {NonNullable<Config['categories']>} */
 const categories = {
   correctness: 'error',
@@ -66,7 +62,6 @@ const native = new Set(Object.keys(definitions.DummyRuleMap.properties));
 every rule the base turns off, each for a fact: a native key is off in `rules`, a -js key never runs
 @type {Readonly<Record<string, string>>}
 */
-// ※ opt-out-map
 const off = Object.freeze({
   'capitalized-comments': 'house inline comments are lowercase fragments',
   'import/no-named-export': 'contradicts import/no-default-export: together no export passes',
@@ -205,7 +200,6 @@ const off = Object.freeze({
     'formatting-only: the parentheses oxfmt writes (probed 2026-11-23 against oxfmt)',
 });
 
-// ※ oxlint-base
 /** @type {NonNullable<Config['rules']>} */
 const rules = {
   ...Object.fromEntries(
@@ -826,7 +820,6 @@ const oxfmtWidth = () => {
   return options.printWidth ?? printWidth;
 };
 
-// ※ oxlint-extends-objects
 /**
 @param {Config & { env?: Config['env'] & Partial<Env>; root?: boolean }} [config]
 @returns {Config}

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { config, off, ruleKey } from './_helpers.js';
 import { rows, upstream } from './rules.js';
 
-// <rule> | <category> | <oxlint> | <type-aware> | <base> | <options> | <reason>; categories run at error, so a bump's new rules diff here; regenerate: bun test --update-snapshots ※ rules-gate
+// <rule> | <category> | <oxlint> | <type-aware> | <base> | <options> | <reason>; categories run at error, so a bump's new rules diff here; regenerate: bun test --update-snapshots
 
 test('rules', () => {
   expect(

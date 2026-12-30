@@ -110,12 +110,12 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           The <code>dandori</code> bin keys the working tree, skips every gate whose pass is logged
           at that key, runs the rest cheapest-expected-first and stops at the first failure. The
           engine knows no tool: <code>dandori.config.ts</code> exports the <code>fixers</code>, the
-          <code>gates</code> (stele with <code>stamp: false</code>) and the <code>inputs</code> the
-          key hashes beside the tree (<code>.env</code>). The name is Japanese 段取り, the plans and
-          procedure for a job: its steps arranged in order. Two callers: the agent's Stop hook runs
-          fix mode at the end of every turn and hands a failure back as the reason to keep working;
-          hk's pre-push runs verify mode, a lookup on a tree the agent loop already passed. A third
-          hook formats each file the agent edits.
+          <code>gates</code> (<code>stamp: false</code> on one the key does not cover, so it always
+          runs) and the <code>inputs</code> the key hashes beside the tree (<code>.env</code>). The
+          name is Japanese 段取り, the plans and procedure for a job: its steps arranged in order.
+          Two callers: the agent's Stop hook runs fix mode at the end of every turn and hands a
+          failure back as the reason to keep working; hk's pre-push runs verify mode, a lookup on a
+          tree the agent loop already passed. A third hook formats each file the agent edits.
         </p>
         <figure class="figure">
           <div class="drawing">
@@ -174,7 +174,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
               <g class="box dashed">
                 <rect height="70" rx="10" width="160" x="590" y="190" />
                 <text x="604" y="218">lookup</text>
-                <text class="mono" x="604" y="240">stele still runs</text>
+                <text class="mono" x="604" y="240">no gate runs</text>
               </g>
               <g class="box">
                 <rect height="70" rx="10" width="140" x="770" y="190" />
@@ -215,10 +215,6 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
               <td class="table-num">0.2 s</td>
             </tr>
             <tr>
-              <td><code>stele check &amp;&amp; stele emit --check</code></td>
-              <td class="table-num">0.2 s</td>
-            </tr>
-            <tr>
               <td><code>oxlint</code></td>
               <td class="table-num">2.3 s</td>
             </tr>
@@ -236,11 +232,11 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
             </tr>
             <tr>
               <td><code>mise run check</code>, every gate stamped</td>
-              <td class="table-num">0.30 s</td>
+              <td class="table-num">0.53 s</td>
             </tr>
             <tr>
               <td>Stop hook, every gate stamped</td>
-              <td class="table-num">0.27 s</td>
+              <td class="table-num">0.23 s</td>
             </tr>
             <tr>
               <td>per-edit hook</td>
@@ -249,8 +245,8 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
           </tbody>
         </table>
         <p class="docs-note">
-          Wall times on an Apple-silicon Mac, this repo at 7 nodes and 118 formatted files. A
-          stamped run is the key, a log read and stele.
+          Wall times on an Apple-silicon Mac, this repo at 118 formatted files. A stamped run is the
+          key and a log read.
         </p>
       </section>
 
@@ -424,7 +420,7 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
             </tr>
             <tr>
               <td>Git history</td>
-              <td>stele is <code>stamp: false</code></td>
+              <td>no gate here reads it; one that does is <code>stamp: false</code></td>
               <td>a new gate reads history and is stamped</td>
             </tr>
           </tbody>
@@ -432,11 +428,11 @@ mise run check:fix   # fix: oxlint --fix, oxfmt, then verify</code></pre>
         <p class="docs-note">
           Only passes are stamped. A failure can come from flakiness or a broken environment as well
           as from the tree, and a stamped failure would hold until the tree changed; re-running it
-          costs one gate, while trusting it could block a good tree. stele checks that each claim's
-          anchor is unchanged since the commit it was stamped at, so its verdict depends on history
-          the tree does not carry; it runs every time. Pre-push verifies the working tree, which is
-          the pushed tree when everything is committed; a pre-commit hook that reformats on commit
-          only costs a re-run, since dandori keys what it sees.
+          costs one gate, while trusting it could block a good tree. A gate whose verdict depends on
+          Git history, which the tree does not carry, is
+          <code>stamp: false</code> and runs every time. Pre-push verifies the working tree, which
+          is the pushed tree when everything is committed; a pre-commit hook that reformats on
+          commit only costs a re-run, since dandori keys what it sees.
         </p>
       </section>
 

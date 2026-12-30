@@ -1963,7 +1963,7 @@
         if (init?.body === undefined)
           return Response.json([
             { open: 2, page: '/hud/', yours: 1 },
-            { open: 1, page: '/stele/', yours: 0 },
+            { open: 1, page: '/pty/', yours: 0 },
           ]);
         const { action, context, id, left, top, ...more } = JSON.parse(init.body);
         if (Object.hasOwn(moves, action) && stored.has(id)) {

@@ -9,7 +9,7 @@ import {
   ruleNames,
 } from './_helpers.js';
 
-// an unknown rule or plugin rejects the whole config; a rule whose plugin is off never runs ※ rule-existence-guard
+// an unknown rule or plugin rejects the whole config; a rule whose plugin is off never runs
 
 const catalog = loadRules();
 

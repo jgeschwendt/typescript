@@ -2,11 +2,11 @@
 _.file = ".env"
 
 # every run is one OpenTelemetry trace through `floodgate span`: `check` wraps `check:steps`, and
-# each gate dandori runs is a span nested under it (bun.test, oxfmt, oxlint, stele, tsc), wrapped by
+# each gate dandori runs is a span nested under it (bun.test, oxfmt, oxlint, tsc), wrapped by
 # dandori.config.ts as `mise run span -- <name> -- sh -c '<command>'` (.mise/tasks/span), so
 # floodgate's page shows which gate costs the time and memory. Without floodgate on PATH the shim
 # runs the command plain. A stamped gate never runs, so it has no span: on an unchanged tree the
-# trace holds `check` and the unstamped stele gate only. A bare `check:steps` is time no span explains.
+# trace holds `check` only. A bare `check:steps` is time no span explains.
 [tasks.check]
 description = "dandori in verify mode: never writes the tree (packages/dandori/docs/index.html)"
 run = "mise run span -- check -- mise run check:steps"
@@ -28,7 +28,6 @@ run = "bun install --frozen-lockfile"
 
 [tools]
 bun = "1.5.0"
-"github:jgeschwendt/stele" = "0.4.0"
 hk = { version = "2.18.0", workflow = "release.yml" }
 # local runs launch oxlint/oxfmt with `bun --bun`; ci's lint (node N) and fmt (node N) prove the configs on node 24 and 26
 node = "24"

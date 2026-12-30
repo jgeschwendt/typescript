@@ -31,7 +31,6 @@ jobs:
       # node 24 (npm 11.9) for OIDC publishing: never shadow node with bun
       - uses: jdx/mise-action@v2
       - run: bun install --frozen-lockfile
-      # ※ root-name
       - id: select-mode
         uses: changesets/action/select-mode@v2
 
@@ -50,7 +49,7 @@ jobs:
       - uses: jdx/mise-action@v2
       - run: bun install --frozen-lockfile
 
-      # ※ release-app-token
+      # never GITHUB_TOKEN: a PR it opens triggers no workflows, so the required check never runs
       - id: app-token
         uses: actions/create-github-app-token@v3
         with:
@@ -67,7 +66,6 @@ jobs:
           pr-title: 'task(//): version packages'
           script: bun run version-packages
 
-      # ※ release-approval-gate
       # a draft until the owner readies and merges it; that merge is the release (owner 2026-10-29)
       - if: steps.version.outputs.pr-number != ''
         env:

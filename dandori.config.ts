@@ -5,7 +5,6 @@ import type { Gate } from '@jlg/dandori';
 const bunTestMs = 23_000;
 const oxfmtMs = 100;
 const oxlintMs = 2400;
-const steleMs = 200;
 const tscMs = 200;
 
 /**
@@ -38,13 +37,6 @@ const gates: readonly Gate[] = [
   },
   { command: span('oxfmt', 'bun --bun oxfmt --check'), ms: oxfmtMs, name: 'oxfmt --check' },
   { command: span('oxlint', 'bun --bun oxlint'), ms: oxlintMs, name: 'oxlint' },
-  // ※ stele-unstamped
-  {
-    command: span('stele', 'stele check && stele emit --check'),
-    ms: steleMs,
-    name: 'stele',
-    stamp: false,
-  },
   {
     command: span(
       'tsc',
