@@ -5,6 +5,7 @@
 /** @typedef {{ bun: boolean; next: boolean; node: boolean | number; react: boolean; typescript: boolean }} Env */
 /** @typedef {{ meta: { deprecated?: unknown; docs?: { requiresTypeChecking?: boolean } } }} Rule */
 
+import { ancestors } from './plugins/ancestors.js';
 import { enabled } from './plugins/enabled.js';
 
 const { existsSync, readFileSync } = process.getBuiltinModule('node:fs');
@@ -146,6 +147,7 @@ const off = Object.freeze({
   'typescript-js/init-declarations':
     'duplicates native init-declarations (verified 2026-10-14 · TS probe)',
   'typescript-js/max-params': 'duplicates native max-params (verified 2026-10-14 · TS probe)',
+  'typescript-js/naming-convention': 'names/case checks every declared name, on JS and TS alike',
   'typescript-js/no-array-constructor':
     'duplicates native no-array-constructor (verified 2026-10-14 · TS probe)',
   'typescript-js/no-dupe-class-members':
@@ -166,6 +168,8 @@ const off = Object.freeze({
     'duplicates native no-use-before-define (verified 2026-10-14 · TS probe)',
   'typescript-js/no-useless-constructor':
     'duplicates native no-useless-constructor (verified 2026-10-14 · TS probe)',
+  'typescript-js/prefer-destructuring':
+    'duplicates native prefer-destructuring, which reports each of its 37 upstream failing cases it does (probed 2026-12-30 on oxlint 1.100)',
   'unicorn-js/comma-spacing': 'meta.languages JSON only: never reports on JS',
   'unicorn-js/consistent-arrow-return-style':
     'contradicts native arrow-body-style: the explicit return it demands on a multiline body is the block as-needed forbids',
@@ -490,7 +494,9 @@ const floors = {
   'unicorn-js/prefer-uint8array-hex': node26,
 };
 
-/** @type {Record<'eslint' | 'import' | 'react' | 'typescript' | 'unicorn', Record<string, Rule>>} */
+/** @typedef {'eslint' | 'import' | 'react' | 'typescript' | 'unicorn'} Scope */
+
+/** @type {Record<Scope, Record<string, Rule>>} */
 const wrapped = Object.fromEntries(
   await Promise.all(
     ['eslint', 'import', 'react', 'typescript', 'unicorn'].map(async (scope) => {
@@ -501,23 +507,29 @@ const wrapped = Object.fromEntries(
 );
 
 /**
-a wrapper's live rules oxlint lacks, unless opted out; typed ones only when tuned; by key first, so only a candidate's rule module loads
-@param {keyof typeof wrapped} scope
+a wrapper's live rules oxlint lacks, unless opted out, those that need types or those that do not; by key first, so only a candidate's rule module loads
+@param {Scope} scope
+@param {boolean} isTyped
 */
-const derive = (scope) =>
+const derive = (scope, isTyped) =>
   Object.keys(wrapped[scope]).flatMap((name) => {
     const key = `${scope}-js/${name}`;
     if (native.has(scope === 'eslint' ? name : `${scope}/${name}`) || Object.hasOwn(off, key)) {
       return [];
     }
     const meta = wrapped[scope][name]?.meta;
-    return meta?.deprecated || (meta?.docs?.requiresTypeChecking && tuned[key] === undefined)
+    return meta?.deprecated || Boolean(meta?.docs?.requiresTypeChecking) !== isTyped
       ? []
       : [[key, tuned[key] ?? 'error']];
   });
 
 const javascript = Object.fromEntries(
-  [derive('eslint'), derive('import'), derive('react'), derive('unicorn')].flat(),
+  [
+    derive('eslint', false),
+    derive('import', false),
+    derive('react', false),
+    derive('unicorn', false),
+  ].flat(),
 );
 
 /**
@@ -541,9 +553,17 @@ const typescript = {
     'prefer-promise-reject-errors': 'off',
     'require-await': 'off',
     'types/prefer-readonly-generic': 'error',
+    // typescript-js/prefer-at has TS files: with types it reports all this does and 13 more of its 47 upstream cases (probed 2026-12-30 on oxlint 1.100)
+    'unicorn/prefer-at': 'off',
     // native typescript/prefer-regexp-exec, type-aware, has TS files
     'unicorn-js/prefer-regexp-exec': 'off',
-    ...Object.fromEntries([...twins, ...derive('typescript')]),
+    ...Object.fromEntries([
+      ...twins,
+      ...derive('typescript', false),
+      // the only two plugins with rules that need types
+      ...derive('typescript', true),
+      ...derive('unicorn', true),
+    ]),
   },
 };
 
@@ -671,14 +691,6 @@ const tooling = {
     'unicorn-js/no-top-level-side-effects': 'off',
   },
 };
-
-/**
-`directory` and every directory above it, nearest first
-@param {string} directory
-@returns {string[]}
-*/
-const ancestors = (directory) =>
-  dirname(directory) === directory ? [directory] : [directory, ...ancestors(dirname(directory))];
 
 /** the oxlint config on the stack, else the first file other than this one: defineConfig's caller through any wrapper */
 const caller = () => {

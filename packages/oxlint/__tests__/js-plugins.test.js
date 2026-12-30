@@ -8,9 +8,11 @@ const { default: typescript } = await import(
 );
 
 test('a host lists oxlint only the rules a config names', () => {
-  expect(Object.keys(typescript.rules).map((name) => `typescript-js/${name}`)).toEqual(
-    ruleNames.filter((key) => key.startsWith('typescript-js/')),
-  );
+  expect(
+    Object.keys(typescript.rules)
+      .map((name) => `typescript-js/${name}`)
+      .toSorted(),
+  ).toEqual(ruleNames.filter((key) => key.startsWith('typescript-js/')).toSorted());
   expect(['member-ordering', 'typedef'].map((name) => Reflect.has(typescript.rules, name))).toEqual(
     [true, false],
   );
@@ -28,9 +30,10 @@ const fixtured = Object.entries({
   'react-js':
     'boolean-prop-naming destructuring-assignment jsx-no-bind jsx-no-leaked-render jsx-sort-props no-adjacent-inline-elements no-deprecated no-invalid-html-attribute no-typos no-unused-prop-types prefer-read-only-props require-default-props',
   types: 'prefer-readonly-generic',
-  'typescript-js': 'member-ordering no-shadow',
+  'typescript-js':
+    'member-ordering no-misleading-return-type no-shadow no-unnecessary-type-annotations no-unsafe-never no-unsafe-operand no-unused-destructure-type-properties prefer-at require-types-exports restrict-comparison-operands',
   'unicorn-js':
-    'consistent-destructuring consistent-json-file-read expiring-todo-comments name-replacements no-for-loop no-keyword-prefix no-named-default no-unnecessary-polyfills no-unused-properties prefer-switch string-content',
+    'consistent-destructuring consistent-json-file-read expiring-todo-comments name-replacements no-for-loop no-keyword-prefix no-named-default no-non-function-verb-prefix no-unnecessary-polyfills no-unused-properties prefer-map-get prefer-switch string-content',
 }).flatMap(([scope, names]) => names.split(' ').map((name) => `${scope}(${name})`));
 
 /** rules that check nothing without options */
@@ -159,6 +162,35 @@ const fixtures = {
   'src/nested/oxlint.config.ts': `import { defineConfig } from '@jlg/oxlint';\nexport default defineConfig({ rules: { 'typescript-js/no-shadow': 'error' } });\n`,
   'src/nested/shadow.ts':
     'export const value = 1;\nexport const shadow = (value: number): number => value;\n',
+  // each needs types, which the base's TypeScript 6 supplies: the consumer's 7 has no JS API
+  'src/typed.ts': [
+    'declare const size: { length: number };',
+    'declare const loose: any;',
+    'type Hidden = { a: number };',
+    'export const hidden = (value: Hidden): number => value.a;',
+    'export const text: string = String(1);',
+    'export function either(): number | string {',
+    '  return 1;',
+    '}',
+    'export const doubled = loose * 2;',
+    'export const less = size < { length: 2 };',
+    'export const last = (list: string[]) => list[list.length - 1];',
+    'export const never = (value: number | string) => {',
+    "  if (typeof value === 'boolean') {",
+    '    return Math.abs(value);',
+    '  }',
+    '  return value;',
+    '};',
+    'export const log = (map: Map<string, number>, key: string) => {',
+    '  if (map.has(key)) {',
+    '    const entry = map.get(key);',
+    '    console.log(entry);',
+    '  }',
+    '};',
+    "export const getName = 'Sindre';",
+    'export const button = ({ label }: { label: string; onClick: () => void }) => label;',
+    '',
+  ].join('\n'),
 };
 
 // the base arrives as an object: only index.js's absolute paths locate the plugins

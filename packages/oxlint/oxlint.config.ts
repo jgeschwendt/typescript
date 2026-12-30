@@ -37,8 +37,13 @@ export default defineConfig({
     },
     {
       files: ['index.js'],
-      // defineConfig records into enabled.js's set what the hosts list to oxlint
-      rules: { 'import-js/no-internal-modules': ['error', { allow: ['**/plugins/enabled.js'] }] },
+      // defineConfig records into enabled.js's set what the hosts list to oxlint, and walks up from its caller as a program does from its file
+      rules: {
+        'import-js/no-internal-modules': [
+          'error',
+          { allow: ['**/plugins/{ancestors,enabled}.js'] },
+        ],
+      },
     },
     {
       files: ['__tests__/{_helpers,define-config.test}.js'],

@@ -159,6 +159,8 @@ test('a running -js rule shares its bare name with a native rule of another scop
     'react/no-deprecated',
     // nextjs/no-typos: unrelated
     'react/no-typos',
+    // the unicorn one reads no types: it is off on TS files
+    'typescript/prefer-at',
     // import/no-named-default misses `export { x as default }`
     'unicorn/no-named-default',
     // the core rule misses the template-literal forms

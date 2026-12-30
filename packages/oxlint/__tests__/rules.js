@@ -60,10 +60,7 @@ const rows = [...new Set([...wrapped.keys(), ...native.keys()])].map((rule) => {
   const typed = typeAware || requiresTypeChecking;
   const oxlint = native.has(rule) ? 'native' : ((entry(js) && 'js') ?? 'none');
   const options = base === 'off' || oxlint === 'none' || baseOptions.length === 0 ? '-' : 'set';
-  const reason =
-    reasons.get(rule) ??
-    reasons.get(js) ??
-    (oxlint === 'none' && typed ? 'needs type information the JS plugin host has none of' : '');
+  const reason = reasons.get(rule) ?? reasons.get(js) ?? '';
   return {
     base,
     baseOptions,
