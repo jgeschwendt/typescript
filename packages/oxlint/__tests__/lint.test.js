@@ -254,6 +254,12 @@ test('a run oxlint cannot report on throws with its output', () => {
   );
 });
 
+// fixed here, not in a test: a run of the whole base on a busy machine outlasts a test's 5 s
+const imports = ['imports/split.ts', 'imports/value-of-type.ts'];
+spawnOxlint(directory, ['-c', 'oxlint.config.mjs', '--fix', ...divided, ...imports]);
+// the first pass merges, the second sorts the members
+spawnOxlint(directory, ['-c', 'oxlint.config.mjs', '--fix', ...imports]);
+
 /** @param {number} width */
 const ends = (width) => `A divider ends at column ${width}.`;
 /** @param {number} width */
@@ -276,7 +282,6 @@ test.each([
       .map(({ message }) => message),
   ).toEqual(messages);
   // other rules fix the lines after the dividers
-  spawnOxlint(directory, ['-c', 'oxlint.config.mjs', '--fix', file]);
   const lines = String(readFileSync(join(directory, file))).split('\n');
   expect(lines.slice(0, lines.indexOf(long) + 1)).toEqual([...fixed, long]);
 });
@@ -298,15 +303,12 @@ test("one import statement per module, a type-only name inline; JSX at most 7 de
       ]),
     ),
   ).toEqual(Object.fromEntries(Object.entries(targeted).map(([file, [, codes]]) => [file, codes])));
-  // the first pass merges, the second sorts the members; oxfmt, not run here, spaces the merged comma
-  const fixed = ['imports/split.ts', 'imports/value-of-type.ts'];
-  spawnOxlint(directory, ['-c', 'oxlint.config.mjs', '--fix', ...fixed]);
-  spawnOxlint(directory, ['-c', 'oxlint.config.mjs', '--fix', ...fixed]);
+  // oxfmt, not run here, spaces the merged comma
   expect(
-    fixed.map((file) =>
+    imports.map((file) =>
       String(readFileSync(join(directory, file)))
         .replaceAll(/, */gu, ', ')
         .split('\n', 1),
     ),
-  ).toEqual(fixed.map(() => ["import { type PathLike, readFileSync } from 'node:fs';"]));
+  ).toEqual(imports.map(() => ["import { type PathLike, readFileSync } from 'node:fs';"]));
 });

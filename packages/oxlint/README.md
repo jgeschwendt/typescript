@@ -27,6 +27,8 @@ Bun, Next, React, TypeScript and the Node floor come from the package.json neare
 
 A rule oxlint lacks natively is keyed by its `-js` scope—`import-js/no-internal-modules`, not `import/`—and a name oxlint has no rule for fails the whole config load.
 
+A typescript-eslint or unicorn rule that needs types and that `oxlint-tsgolint` lacks (`typescript-js/no-unsafe-never`, `unicorn-js/prefer-map-get`) runs on TypeScript files through the base's own TypeScript 6, whatever version the project installs. It reads the tsconfig that includes the file, or the nearest one's options for a file none includes, and costs a second type check until oxlint ships the rule.
+
 `comments/divider` ends a `// ─── title ───` divider at oxfmt's `printWidth`, read from the oxfmt config nearest the oxlint config, walking up, in oxfmt's order (`.oxfmtrc.json`, `.oxfmtrc.jsonc`, `oxfmt.config.ts`, `oxfmt.config.mts`), 100 without one; `['error', { width }]` sets it outright.
 
 `types/prefer-readonly-generic`, on TypeScript files, writes a readonly object type `Readonly<{ a: string }>`, never `{ readonly a: string }`: it fixes a literal whose every member is `readonly`, strips the modifiers inside `Readonly<…>`, and reports a literal only some of whose members are, once per literal, for the author to wrap or split. The base writes object types as `type` literals (`typescript/consistent-type-definitions: type`), so every object type is one the rule governs; `readonly` arrays and tuples stay as written.

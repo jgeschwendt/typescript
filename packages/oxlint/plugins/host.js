@@ -1,4 +1,5 @@
 import { enabled } from './enabled.js';
+import { typed } from './typed.js';
 
 /** ESLint 9.39 SourceCode#getJSDocComment, `this` made a parameter and its checks respelled */
 const jsdoc = (sourceCode, node) => {
@@ -96,7 +97,7 @@ const host = (plugin, name, extend) => {
           configurable: true,
           enumerable: true,
           get: () =>
-            adapted.get(key) ?? adapted.set(key, adapt(plugin.rules[key], extend)).get(key),
+            adapted.get(key) ?? adapted.set(key, adapt(typed(plugin.rules[key]), extend)).get(key),
         },
       ]),
     ),
