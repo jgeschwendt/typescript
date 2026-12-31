@@ -7,7 +7,7 @@ Gate: `mise run check`. Changeset: `bun run changeset`. The whole suite alone: `
 ## Invariants
 
 - **Minimum bump.** Pre-1.0 every changeset is patch, breaking too, since apps pin exact versions. Major is forbidden until a deliberate 1.0: a major changeset fails ci's `check`, label or not. The guard's regexes (`.github/workflows/ci.yaml`) name every unscoped package (verax) beside `@jlg/*`.
-- **Release approval.** The Version Packages PR stays a draft; changesets ride their own PRs, and the owner's ready-and-merge is what publishes. A minor or major version bump, and every verax bump, needs the `release:signed-off` label before ci's `check` passes. Agents never ready, label or merge it.
+- **Release approval.** The Version Packages PR stays a draft; changesets ride their own PRs, and the owner's ready-and-merge is what publishes. A minor or major version bump, and every verax bump, needs the `release:signed-off` label before ci's `check` passes. Agents never ready, label or merge it unless the owner asks for that release, and then only once every run on the `main` commit it is built on is green. (since 2026-12-31 · "main should be green before we release")
 
 ## Hazards
 
