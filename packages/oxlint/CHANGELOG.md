@@ -1,5 +1,10 @@
 # @jlg/oxlint
 
+## 0.1.8
+
+- [`dd3862d`](https://github.com/jgeschwendt/typescript/commit/dd3862d9307f6dec2cce0f1a3d04fe10333330c2) `@jlg/oxlint`: ESLint, its plugins and typescript-eslint are pinned exactly, so a release runs the rules its table lists and a new one arrives only with a new release. typescript-eslint 8.79 brings `typescript-js/require-types-exports`: a type an export uses is exported too. ([#181](https://github.com/jgeschwendt/typescript/pull/181))
+- [`c5be22d`](https://github.com/jgeschwendt/typescript/commit/c5be22df428eaf7517cadcafd4f723590f391ac2) `@jlg/oxlint`: rules that need types and that oxlint does not have yet run on TypeScript files, through the base's own TypeScript 6: `typescript-js/no-misleading-return-type`, `no-unnecessary-type-annotations`, `no-unsafe-never`, `no-unsafe-operand`, `no-unused-destructure-type-properties`, `prefer-at` (in place of `unicorn/prefer-at`) and `restrict-comparison-operands`, and `unicorn-js/no-non-function-verb-prefix` and `prefer-map-get`. Linting takes longer for it; each goes back to oxlint once it ships there. ([#184](https://github.com/jgeschwendt/typescript/pull/184))
+
 ## 0.1.7
 
 - [`f90502c`](https://github.com/jgeschwendt/typescript/commit/f90502c54a3006ded56e92fa7216cef793579c40) `@jlg/oxlint`: no rule warns any more. Breaking: oxlint's nursery category (`no-undef`, `no-useless-assignment`, `import/named`, `typescript/no-unnecessary-condition`, `typescript/prefer-optional-chain` and the rest) and `typescript/prefer-readonly-parameter-types` now run at error, so a consumer's existing warnings fail its lint. Fix each one or turn its rule off with a reason; a plain JavaScript file that reads browser globals needs `env: { browser: true }`. ([#177](https://github.com/jgeschwendt/typescript/pull/177))
