@@ -51,23 +51,26 @@ class Klass {
 
 const directory = scratch('oxlint-host-');
 
-test('host contains a crashing rule and ports getJSDocComment', () => {
-  write(directory, {
-    'lead.js': '/** p */\n;\n(() => {});\n',
-    'probe.json': {
-      categories: { correctness: 'off' },
-      jsPlugins: ['./probe.mjs'],
-      rules: {
-        'probe/bare': 'error',
-        'probe/crash': 'error',
-        'probe/jsdoc': 'error',
-      },
+write(directory, {
+  'lead.js': '/** p */\n;\n(() => {});\n',
+  'probe.json': {
+    categories: { correctness: 'off' },
+    jsPlugins: ['./probe.mjs'],
+    rules: {
+      'probe/bare': 'error',
+      'probe/crash': 'error',
+      'probe/jsdoc': 'error',
     },
-    'probe.mjs': plugin,
-    'source.js': source,
-  });
-  /** @type {{ diagnostics: { code: string; labels: [{ span: { column: number; line: number } }]; message: string }[] }} */
-  const { diagnostics } = spawnOxlint(directory, ['-c', 'probe.json', 'lead.js', 'source.js']);
+  },
+  'probe.mjs': plugin,
+  'source.js': source,
+});
+
+// run here, not in the test: oxlint starting on a busy machine outlasts a test's 5 s
+/** @type {{ diagnostics: { code: string; labels: [{ span: { column: number; line: number } }]; message: string }[] }} */
+const { diagnostics } = spawnOxlint(directory, ['-c', 'probe.json', 'lead.js', 'source.js']);
+
+test('host contains a crashing rule and ports getJSDocComment', () => {
   expect(
     diagnostics
       .map(

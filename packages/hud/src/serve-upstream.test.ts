@@ -131,15 +131,16 @@ test('the default store is slugged from the upstream host:port', async () => {
 
 test('only --watch dirs are watched upstream; a change is its path on the reload socket', async () => {
   const socket = new WebSocket(`${base.replace('http', 'ws')}__hud/reload`);
-  const frames: string[] = [];
+  const frame = Promise.withResolvers<string>();
+  const joined = Promise.withResolvers<Event>();
   socket.addEventListener('message', ({ data }) => {
-    frames.push(String(data));
+    frame.resolve(String(data));
   });
-  await Bun.sleep(50);
+  socket.addEventListener('open', joined.resolve);
+  await joined.promise;
   await Bun.write(`${watched}/site.css`, 'p {}');
-  await Bun.sleep(150);
+  expect(await frame.promise).toBe('site.css');
   socket.close();
-  expect(frames).toEqual(['site.css']);
 });
 
 const foreign = 'http://evil.example';
