@@ -14,10 +14,19 @@ for (const name of local.split('\n')) {
   Reflect.deleteProperty(process.env, name);
 }
 
-const fixture = async (): Promise<string> => {
+const built = async (): Promise<string> => {
   const root =
     await $`cd $(mktemp -d) && git init -q repo && cd repo && git config user.email dandori@test && git config user.name dandori && printf .env > .gitignore && printf a > a && git add -A && git commit -qm a && pwd`.text();
   return root.trim();
+};
+
+// built once and copied: eight processes a test outlast its 5 s on a busy machine
+const base = await built();
+const { cpSync, mkdtempSync } = process.getBuiltinModule('node:fs');
+const fixture = (): string => {
+  const root = `${mkdtempSync(`${base}-`)}/repo`;
+  cpSync(base, root, { recursive: true });
+  return root;
 };
 
 const fake = (name: string, ms: number, command = 'true'): Gate => ({
@@ -44,7 +53,7 @@ const run = async (root: string, input: Config): ReturnType<typeof check> => {
 };
 
 test('a pass is stamped, and an unstamped gate always runs', async () => {
-  const root = await fixture();
+  const root = fixture();
   const list = config([
     fake('slow', slowMs),
     { ...fake('always', lastMs), stamp: false },
@@ -67,7 +76,7 @@ test.each([
   { change: 'a new file', path: 'b' },
   { change: 'a new input', path: '.env' },
 ])('$change re-runs a stamped gate, and the index is left as it was', async ({ path }) => {
-  const root = await fixture();
+  const root = fixture();
   const index = await Bun.file(`${root}/.git/index`).bytes();
   const list = config([fake('gate', 1)]);
   await check(root, list);
@@ -79,7 +88,8 @@ test.each([
 
 test('a same-size edit in the second the index was written still changes the key', async () => {
   await Bun.sleep(second - (Date.now() % second));
-  const root = await fixture();
+  // not a copy, whose files no longer match the times and inodes its index holds
+  const root = await built();
   const before = key(root, []);
   await Bun.write(`${root}/a`, 'b');
   // the copy is made in a later second than the index it copies
@@ -88,7 +98,7 @@ test('a same-size edit in the second the index was written still changes the key
 });
 
 test('a failure is never stamped, and the logged c/p runs the likelier failure first', async () => {
-  const root = await fixture();
+  const root = fixture();
   // one slow pass on record outweighs the cheaper declared cost
   await Bun.write(`${root}/.git/dandori/log.tsv`, 'never\t\t90000\tpass');
   const list = config([fake('never', 1), fake('fail', fastMs, 'echo broke; exit 1')]);
@@ -99,13 +109,13 @@ test('a failure is never stamped, and the logged c/p runs the likelier failure f
 });
 
 test('a gate killed by a signal, so without an exit code, is a failure', async () => {
-  const root = await fixture();
+  const root = fixture();
   const list = config([fake('killed', 1, 'echo broke; kill -9 $$')]);
   expect(await run(root, list)).toEqual({ ok: false, out: 'killed failed in Ns\nbroke' });
 });
 
 test('a pass earned on a dirty tree is found again once that tree is committed', async () => {
-  const root = await fixture();
+  const root = fixture();
   await Bun.write(`${root}/b`, 'b');
   const dirty = key(root, []);
   const lint = config([fake('lint', 1)]);
@@ -119,26 +129,26 @@ test('a pass earned on a dirty tree is found again once that tree is committed',
 const fixing = config([fake('lint', 1, 'grep -q fixed a')], [fake('fixer', 1, 'printf fixed > a')]);
 
 test('fix mode runs the fixers first and keys the gates on the tree they leave; a fixer that rewrote it is not stamped', async () => {
-  const root = await fixture();
+  const root = fixture();
   expect(await run(root, fixing)).toEqual({ ok: true, out: 'fixer ran in Ns\nlint ran in Ns' });
   expect(await run(root, fixing)).toEqual({ ok: true, out: 'fixer ran in Ns\nlint stamped' });
 });
 
 test('a fixer that left the tree as it was is stamped', async () => {
-  const root = await fixture();
+  const root = fixture();
   await Bun.write(`${root}/a`, 'fixed');
   await check(root, fixing);
   expect(await run(root, fixing)).toEqual({ ok: true, out: 'fixer stamped\nlint stamped' });
 });
 
 test('a tree Git cannot read fails the key instead of keying a stale index', async () => {
-  const root = await fixture();
+  const root = fixture();
   await $`printf b > b && chmod 000 b`.cwd(root);
   expect(() => key(root, [])).toThrow('Permission denied');
 });
 
 test('the bin loads dandori.config.ts, verifies by default and fixes with --fix', async () => {
-  const root = await fixture();
+  const root = fixture();
   await Bun.write(
     `${root}/dandori.config.ts`,
     "export const fixers = [{ command: 'printf fixed > a', ms: 1, name: 'fixer' }];\nexport const gates = [{ command: 'grep fixed a || exit 1', ms: 1, name: 'lint' }];\nexport const inputs = [];\n",
@@ -158,7 +168,7 @@ test('the bin loads dandori.config.ts, verifies by default and fixes with --fix'
 });
 
 test('a config without the three arrays is refused', async () => {
-  const root = await fixture();
+  const root = fixture();
   await Bun.write(`${root}/dandori.config.ts`, 'export const gates = [];\n');
   await expect(load(root)).rejects.toThrow('must export fixers, gates and inputs arrays');
 });
