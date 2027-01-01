@@ -11,6 +11,8 @@ Standard Schema V1; `sdl()` emits SDL. The one package with a build step (tsc on
   `parse`) turns any exception from a user callback or hostile value into an issue at its path.
   Union members that throw count as failed members, except on stack exhaustion (a RangeError whose
   message names the call stack), which fails the whole check.
+- **Tested from outside.** The public API is the contract, so `__tests__/` tests that, never
+  in-source; only `bounds.test.ts` and `regressions.test.ts` reach past it, into `src/core.ts`.
 
 ## Hazards
 
